@@ -163,6 +163,7 @@ const V={
  inicio(){const n=ini,ig=n.instagram,faltan=[n.privado,ig.usuario,n.publico,n.medios].filter(x=>!x).length;
   return `<p class="suave">${faltan?`${faltan===1?'Falta 1 paso':`Faltan ${faltan} pasos`} para que publique sola. No son obligatorios: con tus fotos ya puedes revisar y compartir a mano.`:'Todo lo necesario está conectado.'}</p><button class="${n.medios?'fuerte':''}" data-ir="revisar" style="width:100%;margin-bottom:14px">${est.posts.filter(p=>p.estado==='propuesto').length?'Revisar propuestas':'Ir a Revisar'}</button>${n.aviso?`<p class="aviso">${esc(n.aviso)}</p>`:''}${ig.aviso?`<p class="aviso">${esc(ig.aviso)}</p>`:''}
   ${paso('p-celu',n.privado,'En tu celular',n.privado?'Enlace activo':'Activa el enlace para abrirla fuera del PC',n.privado?`<p>Ábrelo en Safari con Tailscale activo y toca Compartir, Agregar a inicio. Este enlace no cambia con las actualizaciones.</p>${copia(n.privado)}`:`<p>Crea un enlace privado: solo entran tus dispositivos con Tailscale.</p><button class="fuerte" data-enlace="privado">Activar</button>`)}
+  ${n.arranque===null?'':paso('p-arr',n.arranque,'Abrir sola',n.arranque?'Se abre al prender el PC':'Que se abra al prender el PC',`<p>Se abre minimizada cuando el PC prende y entras a tu sesión de Windows.</p><button class="${n.arranque?'':'fuerte'}" data-arranque="${n.arranque?'':'1'}">${n.arranque?'Desactivar':'Activar'}</button>`)}
   ${paso('p-ig',ig.usuario,'Instagram',ig.usuario?'Conectado como @'+esc(ig.usuario):'Conecta tu cuenta sin dar tu contraseña',ig.usuario?`<button data-ig="salir">Desconectar</button>`:`
    <p>Meta te da un token, una llave que puedes revocar cuando quieras. Se hace una vez y es más cómodo en el computador.</p>
    <ol><li>En Instagram, cambia tu cuenta a creador o empresa si aún es personal.</li>
@@ -248,6 +249,7 @@ vista.addEventListener('click',async e=>{
     if(b.dataset.copia){await navigator.clipboard.writeText(b.dataset.copia);return decir('Copiado')}
     const d=b.dataset;
     if(d.abrir){abierto=+d.abrir;scrollTo(0,0);b.blur();return pintar()}
+    if('arranque' in d){b.disabled=true;const r=await api('arranque',{activo:!!d.arranque});decir(r.activo?'Listo: se abrirá sola':'Ya no se abre sola');return await cargar(true)}
     if('volver' in d){abierto=null;b.blur();scrollTo(0,0);return pintar()}
     if('olvidar' in d){await api(`${cuenta}/estilo`,{});decir('Listo: vuelve la edición suave');return await cargar(true)}
     if(d.r){semana={...(semana||est.semanal)};semana[d.r]=Math.max(0,Math.min(est.topes[d.r],semana[d.r]+ +d.d));pintar();clearTimeout(relojSemana);

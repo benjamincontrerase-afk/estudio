@@ -80,8 +80,20 @@ def responde(proceso, segundos=60):
     return False
 
 
+def ya_abierta():
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('PUERTO', 8790)}/api/version", timeout=3) as r:
+            return b"version" in r.read(200)
+    except OSError:
+        return False
+
+
 def main():
     consola_sin_pausa()
+    if ya_abierta():
+        print("Estudio ya está abierta en otra ventana. Puedes cerrar esta.", flush=True)
+        return
+    caidas = []
     if "onedrive" in str(RAIZ).lower():
         print("AVISO: esta carpeta está en OneDrive, que bloquea archivos y copia tus claves a la nube.\n"
               "Conviene mover la app a tu carpeta de usuario.", flush=True)
@@ -119,7 +131,11 @@ def main():
             p.terminate()
             return
         if codigo != REINICIAR:
-            sys.exit(f"La app se detuvo (código {codigo}).")
+            caidas = [t for t in caidas if time.time() - t < 600] + [time.time()]
+            if len(caidas) > 3:
+                sys.exit(f"La app se cayó varias veces seguidas (código {codigo}). Mira registro.txt.")
+            print("La app se detuvo. La vuelvo a abrir...", flush=True)
+            time.sleep(3)
 
 
 if __name__ == "__main__":

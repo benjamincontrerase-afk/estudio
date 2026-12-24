@@ -13,7 +13,7 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, aprendizaje, base, captions, edicion, estilo, ingesta, instagram, kit, lugar, tailscale, version, video
+from motor import acceso, agenda, aprendizaje, arranque, base, captions, edicion, estilo, ingesta, instagram, kit, lugar, tailscale, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
@@ -187,6 +187,12 @@ def activar_enlace(cual):
     return jsonify(url=tailscale.activar(cual))
 
 
+@app.post("/api/arranque")
+def cambiar_arranque():
+    arranque.cambiar((request.get_json(silent=True) or {}).get("activo") is True)
+    return jsonify(activo=arranque.estado())
+
+
 @app.post("/api/claude")
 def clave_claude():
     acceso.guardar_clave(str((request.get_json(silent=True) or {}).get("clave", "")))
@@ -204,7 +210,7 @@ def pantalla_inicio(c):
         total = con.execute("SELECT count(*) FROM medios WHERE estado<>'error'").fetchone()[0]
     return jsonify(instagram=dict(usuario=ig.get("usuario", ""), aviso=ig.get("aviso", "")), auto=instagram.ajustes(cuenta)["auto"],
                    privado=t["privado"], publico=t["publico"], tailscale=t["instalado"], ia=captions.disponible(), medios=total,
-                   llave=acceso.llave_subida(), version=version.actual(), video=VIDEO[0], elegida=bool(instagram.ajustes(cuenta).get("semanal")),
+                   llave=acceso.llave_subida(), arranque=arranque.estado(), version=version.actual(), video=VIDEO[0], elegida=bool(instagram.ajustes(cuenta).get("semanal")),
                    estilo={k: (estilo.leer(cuenta) or {}).get(k) for k in ("n", "origen")},
                    aviso=aviso.read_text("utf-8") if aviso.is_file() else "")
 

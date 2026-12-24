@@ -31,6 +31,7 @@ No la pongas en el Escritorio ni en Documentos si los sincroniza OneDrive.
 3. Sigue los demás pasos de Inicio: Instagram, Publicación, Tu álbum y, si quieres, Textos con Claude.
 
 La ventana de `iniciar.bat` tiene que quedar abierta y el PC sin suspenderse.
+En **Inicio > Abrir sola** puedes hacer que se abra al iniciar sesión en Windows.
 
 ## Tus accesos
 
