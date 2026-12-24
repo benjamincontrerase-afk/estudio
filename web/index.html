@@ -62,6 +62,17 @@ label{display:block;font-size:14px;font-weight:600;margin:14px 0 5px}
 .dentro{padding:0 16px 16px}ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:8px}a{color:var(--acento)}
 code{font-size:14px;background:var(--fondo);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
 .copiar{display:flex;gap:8px;align-items:center;margin:0 0 10px}.copiar code{flex:1;padding:10px 12px}
+.renglon{display:flex;gap:14px;align-items:center;width:100%;text-align:left;padding:10px;min-height:0;border-radius:16px;margin-bottom:8px;font-weight:400;white-space:normal;border:0}
+.renglon img{width:64px;height:80px;object-fit:cover;border-radius:10px;background:var(--linea);flex:none}
+.renglon span{flex:1;min-width:0;display:block}.renglon b{display:block}
+.renglon .cap{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+.renglon::after{content:"";width:9px;height:9px;border:solid var(--suave);border-width:2px 2px 0 0;transform:rotate(45deg);margin-right:6px;flex:none}
+.animal{margin-bottom:12px}.animal input{min-width:0}
+.volver{background:none;border:0;color:var(--acento);padding:0;margin:0 0 6px}
+.semana{background:var(--panel);border-radius:16px;padding:6px 16px 14px;margin-bottom:18px}
+.contador{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--linea)}.contador span{flex:1}
+.contador button{width:46px;padding:0;font-size:22px;background:var(--fondo)}.contador output{width:40px;text-align:center;font-weight:700;font-size:20px;font-variant-numeric:tabular-nums}
+.dentro .semana{padding:0;margin:0}
 .filtros{display:flex;gap:8px;overflow-x:auto;padding-bottom:12px}.filtros button{min-height:40px;font-size:14px}
 nav{position:fixed;inset:auto 0 0;background:var(--panel);border-top:1px solid var(--linea);padding-bottom:env(safe-area-inset-bottom)}
 nav div{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
@@ -80,6 +91,7 @@ body.fuera nav,body.fuera header label{display:none}
 <header><div style="flex:1"><h1 id="titulo">Estudio</h1><span id="ver" class="suave chico"></span></div><select id="cuenta" aria-label="Cuenta" style="width:auto" hidden></select>
 <label class="boton fuerte" style="margin:0;font-size:16px" for="subir">Subir</label>
 <input id="subir" type="file" multiple accept="image/jpeg,image/png,image/webp,video/*" style="position:absolute;opacity:0;width:1px;height:1px;padding:0">
+<input id="ref" type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Fotos ya editadas" tabindex="-1" style="position:absolute;opacity:0;width:1px;height:1px;padding:0">
 <input id="zip" type="file" accept=".zip,application/zip" aria-label="Archivo de actualización" tabindex="-1" style="position:absolute;opacity:0;width:1px;height:1px;padding:0"></header>
 <section id="conexion" role="alert" hidden><b>El PC no está respondiendo</b><p class="chico">Lo sigo intentando. Revisa que esté prendido, sin suspender, con la ventana negra abierta, y Tailscale activo en ambos.</p></section>
 <section id="nueva" hidden></section>
@@ -92,6 +104,7 @@ body.fuera nav,body.fuera header label{display:none}
 <script>
 const $=s=>document.querySelector(s), vista=$('#vista'), NOMBRE={carrusel:'Carrusel',reel:'Reel',historia:'Historia'};
 const TITULO={inicio:'Inicio',revisar:'Revisar',agenda:'Agenda',fotos:'Fotos',kpis:'KPIs'};
+let abierto=null, semana=null, relojSemana;
 let cuenta, est, inf, ini, version, nueva=null, medios=[], v='inicio', filtro='libres', firma='';
 const ENFOQUE={pregunta:'una pregunta para responder',reto:'un reto visual',comportamiento:'qué está haciendo el ave',detalle:'un detalle que nadie nota',humor:'humor ligero',contemplativo:'pocas palabras'};
 const CIFRA={alcance:'Alcance',envios:'Envíos',guardados:'Guardados',me_gusta:'Me gusta',comentarios:'Comentarios'};
@@ -102,7 +115,7 @@ function conexion(ok){const c=$('#conexion');if(c)c.hidden=ok}
 async function api(ruta,datos){
   const o=datos===undefined?{}:datos instanceof FormData?{method:'POST',headers:{'X-Estudio':'1'},body:datos}
     :{method:'POST',headers:{'X-Estudio':'1','Content-Type':'application/json'},body:JSON.stringify(datos)};
-  const lento=/\/(redactar|instagram|publicar)$|^enlace|^actualizar|^novedad/.test(ruta), corte=new AbortController, rl=setTimeout(()=>corte.abort(),lento?18e4:15e3);o.signal=corte.signal;
+  const lento=/\/(redactar|instagram|publicar|estilo)$|^enlace|^actualizar|^novedad/.test(ruta), corte=new AbortController, rl=setTimeout(()=>corte.abort(),lento?18e4:15e3);o.signal=corte.signal;
   let r;try{r=await fetch(`/api/${ruta}`,o)}catch{conexion(false);throw Error('El PC no está respondiendo')}finally{clearTimeout(rl)}conexion(r.status<502);
   const j=await r.json().catch(()=>({error:'El servidor no respondió bien'}));
   if(j.entrar){pedirCodigo();throw Error('')}
@@ -116,17 +129,30 @@ function cinta(p,editable){
     :`<img src="${url(a)}" alt="Foto ${i+1}" loading="lazy">`}${p.archivos.length>1?`<span class="num">${i+1}/${p.archivos.length}</span>`:''}${
     editable&&p.archivos.length>2?`<button data-a="quitar" data-m="${p.medios[i].id}">Quitar foto</button>`:''}</div>`).join('')}</div>`}
 
+const PLURAL={carrusel:'Posts',reel:'Reels',historia:'Historias'}, EDICION={perfil:'Mi estilo',suave:'Suave',original:'Original'};
+const pensando=p=>est.ia&&!est.ia_error&&!p.ia&&!p.tocado&&!p.caption&&!p.aviso&&p.formato!=='historia';
+function renglon(p){const e=p.render==='error'?'No se pudo editar':pensando(p)?'Claude lo está preparando…':p.render!=='listo'?'Editando…':'';
+  return `<button class="renglon" data-abrir="${p.id}"><img src="${mini(p.medios[0].sha)}" alt=""><span><b>${p.formato==='historia'?'Historia':p.medios[0].tipo==='video'?'Reel de video':p.formato==='reel'?`Reel de ${p.medios.length} fotos`:`Carrusel de ${p.medios.length} fotos`}</b><span class="cap suave chico">${esc(e||p.gancho&&p.formato==='reel'&&p.gancho||p.caption||(p.formato==='historia'?'Lista para aprobar':'Falta el caption'))}</span></span></button>`}
+function ritmo(){const n=semana||est.semanal,m=est.material;
+  return `<div class="semana">${Object.keys(NOMBRE).map(f=>`<div class="contador"><span>${PLURAL[f]}</span><button data-r="${f}" data-d="-1" aria-label="Menos ${PLURAL[f].toLowerCase()}" ${n[f]<1?'disabled':''}>−</button><output>${n[f]}</output><button data-r="${f}" data-d="1" aria-label="Más ${PLURAL[f].toLowerCase()}" ${n[f]>=est.topes[f]?'disabled':''}>+</button></div>`).join('')}<p class="suave chico" style="margin:10px 0 0">${semana?'Guardando…':m.gasto_semanal?`Por semana usa unas ${m.gasto_semanal} fotos. Tienes ${m.fotos} libres.`:'Sin publicaciones nuevas.'}</p></div>`}
+function animales(p){const g=new Map;p.medios.forEach((m,i)=>{const k=m.especie||m.animal?.comun||'';if(!g.has(k))g.set(k,{ids:[],n:[],m});g.get(k).ids.push(m.id);g.get(k).n.push(i+1)});
+  return `<label>${g.size>1?'Animales':'Animal'}</label>${[...g].map(([k,x],i)=>{const a=x.m.animal,ok=!!x.m.especie,otras=ok?[]:(a?.alternativas||[]);
+    return `<div class="animal" data-ids="${x.ids}">${g.size>1?`<p class="suave chico" style="margin:0 0 4px">${x.n.length>1?'Fotos':'Foto'} ${x.n.join(', ')}</p>`:''}<div class="fila" style="margin:0;flex-wrap:nowrap"><input data-animal value="${esc(k)}" aria-label="Nombre común" placeholder="Nombre común, si lo conoces"><button data-especie style="flex:0 0 auto" class="${!ok&&k?'fuerte':''}">${ok?'Guardar':k?'Es correcto':'Guardar'}</button></div>
+    <p class="suave chico" style="margin:6px 0 0">${ok?'Confirmado por ti':k?`Claude cree que es este, con confianza ${esc(a.confianza)}.${a.cientifico?` <i>${esc(a.cientifico)}</i>.`:''} Confírmalo para usarlo en el caption.`:est.ia?'Sin identificar':'Al activar Claude en Inicio, lo identifica por ti'}</p>
+    ${otras.length?`<div class="opciones" style="margin-top:6px;flex-wrap:wrap">${otras.map(o=>`<button data-otra="${esc(o)}">${esc(o)}</button>`).join('')}</div>`:''}</div>`}).join('')}`}
+const lugares=p=>{const l=[...new Set(p.medios.map(m=>m.lugar).filter(Boolean))];return l.length?`<label>Lugar</label><p style="margin:0">${l.map(esc).join('<br>')}</p>`:''};
 function tarjeta(p){
-  const especie=p.medios.find(m=>m.especie)?.especie||'', historia=p.formato==='historia';
+  const historia=p.formato==='historia';
   return `<article class="post" data-id="${p.id}">${cinta(p,true)}<div class="cuerpo">
   <div class="titulo"><span>${NOMBRE[p.formato]}</span><span class="suave chico">${p.medios.length>1?p.medios.length+' fotos':p.medios[0]?.tipo==='video'?'video':'1 foto'}</span></div>
   ${p.angulo?`<p class="suave chico" style="margin:4px 0 0">Enfoque: ${esc(ENFOQUE[p.angulo])}</p>`:''}
-  <label for="e${p.id}">Especie</label><input id="e${p.id}" data-c="especie" value="${esc(especie)}" placeholder="${p.especie_ia?'Quizás '+esc(p.especie_ia)+'. Confírmala':'Escríbela si la conoces'}">
+  ${animales(p)}${lugares(p)}
   ${historia?'':`${p.formato==='reel'?`<label for="g${p.id}">Texto en pantalla</label><input id="g${p.id}" data-c="gancho" maxlength="80" value="${esc(p.gancho)}">`:''}
   <label for="c${p.id}">Caption</label>${p.opciones.length>1?`<div class="opciones">${p.opciones.map((o,i)=>`<button data-a="opcion" data-i="${i}" aria-pressed="${o===p.caption}">Opción ${i+1}</button>`).join('')}</div>`:''}
   <textarea id="c${p.id}" data-c="caption" maxlength="2200">${esc(p.caption)}</textarea>
   <label for="h${p.id}">Hashtags</label><input id="h${p.id}" data-c="hashtags" value="${esc(p.hashtags)}">`}
-  ${p.aviso?`<p class="aviso">${esc(p.aviso)}</p>`:''}
+  ${p.medios[0].tipo==='foto'?`<label>Edición</label><div class="opciones">${Object.keys(EDICION).filter(k=>k!=='perfil'||est.estilo).map(k=>`<button data-a="edicion" data-e="${k}" aria-pressed="${k===(p.edicion||(est.estilo?'perfil':'suave'))}">${EDICION[k]}</button>`).join('')}</div>`:''}
+  ${pensando(p)?'<p class="suave chico">Claude está ordenando las fotos y escribiendo el caption.</p>':''}${p.aviso?`<p class="aviso">${esc(p.aviso)}</p>`:''}
   ${est.ia&&!historia?`<div class="fila"><button data-a="redactar">Escribir de nuevo</button></div>`:''}
   <div class="fila"><button data-a="rechazar">Rechazar</button><button class="fuerte" data-a="aprobar" ${p.render==='listo'?'':'disabled'}>Aprobar</button></div>
   </div></article>`}
@@ -152,28 +178,36 @@ const V={
    <p>${n.auto?'Lo que apruebas sale solo a su hora.':'Prueba primero con Publicar ahora en Agenda. Cuando te convenza, déjalo en automático.'}</p><button class="${n.auto?'':'fuerte'}" data-auto="${n.auto?'':'1'}">${n.auto?'Pausar automático':'Publicar en automático'}</button>`:`
    <p>Instagram solo acepta fotos que estén en internet. Este enlace es público, pero muestra únicamente el archivo que se está publicando, con una dirección imposible de adivinar y solo mientras se publica. El resto de la app sigue privado.</p><button class="fuerte" data-enlace="publico">Activar</button>`)}
   ${paso('p-album',n.medios,'Tu álbum',n.medios?`${n.medios} fotos y videos recibidos`:'Elige las fotos y videos que puede usar',`
-   <p>Elige todas las que quieras de tu álbum. Las repetidas se ignoran.</p><label class="boton fuerte" style="margin:0 0 16px;font-size:16px" for="subir">Elegir fotos y videos</label>
-   <p><b>Para que lleguen solas</b>, crea una vez este atajo en la app Atajos:</p>
+   <p>Elige todas las que quieras de tu álbum. Las repetidas se ignoran. Si no aparece el lugar, al elegirlas toca <b>Opciones</b> y activa <b>Ubicación</b>.</p><label class="boton fuerte" style="margin:0 0 16px;font-size:16px" for="subir">Elegir fotos y videos</label>
+   <p><b>Leer un álbum solo</b>: iPhone no deja que una app web entre a Fotos por su cuenta, pero un atajo sí puede. Crea en Fotos el álbum <i>Para Instagram</i> y luego, en la app Atajos, este atajo:</p>
    <ol><li><b>Buscar fotos</b>: Álbum es <i>Para Instagram</i>, y Fecha de creación en los últimos 7 días.</li><li><b>Repetir con cada una</b> y dentro <b>Obtener contenido de URL</b>, con método POST y esta dirección:</li></ol>${copia((n.privado||location.origin)+`/api/${cuenta}/subir`)}
    <ol start="3"><li>Agrega un encabezado <code>X-Llave</code> con este valor:</li></ol>${copia(n.llave)}
    <ol start="4"><li>Cuerpo: Formulario, campo <code>archivo</code> de tipo Archivo, con <i>Ítem de repetición</i>.</li><li>En Automatización, haz que corra al conectar el cargador.</li></ol><p class="suave chico">Para fotos más antiguas usa el botón de arriba.</p>`)}
-  ${paso('p-ia',n.ia,'Textos con Claude',n.ia?'Activo':'Opcional: que escriba los captions',n.ia?`<button data-claude="quitar">Quitar la clave</button>`:`
-   <p>Crea una clave en <a href="https://platform.claude.com" target="_blank" rel="noopener">la consola de Claude</a>. Se paga por uso, aparte de tu plan. Copias reducidas de tus fotos se envían a Claude para escribir.</p><label for="cla">Clave</label><input id="cla" type="password" autocomplete="off"><div class="fila"><button class="fuerte" data-claude="guardar">Guardar</button></div>`)}
-  ${n.video?'':paso('p-video',false,'Reels','Falta un programa en el PC',`<p>En el PC, abre la Terminal y corre esto. Luego cierra y vuelve a abrir iniciar.bat.</p>${copia('winget install Gyan.FFmpeg')}`)}
+  ${paso('p-ia',n.ia,'Claude como editor',n.ia?'Ordena, escribe y busca tendencias':'Que ordene, escriba y busque tendencias',n.ia?`<button data-claude="quitar">Quitar la clave</button>`:`
+   <ol><li>Entra a <a href="https://platform.claude.com" target="_blank" rel="noopener">la consola de Claude</a> y crea una cuenta. Es aparte de tu plan de Claude.</li><li>Agrega saldo. Con US$5 alcanza para empezar.</li><li>Crea una clave (API key), cópiala y pégala aquí.</li></ol><p class="suave chico">Se paga por uso. Se envían copias reducidas de tus fotos, con la zona aproximada y la fecha.</p><label for="cla">Clave</label><input id="cla" type="password" autocomplete="off"><div class="fila"><button class="fuerte" data-claude="guardar">Guardar</button></div>`)}
+  ${paso('p-semana',n.elegida,'Tu semana',`${est.semanal.carrusel} posts, ${est.semanal.reel} reels y ${est.semanal.historia} historias`,`<p>Elige cuántas quieres por semana. La app las reparte en distintos días y horas.</p>${ritmo()}`)}
+  ${paso('p-estilo',n.estilo.n,'Mi edición',n.estilo.n?`Aprendida de ${n.estilo.n} fotos ${n.estilo.origen==='instagram'?'de tu Instagram':'que elegiste'}`:'Que las fotos nuevas sigan tu estilo',`
+   <p>${n.estilo.n?'Las fotos nuevas se acercan a tu luz, contraste y color.':'Elige entre 9 y 20 fotos que ya editaste y te representen. Al conectar Instagram también lo aprende de tus publicaciones.'} Solo se miden: no se guardan ni se publican.</p><label class="boton ${n.estilo.n?'':'fuerte'}" style="margin:0;font-size:16px" for="ref">${n.estilo.n?'Elegir otras fotos':'Elegir fotos editadas'}</label>${n.estilo.n?` <button data-olvidar>Dejar de usarla</button>`:''}`)}
+  ${n.video?'':`<p class="aviso">El programa de video no abrió. Cierra y vuelve a abrir iniciar.bat; mientras tanto no hay reels.</p>`}
+  <p class="suave chico">Lugares: © colaboradores de OpenStreetMap.</p>
   <h2>Versión ${n.version}</h2>${nueva?`<p>${esc(nueva.novedades)}</p><button class="fuerte" data-nueva="instalar">Actualizar a la versión ${nueva.version}</button>`:`<p class="suave">Las versiones nuevas aparecen solas arriba, en cualquier pantalla.</p><button data-nueva="buscar">Buscar actualización</button>`}
   <details style="margin-top:14px"><summary class="suave chico">Actualizar con un archivo</summary><label class="boton" style="margin:10px 0 0;font-size:16px" for="zip">Elegir estudio.zip</label></details>`},
  revisar(){const ps=est.posts.filter(p=>p.estado==='propuesto'), m=est.material;
-  const bajo=m.dias<3?`<p class="aviso">Quedan ${m.fotos} fotos libres. Tu ritmo usa ${m.gasto_diario} al día: conviene subir más.</p>`:'';
+  const bajo=m.gasto_semanal&&m.dias<4?`<p class="aviso">Quedan ${m.fotos} fotos libres y tu semana usa unas ${m.gasto_semanal}. Conviene subir más o bajar el ritmo en Agenda.</p>`:'';
   if(!ps.length&&est.cola)return `<h2>Preparando tus fotos</h2><p class="suave">El PC está revisando ${est.cola} ${est.cola===1?'archivo':'archivos'}. Las propuestas aparecen aquí solas.</p>`;
   if(!ps.length)return `<h2>Nada por revisar</h2><p class="suave">${m.fotos+m.videos?`Tienes ${m.fotos} fotos libres. Hacen falta al menos 3 para un carrusel. Si acabas de subirlas, espera un minuto.`:'Sube fotos o deja que lleguen desde tu álbum. La app arma las propuestas sola.'}</p>`;
-  return `<p class="suave">${ps.length} por revisar</p>${bajo}${ps.map(tarjeta).join('')}`},
- agenda(){const li=est.posts.filter(p=>p.estado==='listo'||p.estado==='publicando'||p.pedido), ap=est.posts.filter(p=>p.estado==='aprobado'&&!p.pedido);
+  const uno=ps.find(p=>p.id===abierto);
+  if(uno)return `<button class="volver" data-volver>‹ Todas las propuestas</button>${tarjeta(uno)}`;abierto=null;
+  const ia=est.ia?(est.ia_error?`<p class="aviso">${esc(est.ia_error)}</p>`:''):`<p class="suave chico">Claude puede ordenar y escribir cada propuesta. Actívalo en Inicio.</p>`;
+  return `${bajo}${ia}${Object.keys(NOMBRE).map(f=>{const g=ps.filter(p=>p.formato===f);return g.length?`<h2>${PLURAL[f]} <span class="suave">${g.length}</span></h2>${g.map(renglon).join('')}`:''}).join('')}`},
+ agenda(){const cuerpo=V.lista();return `<h2 style="margin-top:0">Tu semana</h2>${ritmo()}${cuerpo}`},
+ lista(){const li=est.posts.filter(p=>p.estado==='listo'||p.estado==='publicando'||p.pedido), ap=est.posts.filter(p=>p.estado==='aprobado'&&!p.pedido);
   return `${li.length?`<h2>Ahora</h2>${li.map(p=>`<article class="post" data-id="${p.id}">${cinta(p)}<div class="cuerpo"><div class="titulo"><span>${NOMBRE[p.formato]}</span><span class="suave chico">${cuando(p.programado)}</span></div><p style="white-space:pre-wrap;margin-top:8px">${esc([p.caption,p.hashtags].filter(Boolean).join('\n\n'))}</p>
   ${p.aviso?`<p class="aviso">${esc(p.aviso)}</p>`:''}${p.estado==='publicando'||p.pedido?'<p><b>Publicando en Instagram…</b></p>':`<div class="fila">${est.instagram?'<button class="fuerte" data-a="publicar">Publicar ahora</button>':''}<button class="${est.instagram?'':'fuerte'}" data-a="compartir">Compartir a mano</button><button data-a="publicado">Ya lo subí</button></div>`}</div></article>`).join('')}`:''}
   <h2>Próximos</h2>${ap.length?ap.map(p=>`<div class="turno" data-id="${p.id}"><img src="${mini(p.medios[0].sha)}" alt=""><div><b>${NOMBRE[p.formato]}</b> <span class="suave chico">${cuando(p.programado)}</span><div class="cap suave chico">${esc(p.caption||'Sin texto')}</div></div>${est.instagram?'<button data-a="publicar">Publicar</button>':''}<button data-a="rechazar">Quitar</button></div>`).join(''):'<p class="suave">Aprueba propuestas y se acomodan aquí en tus horarios.</p>'}
-  <h2>Tu ritmo diario</h2><p>${est.horarios.map(h=>`${esc(h.hora)} ${NOMBRE[h.formato].toLowerCase()}`).join(' · ')}</p>`},
+`},
  fotos(){const F={libres:m=>m.estado==='disponible'&&!m.uso,usadas:m=>m.uso,apartadas:m=>!m.uso&&m.estado!=='disponible'};
-  const T={parecida:'Parecida',borrosa:'Borrosa',descartada:'Descartada',error:'No se pudo leer'}, U={propuesto:'Propuesta',aprobado:'En agenda',listo:'Por subir',publicado:'Publicada'};
+  const T={parecida:'Parecida',borrosa:'Borrosa',en_instagram:'Ya publicada',descartada:'Descartada',error:'No se pudo leer'}, U={propuesto:'Propuesta',aprobado:'En agenda',listo:'Por subir',publicado:'Publicada'};
   const ms=medios.filter(F[filtro]);
   return `<div class="filtros">${Object.keys(F).map(f=>`<button data-f="${f}" class="${f===filtro?'fuerte':''}" aria-pressed="${f===filtro}">${f[0].toUpperCase()+f.slice(1)} ${medios.filter(F[f]).length}</button>`).join('')}</div>
   <p class="suave chico">${{libres:'Toca una foto para apartarla.',usadas:'Estas no se vuelven a proponer.',apartadas:'Toca una para recuperarla si la app se equivocó.'}[filtro]}</p>
@@ -182,7 +216,8 @@ const V={
   ${aprendido()}
   <h2>Seguidores</h2><div class="fila" style="margin:0"><input id="seg" type="number" inputmode="numeric" min="1" aria-label="Seguidores" placeholder="¿Cuántos tienes hoy?" value="${inf.seguidores||''}"><button data-seg style="flex:0 0 auto">Guardar</button></div>
   <h2>Auspiciadores</h2><p class="suave">Una hoja con tus números medidos y tus mejores publicaciones, lista para guardar en PDF.</p><a class="boton" style="text-decoration:none" href="/api/${cuenta}/kit/" target="_blank">Ver kit para marcas</a>
-  <h2>Filtro de repetidas</h2><p>${est.medios.parecida||0} parecidas y ${est.medios.borrosa||0} borrosas apartadas.</p>`}};
+  ${(x=>x&&x.ideas?.length?`<h2>Tendencias de la semana</h2>${x.ideas.map(i=>`<p style="margin-bottom:12px"><b>${esc(i.idea)}</b><br><span class="suave">${esc(i.como)}</span></p>`).join('')}${x.hashtags.length?`<p class="suave chico">${x.hashtags.map(esc).join(' ')}</p>`:''}${x.fuentes.length?`<details><summary class="suave chico">Fuentes</summary>${x.fuentes.map(f=>`<p class="chico"><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.titulo)}</a></p>`).join('')}</details>`:''}`:'')(inf.tendencias)}
+  <h2>Filtro de repetidas</h2><p>${est.medios.parecida||0} parecidas y ${est.medios.borrosa||0} borrosas${est.medios.en_instagram?` y ${est.medios.en_instagram} que ya estaban en tu Instagram`:''}, apartadas.</p>`}};
 
 function aprendido(){
   const lista=(t,xs)=>xs.length?`<h2>${t}</h2>${xs.map(x=>`<div class="turno"><div>${esc(x.que)}</div><span class="suave chico">${x.n} publicaciones</span></div>`).join('')}`:'';
@@ -202,16 +237,21 @@ async function traer(forzar){
   if(pide!==v)return;
   const f=JSON.stringify([e,m,i,n]);if(!forzar&&f===firma)return;
   // No repintar encima de lo que estás escribiendo o viendo.
-  if(!forzar&&(vista.querySelector('[data-sucio]')||(vista.contains(document.activeElement)&&document.activeElement.matches('input,textarea'))||[...vista.querySelectorAll('.paso input')].some(x=>x.value)||[...vista.querySelectorAll('video')].some(x=>!x.paused)))return;
+  if(!forzar&&(semana||vista.querySelector('[data-sucio]')||(vista.contains(document.activeElement)&&document.activeElement.matches('input,textarea'))||[...vista.querySelectorAll('.paso input')].some(x=>x.value)||[...vista.querySelectorAll('video')].some(x=>!x.paused)))return;
   est=e;medios=m;inf=i;ini=n;firma=f;pintar()}
 const campos=a=>Object.fromEntries([...a.querySelectorAll('[data-c]')].map(x=>[x.dataset.c,x.value]));
 
-vista.addEventListener('input',e=>e.target.closest('.post')?.setAttribute('data-sucio',''));
+vista.addEventListener('input',e=>{if(!('animal' in e.target.dataset))e.target.closest('.post')?.setAttribute('data-sucio','')});
 vista.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   try{
     if(b.dataset.copia){await navigator.clipboard.writeText(b.dataset.copia);return decir('Copiado')}
     const d=b.dataset;
+    if(d.abrir){abierto=+d.abrir;scrollTo(0,0);b.blur();return pintar()}
+    if('volver' in d){abierto=null;b.blur();scrollTo(0,0);return pintar()}
+    if('olvidar' in d){await api(`${cuenta}/estilo`,{});decir('Listo: vuelve la edición suave');return await cargar(true)}
+    if(d.r){semana={...(semana||est.semanal)};semana[d.r]=Math.max(0,Math.min(est.topes[d.r],semana[d.r]+ +d.d));pintar();clearTimeout(relojSemana);
+      relojSemana=setTimeout(async()=>{const m=semana;try{const r=await api(`${cuenta}/ritmo`,m);if(m===semana){semana=null;est.semanal=r.semanal;est.material=r.material;pintar()}}catch(x){semana=null;decir(x.message);pintar()}},900);return}
     if(d.ir){return $(`nav [data-v=${d.ir}]`).click()}
     if(d.enlace||d.ig||d.claude||'auto' in d){b.disabled=true;
       if(d.enlace){decir('Activando…');await api(`enlace/${d.enlace}`,{});decir('Enlace activo')}
@@ -224,16 +264,19 @@ vista.addEventListener('click',async e=>{
     if(b.dataset.medio){if(filtro==='usadas')return;await api(`${cuenta}/medios/${b.dataset.medio}`,{estado:filtro==='libres'?'descartada':'disponible'});return await cargar(true)}
     if('seg' in b.dataset){await api(`${cuenta}/seguidores`,{seguidores:$('#seg').value});decir('Seguidores guardados');b.blur();return await cargar(true)}
     const caja=b.closest('[data-id]'), id=+caja.dataset.id, a=b.dataset.a, p=est.posts.find(x=>x.id===id), ir=(x,d={})=>api(`${cuenta}/posts/${id}/${x}`,d);
+    if(b.dataset.otra){const x=b.closest('.animal').querySelector('[data-animal]');x.value=b.dataset.otra;return x.nextElementSibling.focus()}
+    if('especie' in b.dataset){const w=b.closest('.animal'),n=w.querySelector('[data-animal]').value.trim();b.disabled=true;if(caja.dataset.sucio!==undefined)await ir('guardar',campos(caja));
+      const r=await ir('especie',{especie:n,medios:w.dataset.ids.split(',').map(Number)});decir(n?(est.ia&&!r.caption&&p.formato!=='historia'?'Confirmado. Claude reescribe el caption con el nombre.':'Confirmado'):'Nombre borrado');return await cargar(true)}
     if(a==='opcion'){caja.querySelector('[data-c=caption]').value=p.opciones[b.dataset.i];caja.dataset.sucio='';caja.querySelectorAll('.opciones button').forEach(x=>x.setAttribute('aria-pressed',x===b));return}
     if(a==='compartir')return await compartir(p);
     if(a==='publicar'&&!confirm(`¿Publicar ahora en @${est.instagram}?`))return;
     b.disabled=true;
     if(a==='metricas'){await ir('metricas',campos(caja));decir('Resultados guardados');return await cargar(true)}
-    if(caja.dataset.sucio!==undefined&&a!=='rechazar'){const c=campos(caja);await ir('especie',c);await ir('guardar',c);
+    if(caja.dataset.sucio!==undefined&&a!=='rechazar'){const c=campos(caja);await ir('guardar',c);
       if(a==='aprobar'&&p.formato==='reel'&&c.gancho!==p.gancho){decir('Rehaciendo el reel con el texto nuevo. Apruébalo cuando esté listo.');return await cargar(true)}}
     if(a==='redactar')decir('Escribiendo…');
-    const r=await ir(a,{medio:b.dataset.m});
-    decir(a==='aprobar'?`Aprobado: sale ${cuando(r.programado)}`:{rechazar:'Las fotos vuelven a estar libres',publicado:'Marcada como publicada',publicar:'Publicando. Puede tardar un par de minutos.',quitar:'Foto apartada',redactar:'Texto nuevo listo'}[a]);
+    const r=await ir(a,{medio:b.dataset.m,edicion:b.dataset.e});if(a==='aprobar'||a==='rechazar')abierto=null;
+    decir(a==='aprobar'?`Aprobado: sale ${cuando(r.programado)}`:{rechazar:'Las fotos vuelven a estar libres',publicado:'Marcada como publicada',publicar:'Publicando. Puede tardar un par de minutos.',quitar:'Foto apartada',edicion:'Editando de nuevo…',redactar:'Texto nuevo listo'}[a]);
     await cargar(true)
   }catch(err){decir(err.message);b.disabled=false}});
 
@@ -255,7 +298,7 @@ function panel(){const q=$('#panel');q.hidden=!sub;if(!sub)return;const s=sub,he
   if(s.fase==='subiendo'){t=`Subiendo ${Math.min(hechas+1,s.total)} de ${s.total}`;d='Deja esta pantalla abierta hasta que termine.'}
   else if(s.fase==='revisando'){t=`${cuantas(s.ok,'archivo llegó','archivos llegaron')} al PC`;d=`Revisando ${s.vistas} de ${s.ok}. Ya puedes salir.`}
   else{const r=s.res,n=k=>r[k]||0;t=s.ok?`${cuantas(s.ok,'archivo recibido','archivos recibidos')}`:'No se subió nada';
-    d=[n('disponible')&&cuantas(n('disponible'),'lista para usar','listas para usar'),n('repetida')&&cuantas(n('repetida'),'ya la tenías','ya las tenías'),n('parecida')&&cuantas(n('parecida'),'muy parecida a otra','muy parecidas a otras'),n('borrosa')&&cuantas(n('borrosa'),'borrosa','borrosas'),n('error')&&cuantas(n('error'),'no se pudo leer','no se pudieron leer')].filter(Boolean).join(', ');
+    d=[n('disponible')&&cuantas(n('disponible'),'lista para usar','listas para usar'),n('repetida')&&cuantas(n('repetida'),'ya la tenías','ya las tenías'),n('parecida')&&cuantas(n('parecida'),'muy parecida a otra','muy parecidas a otras'),n('en_instagram')&&cuantas(n('en_instagram'),'ya está en tu Instagram','ya están en tu Instagram'),n('borrosa')&&cuantas(n('borrosa'),'borrosa','borrosas'),n('error')&&cuantas(n('error'),'no se pudo leer','no se pudieron leer')].filter(Boolean).join(', ');
     if(d)d+='.';if(n('disponible'))d+=' En unos minutos aparecen propuestas en Revisar.'}
   q.innerHTML=`<b>${t}</b><progress max="100" value="${s.fase==='subiendo'?s.pct:s.fase==='revisando'?100*s.vistas/(s.ok||1):100}"></progress>${d?`<p class="chico">${d}</p>`:''}${s.malas.length&&s.fase!=='subiendo'?`<p class="aviso">${cuantas(s.malas.length,'no subió','no subieron')}: ${esc(s.error)}</p>`:''}
   ${s.fase==='fin'?`<div class="fila" style="margin-top:10px">${s.malas.length?'<button class="fuerte" data-p="otra">Reintentar</button>':'<button data-p="fotos">Ver fotos</button>'}<button data-p="cerrar">Cerrar</button></div>`:''}`}
@@ -280,6 +323,11 @@ async function subir(fs){
 $('#subir').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';subir(fs)});
 $('#panel').addEventListener('click',e=>{const p=e.target.dataset.p;if(!p)return;const m=sub.malas;sub=null;panel();if(p==='otra')subir(m);if(p==='fotos'){v='fotos';filtro='libres';cargar(true)}});
 addEventListener('beforeunload',e=>{if(sub?.fase==='subiendo')e.preventDefault()});
+async function chica(f){      // basta una copia pequeña para medir el estilo
+  try{const b=await createImageBitmap(f),e=Math.min(1,900/Math.max(b.width,b.height)),k=document.createElement('canvas');k.width=b.width*e;k.height=b.height*e;k.getContext('2d').drawImage(b,0,0,k.width,k.height);return await new Promise(r=>k.toBlob(r,'image/jpeg',.9))||f}catch{return f}}
+$('#ref').addEventListener('change',async e=>{const fs=[...e.target.files].slice(0,40);e.target.value='';if(!fs.length)return;
+  try{const d=new FormData;for(const [i,f] of fs.entries()){decir(`Mirando ${i+1} de ${fs.length}`);d.append('archivo',await chica(f),`r${i}.jpg`)}
+    const r=await api(`${cuenta}/estilo`,d);decir(`Estilo aprendido de ${r.n} fotos`);await cargar(true)}catch(x){decir(x.message)}});
 $('#zip').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   const d=new FormData;d.append('archivo',f);instalar(d)});
 async function buscar(ya){nueva=(await api('novedad'+(ya?'?ya=1':''))).nueva;const n=$('#nueva');n.hidden=!nueva;
@@ -295,7 +343,7 @@ async function instalar(d){
 function pedirCodigo(){if($('#cod'))return;document.body.classList.add('fuera');$('#titulo').textContent='Estudio';
   vista.innerHTML=`<h2>Entra una vez en este dispositivo</h2><p class="suave">El código de 8 números está en la ventana de la app, en el PC.</p><form id="puerta"><label for="cod">Código</label><input id="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="9"><div class="fila"><button class="fuerte">Entrar</button></div></form>`;
   $('#puerta').onsubmit=async e=>{e.preventDefault();try{await api('entrar',{codigo:$('#cod').value});location.reload()}catch(x){decir(x.message)}}}
-$('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;v=b.dataset.v;scrollTo(0,0);b.blur();if(est)pintar();cargar(true).catch(x=>decir(x.message))});
+$('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;v=b.dataset.v;abierto=null;scrollTo(0,0);b.blur();if(est)pintar();cargar(true).catch(x=>decir(x.message))});
 $('#cuenta').addEventListener('change',e=>{cuenta=e.target.value;medios=[];cargar(true)});
 (async()=>{for(;;){try{const cs=await api('cuentas');cuenta=cs[0].id;const s=$('#cuenta');s.innerHTML=cs.map(c=>`<option value="${c.id}">${esc(c.nombre)}</option>`).join('');s.hidden=cs.length<2;await cargar(true);try{if(sessionStorage.actualizada){delete sessionStorage.actualizada;decir('Listo: ahora tienes la versión '+version)}}catch{}break}
   catch(e){if($('#cod'))return;vista.innerHTML='<p class="suave">Conectando con el PC…</p>';await new Promise(r=>setTimeout(r,3000))}}

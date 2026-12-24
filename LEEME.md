@@ -21,7 +21,7 @@ Abre `cmd` y pega esta línea. Instala en tu carpeta de usuario, fuera de OneDri
 cd /d "%USERPROFILE%" && curl -L -o estudio.zip https://github.com/benjamincontrerase-afk/estudio/archive/refs/heads/main.zip && tar -xf estudio.zip && ren estudio-main estudio && cd estudio && iniciar.bat
 ```
 
-Necesita Python (`winget install Python.Python.3.13`) y, para los reels, `winget install Gyan.FFmpeg`.
+Necesita Python (`winget install Python.Python.3.13`). El programa de video para los reels viene incluido.
 No la pongas en el Escritorio ni en Documentos si los sincroniza OneDrive.
 
 ## Conectar todo
@@ -84,6 +84,20 @@ Edita su `perfil.toml`. Todavía no hay usuarios separados: quien entra a la app
 - Apagada hasta que la actives. Deja al menos 1 hora entre publicaciones.
 - Si el PC estuvo apagado más de 12 horas, lo atrasado espera a que tú decidas.
 - Los reels salen con el sonido del video o en silencio. Para música de Instagram, usa Compartir a mano.
+
+## Claude como editor
+
+Con tu clave, Claude ordena las fotos de cada propuesta, escribe tres captions con tu voz, identifica el animal y
+busca tendencias una vez por semana. El nombre del animal solo se usa cuando tú lo confirmas.
+
+## Lugar
+
+Sale del GPS de la foto, redondeado a cerca de 1 km. La zona se consulta en OpenStreetMap (© sus colaboradores)
+y se guarda para no repetir. Las fotos publicadas nunca llevan la ubicación adentro.
+
+## Mi edición
+
+Mide luz, contraste, intensidad y tinte de tus fotos ya publicadas y acerca las nuevas a ese look, sin igualarlas del todo.
 
 ## Pendiente
 

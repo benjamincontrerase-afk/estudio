@@ -28,11 +28,15 @@ CREATE TABLE IF NOT EXISTS post_medios(
   post_id INTEGER NOT NULL REFERENCES posts(id), medio_id INTEGER NOT NULL UNIQUE REFERENCES medios(id),
   orden INTEGER NOT NULL);        -- UNIQUE: una foto nunca puede estar en dos publicaciones
 CREATE UNIQUE INDEX IF NOT EXISTS turno ON posts(programado) WHERE estado IN ('aprobado','listo');
+CREATE TABLE IF NOT EXISTS ya_publicadas(huella TEXT PRIMARY KEY);   -- lo que ya estaba en tu Instagram
 CREATE TABLE IF NOT EXISTS metricas(post_id INTEGER, medida REAL, datos TEXT);  -- post_id NULL = seguidores
 """
 
 COLUMNAS = dict(angulo="TEXT DEFAULT ''", ig_id="TEXT DEFAULT ''", enlace="TEXT DEFAULT ''", contenedor="TEXT DEFAULT ''",
-                intentos="INTEGER DEFAULT 0", reintentar="REAL DEFAULT 0", pedido="INTEGER DEFAULT 0")
+                intentos="INTEGER DEFAULT 0", reintentar="REAL DEFAULT 0", pedido="INTEGER DEFAULT 0",
+                ia="INTEGER DEFAULT 0", tocado="INTEGER DEFAULT 0", edicion="TEXT DEFAULT ''")
+
+DE_MEDIOS = dict(lat="REAL", lon="REAL", lugar="TEXT", gps="INTEGER DEFAULT 0", animal="TEXT DEFAULT ''")
 
 
 class Cuenta:
@@ -68,10 +72,11 @@ class Cuenta:
     def preparar(self):
         with self.db() as con:
             con.executescript(ESQUEMA)
-            hay = {r["name"] for r in con.execute("PRAGMA table_info(posts)")}
-            for columna, tipo in COLUMNAS.items():      # pone al día bases de versiones anteriores
-                if columna not in hay:
-                    con.execute(f"ALTER TABLE posts ADD COLUMN {columna} {tipo}")
+            for tabla, columnas in (("posts", COLUMNAS), ("medios", DE_MEDIOS)):      # pone al día bases anteriores
+                hay = {r["name"] for r in con.execute(f"PRAGMA table_info({tabla})")}
+                for columna, tipo in columnas.items():
+                    if columna not in hay:
+                        con.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
         return self
 
 

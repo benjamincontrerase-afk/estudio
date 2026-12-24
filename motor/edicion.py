@@ -3,7 +3,9 @@ import subprocess
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont
+
+from . import color, estilo, video
 
 FPS = 30
 FUENTES = ["C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/arialbd.ttf", "/System/Library/Fonts/Helvetica.ttc",
@@ -12,23 +14,25 @@ FUENTES = ["C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/arialbd.ttf", "/Sys
 
 def abrir(ruta):
     with Image.open(ruta) as i:
-        return np.asarray(ImageOps.exif_transpose(i).convert("RGB"))
+        return np.asarray(color.normal(i))
 
 
-def revelar(img, ajustes):
+def revelar(img, ajustes, luz=True):
     """Niveles por percentiles, medios tonos hacia el centro, algo de color y enfoque."""
-    lab = cv2.cvtColor(img, cv2.COLOR_RGB2LAB)
-    luz = lab[..., 0]
-    bajo, alto = np.percentile(luz[::4, ::4], (.5, 99.5))
-    fuerza = float(ajustes.get("contraste", .6))
-    bajo, alto = bajo * fuerza, 255 - (255 - alto) * fuerza
-    x = np.clip((np.arange(256) - bajo) / max(alto - bajo, 60), 0, 1)
-    medio = float(np.clip(x[int(np.median(luz[::4, ::4]))], .05, .95))
-    gamma = float(np.clip(np.log(.46) / np.log(medio), .75, 1.2))
-    lab[..., 0] = cv2.LUT(luz, (255 * x ** gamma).astype(np.uint8))
-    s = float(ajustes.get("color", 1.08))
-    lab[..., 1:] = cv2.LUT(lab[..., 1:], np.clip((np.arange(256) - 128) * s + 128, 0, 255).astype(np.uint8))
-    out = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
+    out = img
+    if luz:
+        lab = cv2.cvtColor(img, cv2.COLOR_RGB2LAB)
+        l_ = lab[..., 0]
+        bajo, alto = np.percentile(l_[::4, ::4], (.5, 99.5))
+        fuerza = float(ajustes.get("contraste", .6))
+        bajo, alto = bajo * fuerza, 255 - (255 - alto) * fuerza
+        x = np.clip((np.arange(256) - bajo) / max(alto - bajo, 60), 0, 1)
+        medio = float(np.clip(x[int(np.median(l_[::4, ::4]))], .05, .95))
+        gamma = float(np.clip(np.log(.46) / np.log(medio), .75, 1.2))
+        lab[..., 0] = cv2.LUT(l_, (255 * x ** gamma).astype(np.uint8))
+        s = float(ajustes.get("color", 1.08))
+        lab[..., 1:] = cv2.LUT(lab[..., 1:], np.clip((np.arange(256) - 128) * s + 128, 0, 255).astype(np.uint8))
+        out = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
     e = float(ajustes.get("nitidez", .45))
     return cv2.addWeighted(out, 1 + e, cv2.GaussianBlur(out, (0, 0), 1.6), -e, 0)
 
@@ -84,7 +88,7 @@ def _existe(r):
 
 
 def _ffmpeg(args, **kw):
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y", *args], capture_output=True, timeout=900, **kw)
+    r = subprocess.run([video.exe(), "-v", "error", "-y", *args], capture_output=True, timeout=900, creationflags=video.VENTANA, **kw)
     if r.returncode:
         raise RuntimeError(r.stderr.decode(errors="replace")[-300:])
 
@@ -100,12 +104,13 @@ def reel_de_fotos(fotos, destino, gancho, segundos=2.2):
     capa = None
     if gancho:
         a = np.asarray(_texto(gancho))
-        capa = (cv2.cvtColor(a[..., :3], cv2.COLOR_RGB2BGR), cv2.merge([a[..., 3]] * 3))
+        capa = (a[..., :3].copy(), cv2.merge([a[..., 3]] * 3))
+    programa = video.exe()
     log = open(destino.with_suffix(".log"), "w+b")
     p = subprocess.Popen(
-        ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "1080x1920", "-r", str(FPS), "-i", "-",
+        [programa, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1080x1920", "-r", str(FPS), "-i", "-",
          "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", f"{total / FPS:.3f}", *SALIDA_VIDEO, str(destino)],
-        stdin=subprocess.PIPE, stderr=log)
+        stdin=subprocess.PIPE, stderr=log, creationflags=video.VENTANA)
 
     def cuadro(i, k):
         img, fx, fy = fotos[i]
@@ -147,8 +152,7 @@ def reel_de_video(origen, destino, gancho, maximo=15):
         _texto(gancho).save(capa)
         entradas += ["-i", str(capa)]
         filtro += ";[v][2:v]overlay=enable='lt(t,2.5)'[v2]"
-    con_audio = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of",
-                                "csv=p=0", str(origen)], capture_output=True).stdout.strip()
+    con_audio = video.info(origen)["audio"]
     try:
         _ffmpeg([*entradas, "-filter_complex", filtro, "-map", "[v2]" if gancho else "[v]",
                  "-map", "0:a:0" if con_audio else "1:a", "-t", str(maximo), "-shortest", *SALIDA_VIDEO, str(destino)])
@@ -164,16 +168,26 @@ def renderizar(cuenta, post_id):
                              " ORDER BY x.orden", (post_id,)).fetchall()
     carpeta = cuenta.listos / str(post_id) / str(post["version"])
     carpeta.mkdir(parents=True, exist_ok=True)
-    ajustes = cuenta.perfil.get("edicion", {})
+    ajustes, meta = cuenta.perfil.get("edicion", {}), estilo.leer(cuenta)
+    modo = post["edicion"] or ("perfil" if meta else "suave")
+
+    def editar(m):
+        img = abrir(cuenta.originales / m["archivo"])
+        if modo == "original":
+            return img
+        if modo == "perfil" and meta:
+            img = estilo.aplicar(img, meta)
+            return revelar(img, dict(contraste=0, color=1, nitidez=ajustes.get("nitidez", .45)), luz=False)
+        return revelar(img, ajustes)
+
     if post["formato"] == "reel" and medios[0]["tipo"] == "video":
         reel_de_video(cuenta.originales / medios[0]["archivo"], carpeta / "1.mp4", post["gancho"])
     elif post["formato"] == "reel":
-        fotos = [(cv2.cvtColor(vertical(revelar(abrir(cuenta.originales / m["archivo"]), ajustes), m["foco_x"], m["foco_y"]),
-                               cv2.COLOR_RGB2BGR), .5, .5) for m in medios]
+        fotos = [(vertical(editar(m), m["foco_x"], m["foco_y"]), .5, .5) for m in medios]
         reel_de_fotos(fotos, carpeta / "1.mp4", post["gancho"])
     else:
         for i, m in enumerate(medios, 1):
-            img = revelar(abrir(cuenta.originales / m["archivo"]), ajustes)
+            img = editar(m)
             img = vertical(img, m["foco_x"], m["foco_y"]) if post["formato"] == "historia" \
                 else recortar(img, m["foco_x"], m["foco_y"], 1080, 1350)
             Image.fromarray(img).save(carpeta / f"{i}.jpg", quality=93, subsampling=0)  # JPEG sin EXIF ni GPS

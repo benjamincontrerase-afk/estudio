@@ -3,6 +3,7 @@
 Regla principal: jamás publicar dos veces. El contenedor se guarda antes de publicar y, ante la duda,
 se le pregunta a Instagram qué pasó en lugar de reintentar a ciegas.
 """
+import io
 import json
 import os
 import secrets
@@ -11,11 +12,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import edicion, tailscale
+import cv2
+import numpy as np
+from PIL import Image
+
+from . import color, edicion, estilo, ingesta, tailscale
 
 VERSION = "v26.0"
 HOSTS = {"instagram": "https://graph.instagram.com", "facebook": "https://graph.facebook.com"}
 ESPERAS = (5, 10, 15, 30, 60, 60, 60, 60)
+CDN = ("cdninstagram.com", "fbcdn.net")     # de donde Instagram sirve tus fotos
 PUBLICOS = {}          # llave -> archivo. Vacío salvo mientras se publica.
 SEPARACION = 3600      # segundos mínimos entre publicaciones automáticas
 MUY_TARDE = 12 * 3600  # si el PC estuvo apagado, lo atrasado espera tu decisión
@@ -322,3 +328,44 @@ def medir_seguidores(cuenta, forzar=False):
     if n is not None:
         with cuenta.db() as con:
             con.execute("INSERT INTO metricas VALUES(NULL,?,?)", (time.time(), json.dumps(dict(seguidores=n))))
+
+
+# ---------- aprender de tu perfil ----------
+def perfil_aprendido(cuenta):
+    return _leer(cuenta.dir / "perfil_ig.json")
+
+
+def aprender(cuenta, forzar=False):
+    """Mira lo que ya publicaste: cómo escribes, cómo editas y qué fotos no hay que repetir."""
+    a, antes = acceso(cuenta), perfil_aprendido(cuenta)
+    if not a or (not forzar and time.time() - antes.get("fecha", 0) < 7 * 86400):
+        return
+    _escribir(cuenta.dir / "perfil_ig.json", antes | dict(fecha=time.time()))
+    with cuenta.db() as con:      # lo que publicó la app no cuenta: se estaría imitando a sí misma
+        mias = {r[0] for r in con.execute("SELECT ig_id FROM posts WHERE ig_id<>''")}
+    posts = [m for m in _pedir(a, "GET", f"{a['ig_id']}/media", fields="id,caption,media_type,media_url,like_count,comments_count",
+                               limit=50).get("data", []) if m["id"] not in mias]
+    textos = [m for m in posts if len(m.get("caption") or "") > 15]
+    mejores = sorted(textos, key=lambda m: -(m.get("like_count", 0) + 3 * m.get("comments_count", 0)))[:8]
+    _escribir(cuenta.dir / "perfil_ig.json", dict(fecha=time.time(), n=len(posts), ejemplos=[m["caption"][:500] for m in mejores],
+                                                  recientes=[m["caption"][:200] for m in textos[:12]]))
+    medidas, huellas = [], []
+    for m in posts:
+        url = m.get("media_url") or ""
+        sitio = urllib.parse.urlparse(url)
+        if m.get("media_type") == "VIDEO" or sitio.scheme != "https" and "127.0.0.1" not in CDN \
+                or not any(sitio.hostname == c or (sitio.hostname or "").endswith("." + c) for c in CDN):
+            continue
+        try:
+            with urllib.request.urlopen(url, timeout=30) as r:
+                img = np.asarray(color.normal(Image.open(io.BytesIO(r.read(15 * 2 ** 20)))))
+        except (OSError, ValueError):
+            continue
+        medidas.append(estilo.medir(img))
+        gris = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+        e = 1024 / max(gris.shape)
+        huellas.append((ingesta.huella(cv2.resize(gris, None, fx=e, fy=e, interpolation=cv2.INTER_AREA) if e < 1 else gris),))
+    with cuenta.db() as con:
+        con.executemany("INSERT OR IGNORE INTO ya_publicadas VALUES(?)", huellas)
+    if len(medidas) >= estilo.MINIMO and (estilo.leer(cuenta) or {}).get("origen") != "fotos":   # si elegiste tus fotos, mandan esas
+        estilo.guardar(cuenta, medidas[:30], "instagram")

@@ -1,5 +1,4 @@
 """Servidor de la app. Escucha solo en este PC; el celular entra por Tailscale."""
-import glob
 import json
 import os
 import shutil
@@ -14,23 +13,45 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, aprendizaje, base, captions, edicion, ingesta, instagram, kit, tailscale, version
+from motor import acceso, agenda, aprendizaje, base, captions, edicion, estilo, ingesta, instagram, kit, lugar, tailscale, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
 WEB = base.RAIZ / "web"
 DESPERTAR, LLEGARON = threading.Event(), threading.Event()
+VIDEO = [False]
 ULTIMA_SUBIDA = defaultdict(float)
+IA = defaultdict(lambda: dict(error="", hasta=0))      # si Claude falla, se avisa una vez y se espera
 
 
 # ---------- trabajo de fondo ----------
 def ciclo(cuenta):
-    if captions.disponible():
+    ingesta.leer_gps(cuenta)
+    lugar.completar(cuenta)
+    try:
+        instagram.aprender(cuenta)
+    except instagram.ErrorIG as e:
+        print(f"[{cuenta.id}] aprender del perfil: {e}")
+    if captions.disponible() and time.time() > IA[cuenta.id]["hasta"]:
         with cuenta.db() as con:
             sin_texto = [r[0] for r in con.execute("SELECT id FROM posts WHERE estado='propuesto' AND formato<>'historia'"
-                                                   " AND caption='' AND opciones='[]' AND aviso='' ORDER BY id LIMIT 3")]
-        for pid in sin_texto:
-            redactar(cuenta, pid)
+                                                   " AND ia=0 AND tocado=0 AND caption='' AND (?=0 OR NOT EXISTS(SELECT 1 FROM post_medios x"
+                                                   " JOIN medios m ON m.id=x.medio_id WHERE x.post_id=posts.id AND m.lat IS NOT NULL AND m.lugar IS NULL))"
+                                                   " ORDER BY id LIMIT 3", (lugar.esperando(),))]
+        try:
+            if sin_texto:
+                try:
+                    captions.buscar_tendencias(cuenta)
+                except captions.SinCuenta:
+                    raise
+                except RuntimeError as e:
+                    print(f"[{cuenta.id}] tendencias: {e}")
+            for pid in sin_texto:
+                captions.escribir(cuenta, pid, forzar=False)
+            IA[cuenta.id] = dict(error="", hasta=0)
+        except RuntimeError as e:
+            print(f"[{cuenta.id}] {e}")
+            IA[cuenta.id] = dict(error=str(e), hasta=time.time() + 900)
     with cuenta.db() as con:
         pendientes = con.execute("SELECT id, version FROM posts WHERE render='pendiente'"
                                  " AND estado IN ('propuesto','aprobado','listo') ORDER BY id LIMIT 3").fetchall()
@@ -169,6 +190,7 @@ def activar_enlace(cual):
 @app.post("/api/claude")
 def clave_claude():
     acceso.guardar_clave(str((request.get_json(silent=True) or {}).get("clave", "")))
+    IA.clear()
     DESPERTAR.set()
     return jsonify(ok=True)
 
@@ -182,7 +204,8 @@ def pantalla_inicio(c):
         total = con.execute("SELECT count(*) FROM medios WHERE estado<>'error'").fetchone()[0]
     return jsonify(instagram=dict(usuario=ig.get("usuario", ""), aviso=ig.get("aviso", "")), auto=instagram.ajustes(cuenta)["auto"],
                    privado=t["privado"], publico=t["publico"], tailscale=t["instalado"], ia=captions.disponible(), medios=total,
-                   llave=acceso.llave_subida(), version=version.actual(), video=bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
+                   llave=acceso.llave_subida(), version=version.actual(), video=VIDEO[0], elegida=bool(instagram.ajustes(cuenta).get("semanal")),
+                   estilo={k: (estilo.leer(cuenta) or {}).get(k) for k in ("n", "origen")},
                    aviso=aviso.read_text("utf-8") if aviso.is_file() else "")
 
 
@@ -207,6 +230,32 @@ def automatico(c):
     return jsonify(auto=si)
 
 
+@app.post("/api/<c>/ritmo")
+def ritmo(c):
+    cuenta = cuenta_de(c)
+    n = agenda.elegir_semana(cuenta, request.get_json(silent=True) or {})
+    LLEGARON.set()
+    return jsonify(semanal=n, material=agenda.material(cuenta))
+
+
+@app.post("/api/<c>/estilo")
+def aprender_estilo(c):
+    """Fotos ya editadas por ti: solo se miden, no se guardan ni se publican."""
+    cuenta, medidas = cuenta_de(c), []
+    if not request.files:
+        estilo.olvidar(cuenta)
+        DESPERTAR.set()
+        return jsonify(n=0)
+    for f in request.files.getlist("archivo")[:40]:
+        try:
+            medidas.append(estilo.medir(edicion.abrir(f.stream)))
+        except (OSError, ValueError):
+            continue
+    estilo.guardar(cuenta, medidas, "fotos")
+    DESPERTAR.set()
+    return jsonify(n=len(medidas))
+
+
 def cuenta_de(id_):
     return base.Cuenta(id_).preparar()
 
@@ -216,8 +265,10 @@ def ver_post(cuenta, con, p):
     d["opciones"] = json.loads(p["opciones"])
     d["archivos"] = edicion.archivos(cuenta, p)
     d["medios"] = [dict(m) for m in con.execute(
-        "SELECT m.id,m.sha,m.tipo,m.especie,m.tomada FROM post_medios x JOIN medios m ON m.id=x.medio_id"
+        "SELECT m.id,m.sha,m.tipo,m.especie,m.animal,m.lugar,m.tomada FROM post_medios x JOIN medios m ON m.id=x.medio_id"
         " WHERE x.post_id=? ORDER BY x.orden", (p["id"],))]
+    for m in d["medios"]:
+        m["animal"] = json.loads(m["animal"]) if m["animal"] else None
     return d
 
 
@@ -237,7 +288,8 @@ def estado(c):
         semana = con.execute("SELECT count(*) FROM posts WHERE estado='publicado' AND publicado>?",
                              (time.time() - 7 * 86400,)).fetchone()[0]
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
-                   publicados=publicados, semana=semana, horarios=cuenta.perfil["horarios"],
+                   publicados=publicados, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
+                   estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
                    ia=captions.disponible(), entrada=cuenta.entrada.is_dir(),
                    instagram=instagram.acceso(cuenta).get("usuario", ""), auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -313,7 +365,7 @@ def accion_post(c, pid, accion):
         elif accion == "guardar":
             gancho = str(d.get("gancho", p["gancho"]))[:80].strip()
             rehacer = p["formato"] == "reel" and gancho != p["gancho"]
-            con.execute("UPDATE posts SET gancho=?, caption=?, hashtags=?, version=version+?,"
+            con.execute("UPDATE posts SET tocado=1, gancho=?, caption=?, hashtags=?, version=version+?,"
                         " render=CASE WHEN ? THEN 'pendiente' ELSE render END WHERE id=?",
                         (gancho, str(d.get("caption", p["caption"]))[:2200], str(d.get("hashtags", p["hashtags"]))[:300],
                          int(rehacer), rehacer, pid))
@@ -339,8 +391,15 @@ def accion_post(c, pid, accion):
         elif accion == "metricas":
             pass  # se guardan arriba
         elif accion == "especie":
-            con.execute("UPDATE medios SET especie=? WHERE id IN (SELECT medio_id FROM post_medios WHERE post_id=?)",
-                        (str(d.get("especie", ""))[:80].strip(), pid))
+            nombre, suyas = str(d.get("especie", ""))[:80].strip(), [int(x) for x in d.get("medios", [])]
+            con.execute(f"UPDATE medios SET especie=? WHERE id IN (SELECT medio_id FROM post_medios WHERE post_id=?)"
+                        f" AND id IN ({','.join('?' * len(suyas))})", (nombre, pid, *suyas))
+            if p["estado"] == "propuesto" and not p["tocado"] and p["ia"]:      # Claude lo reescribe usando el nombre
+                con.execute("UPDATE posts SET ia=0, caption='', opciones='[]' WHERE id=?", (pid,))
+        elif accion == "edicion":
+            if p["estado"] != "propuesto" or d.get("edicion") not in ("perfil", "suave", "original"):
+                raise ValueError("Eso no se puede cambiar ahora")
+            con.execute("UPDATE posts SET edicion=?, version=version+1, render='pendiente' WHERE id=?", (d["edicion"], pid))
         elif accion == "quitar":
             if p["estado"] != "propuesto":
                 raise ValueError("Solo se cambia antes de aprobar")
@@ -380,6 +439,7 @@ def informe(c):
     d = aprendizaje.informe(cuenta)
     with cuenta.db() as con:
         d["seguidores"] = kit.seguidores(con)
+    d["tendencias"] = captions.tendencias(cuenta)
     return jsonify(d)
 
 
@@ -466,12 +526,9 @@ if __name__ == "__main__":
         sys.exit()
     if not base.ids():
         nueva_cuenta("pajaros", "pajaros.toml")
-    if not shutil.which("ffmpeg"):      # recién instalado con winget: puede no estar aún en el PATH
-        for d in glob.glob(os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin")):
-            os.environ["PATH"] += os.pathsep + d
-    for programa in ("ffmpeg", "ffprobe"):
-        if not shutil.which(programa):
-            print(f"AVISO: falta {programa}. Los carruseles funcionan; los reels y videos no.")
+    VIDEO[0] = video.funciona()
+    if not VIDEO[0]:
+        print("AVISO: el programa de video no abre. Los carruseles funcionan; los reels no.")
     c = acceso.codigo()
     print(f"App lista en http://127.0.0.1:{tailscale.PUERTO}\nCódigo para entrar: {c[:4]} {c[4:]}\nVersión {version.actual()}. Deja esta ventana abierta.", flush=True)
     registrar()

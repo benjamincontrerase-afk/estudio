@@ -1,16 +1,16 @@
 """Lee la carpeta de entrada, evita repetidos y mide la calidad. Nunca borra ni cambia nada en la entrada."""
 import hashlib
-import json
 import os
 import shutil
-import subprocess
 import time
 from collections import Counter, defaultdict
 from datetime import datetime
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
+
+from . import color, lugar, video
 
 try:
     from pillow_heif import register_heif_opener
@@ -84,18 +84,22 @@ def _agregar(cuenta, ruta, ext):
     with cuenta.db() as con:
         parecida = _buscar_parecida(con, d) if tipo == "foto" and d["huella"] else None
         estado, ref = d["estado"], None
+        if tipo == "foto" and estado == "disponible" and any(
+                (int(d["huella"], 16) ^ int(r[0], 16)).bit_count() <= 20 for r in con.execute("SELECT huella FROM ya_publicadas")):
+            estado = "en_instagram"
+        gana_nueva = False
         if parecida and estado == "disponible":
             ocupada = con.execute("SELECT 1 FROM post_medios WHERE medio_id=?", (parecida["id"],)).fetchone()
             if parecida["estado"] == "disponible" and not ocupada and d["calidad"] > parecida["calidad"]:
                 gana_nueva = True
             else:
-                gana_nueva, estado, ref = False, "parecida", parecida["id"]
+                estado, ref = "parecida", parecida["id"]
         cur = con.execute(
-            "INSERT INTO medios(sha,tipo,archivo,nombre,tomada,ancho,alto,huella,calidad,foco_x,foco_y,estado,parecida_a)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO medios(sha,tipo,archivo,nombre,tomada,ancho,alto,huella,calidad,foco_x,foco_y,estado,parecida_a,gps,lat,lon)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
             (sha, tipo, destino.name, ruta.name, d["tomada"], d["ancho"], d["alto"], d["huella"], d["calidad"],
-             d["fx"], d["fy"], estado, ref))
-        if parecida and d["estado"] == "disponible" and gana_nueva:
+             d["fx"], d["fy"], estado, ref, *(d.get("zona") or (None, None))))
+        if gana_nueva:
             con.execute("UPDATE medios SET estado='parecida', parecida_a=? WHERE id=?", (cur.lastrowid, parecida["id"]))
     return estado
 
@@ -124,10 +128,16 @@ def _fecha(img, ruta):
 
 def _medir_foto(cuenta, ruta, sha):
     with Image.open(ruta) as cruda:
-        tomada = _fecha(cruda, ruta)
-        img = ImageOps.exif_transpose(cruda).convert("RGB")
+        tomada, zona = _fecha(cruda, ruta), lugar.de_foto(cruda)
+        img = color.normal(cruda)
     ancho, alto = img.size
-    return _medir_imagen(cuenta, img, sha) | dict(tomada=tomada, ancho=ancho, alto=alto)
+    return _medir_imagen(cuenta, img, sha) | dict(tomada=tomada, ancho=ancho, alto=alto, zona=zona)
+
+
+def huella(gris):
+    mini = cv2.resize(cv2.GaussianBlur(gris, (0, 0), 6), (17, 16), interpolation=cv2.INTER_AREA)
+    bits = "".join("1" if b else "0" for b in (mini[:, 1:] > mini[:, :-1]).ravel())
+    return f"{int(bits, 2):064x}"
 
 
 def _medir_imagen(cuenta, img, sha):
@@ -148,17 +158,13 @@ def _medir_imagen(cuenta, img, sha):
 
     quemado = float(((gris > 250) | (gris < 5)).mean())
     calidad = min(100.0, 22 * np.log10(1 + nitidez)) * (1 - min(quemado, .6)) * min(1.0, max(img.size) / 1600)
-    mini = cv2.resize(cv2.GaussianBlur(gris, (0, 0), 6), (17, 16), interpolation=cv2.INTER_AREA)
-    bits = "".join("1" if b else "0" for b in (mini[:, 1:] > mini[:, :-1]).ravel())
-    return dict(huella=f"{int(bits, 2):064x}", calidad=round(float(calidad), 1), fx=fx, fy=fy,
+    return dict(huella=huella(gris), calidad=round(float(calidad), 1), fx=fx, fy=fy,
                 estado="disponible" if nitidez >= MIN_NITIDEZ else "borrosa")
 
 
 def _medir_video(cuenta, ruta, sha):
-    info = json.loads(subprocess.run(
-        ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(ruta)],
-        capture_output=True, check=True, timeout=60).stdout)
-    if float(info["format"]["duration"]) < 3:
+    v = video.info(ruta)
+    if v["segundos"] < 3:
         raise ValueError("el video dura menos de 3 segundos")
     cap = cv2.VideoCapture(str(ruta))
     cap.set(cv2.CAP_PROP_POS_MSEC, 1000)
@@ -168,11 +174,8 @@ def _medir_video(cuenta, ruta, sha):
         raise ValueError("video ilegible")
     img = Image.fromarray(cv2.cvtColor(cuadro, cv2.COLOR_BGR2RGB))
     d = _medir_imagen(cuenta, img, sha)
-    try:
-        tomada = datetime.fromisoformat(info["format"]["tags"]["creation_time"].replace("Z", "+00:00")).timestamp()
-    except (KeyError, ValueError):
-        tomada = ruta.stat().st_mtime
-    return d | dict(estado="disponible", tomada=tomada, ancho=img.width, alto=img.height)
+    tomada = v["creado"] or ruta.stat().st_mtime
+    return d | dict(estado="disponible", tomada=tomada, ancho=img.width, alto=img.height, zona=lugar.de_texto(v["gps"]))
 
 
 def _agrupar_salidas(cuenta):
@@ -183,3 +186,21 @@ def _agrupar_salidas(cuenta):
                 n += 1
             antes = r["tomada"]
             con.execute("UPDATE medios SET salida=? WHERE id=?", (n, r["id"]))
+
+
+def leer_gps(cuenta):
+    """Fotos que entraron con versiones anteriores: se les busca el lugar una sola vez."""
+    with cuenta.db() as con:
+        faltan = con.execute("SELECT id,tipo,archivo FROM medios WHERE gps=0 AND estado<>'error' LIMIT 40").fetchall()
+    for m in faltan:
+        ruta, zona = cuenta.originales / m["archivo"], None
+        try:
+            if m["tipo"] == "video":
+                zona = lugar.de_texto(video.info(ruta)["gps"])
+            else:
+                with Image.open(ruta) as i:
+                    zona = lugar.de_foto(i)
+        except (OSError, ValueError, RuntimeError):
+            pass
+        with cuenta.db() as con:
+            con.execute("UPDATE medios SET gps=1, lat=?, lon=? WHERE id=?", (*(zona or (None, None)), m["id"]))
