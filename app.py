@@ -1,6 +1,7 @@
 """Servidor de la app. Escucha solo en este PC; el celular entra por Tailscale."""
 import json
 import os
+import re
 import shutil
 import sys
 import threading
@@ -13,7 +14,7 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, aprendizaje, arranque, base, captions, edicion, estilo, ingesta, instagram, kit, lugar, tailscale, version, video
+from motor import acceso, agenda, aprendizaje, arranque, base, buffer, captions, edicion, estilo, ingesta, instagram, kit, lugar, tailscale, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
@@ -67,9 +68,22 @@ def ciclo(cuenta):
                         (estado, aviso, aviso, p["id"], p["version"]))
     agenda.vencidos(cuenta)
     instagram.renovar(cuenta)
-    instagram.turno(cuenta)
+    if buffer.acceso(cuenta):
+        instagram.turno(cuenta, buffer.publicar)
+        buffer.medir(cuenta)
+    elif instagram.acceso(cuenta):
+        instagram.turno(cuenta, instagram.publicar)
     instagram.medir(cuenta)
     return len(pendientes) == 3
+
+
+def conectado(cuenta):
+    """(usuario de Instagram, si ya se puede publicar)"""
+    b = buffer.acceso(cuenta)
+    if b:
+        return b["usuario"], True
+    usuario = instagram.acceso(cuenta).get("usuario", "")
+    return usuario, bool(usuario and tailscale.enlace_publico())
 
 
 def redactar(cuenta, pid):
@@ -208,7 +222,9 @@ def pantalla_inicio(c):
     aviso = base.RAIZ / "aviso_version.txt"
     with cuenta.db() as con:
         total = con.execute("SELECT count(*) FROM medios WHERE estado<>'error'").fetchone()[0]
-    return jsonify(instagram=dict(usuario=ig.get("usuario", ""), aviso=ig.get("aviso", "")), auto=instagram.ajustes(cuenta)["auto"],
+    usuario, puede = conectado(cuenta)
+    return jsonify(puede=puede, buffer=bool(buffer.acceso(cuenta)), ejemplos=instagram.ajustes(cuenta).get("ejemplos", []),
+                   instagram=dict(usuario=usuario, aviso=ig.get("aviso", "")), auto=instagram.ajustes(cuenta)["auto"],
                    privado=t["privado"], publico=t["publico"], tailscale=t["instalado"], ia=captions.disponible(), medios=total,
                    llave=acceso.llave_subida(), arranque=arranque.estado(), version=version.actual(), video=VIDEO[0], elegida=bool(instagram.ajustes(cuenta).get("semanal")),
                    estilo={k: (estilo.leer(cuenta) or {}).get(k) for k in ("n", "origen")},
@@ -221,16 +237,27 @@ def conectar_instagram(c):
     if d.get("desconectar"):
         if publicando(cuenta):
             raise ValueError("Hay una publicación en curso. Espera a que termine.")
+        buffer.desconectar(cuenta)
         instagram.desconectar(cuenta)
         return jsonify(ok=True)
-    return jsonify(usuario=instagram.conectar(cuenta, str(d.get("token", "")), str(d.get("usuario", ""))))
+    servicio = buffer if d.get("via") == "buffer" else instagram
+    return jsonify(usuario=servicio.conectar(cuenta, str(d.get("token", "")), str(d.get("usuario", ""))))
+
+
+@app.post("/api/<c>/voz")
+def voz(c):
+    """Captions propios, separados por una línea en blanco."""
+    texto = str((request.get_json(silent=True) or {}).get("texto", "")).replace("\r", "")
+    ejemplos = [t.strip()[:600] for t in re.split(r"\n\s*\n", texto) if t.strip()][:10]
+    instagram.guardar_ajustes(cuenta_de(c), ejemplos=ejemplos)
+    return jsonify(n=len(ejemplos))
 
 
 @app.post("/api/<c>/auto")
 def automatico(c):
     cuenta, si = cuenta_de(c), (request.get_json(silent=True) or {}).get("auto") is True
-    if si and not (instagram.acceso(cuenta) and tailscale.enlace_publico()):
-        raise ValueError("Primero conecta Instagram y activa el enlace de publicación")
+    if si and not conectado(cuenta)[1]:
+        raise ValueError("Primero termina de conectar Instagram en Inicio")
     instagram.guardar_ajustes(cuenta, auto=si)
     DESPERTAR.set()
     return jsonify(auto=si)
@@ -297,7 +324,7 @@ def estado(c):
                    publicados=publicados, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
                    ia=captions.disponible(), entrada=cuenta.entrada.is_dir(),
-                   instagram=instagram.acceso(cuenta).get("usuario", ""), auto=instagram.ajustes(cuenta)["auto"],
+                   instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
 
 
@@ -365,8 +392,8 @@ def accion_post(c, pid, accion):
         if accion == "publicar":
             if p["estado"] not in ("aprobado", "listo"):
                 raise ValueError("Primero hay que aprobarlo")
-            if not instagram.acceso(cuenta) or not tailscale.enlace_publico():
-                raise ValueError("Falta conectar Instagram o activar el enlace de publicación, en Inicio")
+            if not conectado(cuenta)[1]:
+                raise ValueError("Falta terminar de conectar Instagram en Inicio")
             con.execute("UPDATE posts SET pedido=1, intentos=0, reintentar=0, aviso='' WHERE id=?", (pid,))
         elif accion == "guardar":
             gancho = str(d.get("gancho", p["gancho"]))[:80].strip()

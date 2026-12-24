@@ -152,7 +152,7 @@ def escribir(cuenta, post_id, forzar=True):
             "SELECT caption FROM posts WHERE caption<>'' AND id<>? AND estado<>'rechazado' ORDER BY id DESC LIMIT 12", (post_id,))]
         rendimiento = aprendizaje.para_redactar(con)
     ficha = dict(perfil=dict(tema=p.get("tema"), voz=p.get("voz"), idioma=p.get("idioma"), reglas=p.get("reglas", []),
-                             ejemplos=(p.get("ejemplos", []) + ig.get("ejemplos", []))[:10]),
+                             ejemplos=(instagram.ajustes(cuenta).get("ejemplos", []) + p.get("ejemplos", []) + ig.get("ejemplos", []))[:10]),
                  fotos=[dict(foto=i, lugar=m["lugar"] or "", tomada=time.strftime("%Y-%m-%d %H:%M", time.localtime(m["tomada"])),
                              animal_confirmado=m["especie"]) for i, m in enumerate(medios, 1)],
                  formato=post["formato"], enfoque=aprendizaje.ANGULOS.get(post["angulo"], ""),

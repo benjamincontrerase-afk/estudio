@@ -261,10 +261,8 @@ def _buscar(a, post):
     return ""
 
 
-def turno(cuenta):
+def turno(cuenta, publicar):
     """Una publicación por vuelta: primero lo que quedó a medias, luego lo que pediste y al final lo automático."""
-    if not acceso(cuenta):
-        return
     ahora = time.time()
     with cuenta.db() as con:
         p = con.execute("SELECT id FROM posts WHERE reintentar<=? AND (estado='publicando' OR (pedido=1 AND estado IN ('aprobado','listo')))"
@@ -296,7 +294,7 @@ def medir(cuenta):
         return
     ahora = time.time()
     with cuenta.db() as con:
-        ps = con.execute("SELECT id,formato,ig_id FROM posts p WHERE estado='publicado' AND ig_id<>'' AND reintentar<=?"
+        ps = con.execute("SELECT id,formato,ig_id FROM posts p WHERE estado='publicado' AND ig_id<>'' AND ig_id NOT LIKE 'buffer:%' AND reintentar<=?"
                          " AND ((formato='historia' AND publicado BETWEEN ? AND ?) OR (formato<>'historia' AND publicado BETWEEN ? AND ?))"
                          " AND NOT EXISTS(SELECT 1 FROM metricas t WHERE t.post_id=p.id) LIMIT 10",
                          (ahora, ahora - 24 * 3600, ahora - 20 * 3600, ahora - 14 * 86400, ahora - 48 * 3600)).fetchall()

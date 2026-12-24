@@ -160,23 +160,23 @@ function tarjeta(p){
 const copia=t=>`<div class="copiar"><code>${esc(t)}</code><button data-copia="${esc(t)}">Copiar</button></div>`;
 const paso=(id,ok,t,s,d)=>`<details class="paso ${ok?'ok':''}" id="${id}"><summary><i></i><span><b>${t}</b><span class="suave chico">${s}</span></span></summary><div class="dentro">${d}</div></details>`;
 const V={
- inicio(){const n=ini,ig=n.instagram,faltan=[n.privado,ig.usuario,n.publico,n.medios].filter(x=>!x).length;
+ inicio(){const n=ini,ig=n.instagram,faltan=[n.privado,ig.usuario,n.puede,n.medios].filter(x=>!x).length;
   return `<p class="suave">${faltan?`${faltan===1?'Falta 1 paso':`Faltan ${faltan} pasos`} para que publique sola. No son obligatorios: con tus fotos ya puedes revisar y compartir a mano.`:'Todo lo necesario está conectado.'}</p><button class="${n.medios?'fuerte':''}" data-ir="revisar" style="width:100%;margin-bottom:14px">${est.posts.filter(p=>p.estado==='propuesto').length?'Revisar propuestas':'Ir a Revisar'}</button>${n.aviso?`<p class="aviso">${esc(n.aviso)}</p>`:''}${ig.aviso?`<p class="aviso">${esc(ig.aviso)}</p>`:''}
   ${paso('p-celu',n.privado,'En tu celular',n.privado?'Enlace activo':'Activa el enlace para abrirla fuera del PC',n.privado?`<p>Ábrelo en Safari con Tailscale activo y toca Compartir, Agregar a inicio. Este enlace no cambia con las actualizaciones.</p>${copia(n.privado)}`:`<p>Crea un enlace privado: solo entran tus dispositivos con Tailscale.</p><button class="fuerte" data-enlace="privado">Activar</button>`)}
   ${n.arranque===null?'':paso('p-arr',n.arranque,'Abrir sola',n.arranque?'Se abre al prender el PC':'Que se abra al prender el PC',`<p>Se abre minimizada cuando el PC prende y entras a tu sesión de Windows.</p><button class="${n.arranque?'':'fuerte'}" data-arranque="${n.arranque?'':'1'}">${n.arranque?'Desactivar':'Activar'}</button>`)}
   ${paso('p-ig',ig.usuario,'Instagram',ig.usuario?'Conectado como @'+esc(ig.usuario):'Conecta tu cuenta sin dar tu contraseña',ig.usuario?`<button data-ig="salir">Desconectar</button>`:`
-   <p>Meta te da un token, una llave que puedes revocar cuando quieras. Se hace una vez y es más cómodo en el computador.</p>
+   <p>Se conecta con <b>Buffer</b>, un servicio gratuito que publica en Instagram por ti. No necesita Facebook. Más cómodo en el computador.</p>
    <ol><li>En Instagram, cambia tu cuenta a creador o empresa si aún es personal.</li>
-   <li>Entra a <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Meta para desarrolladores</a> y crea una app con el caso de uso <b>Manage messaging &amp; content on Instagram</b>.</li>
-   <li>En ese caso de uso toca <b>Customize</b> y abre <b>API setup</b>. Si te pide un portafolio comercial, créalo ahí y agrega tu Instagram.</li>
-   <li>En <b>Generate access tokens</b> toca <b>Add account</b> y elige tu cuenta como <b>Instagram Tester</b>.</li>
-   <li>Acepta la invitación en instagram.com: Configuración, Apps y sitios web, Invitaciones de evaluador.</li>
-   <li>Vuelve, toca <b>Generate token</b>, cópialo y pégalo aquí.</li></ol>
-   <label for="tok">Token</label><input id="tok" type="password" autocomplete="off" autocapitalize="off">
-   <label for="usr">Usuario (solo si el token da acceso a varias cuentas)</label><input id="usr" autocapitalize="off" autocomplete="off" placeholder="@tucuenta">
-   <div class="fila"><button class="fuerte" data-ig="conectar">Conectar</button></div>`)}
-  ${paso('p-pub',n.publico,'Publicación',n.publico?(n.auto?'Automática':'Lista, tú tocas Publicar'):'Activa el enlace por donde Instagram recoge las fotos',n.publico?`
-   <p>${n.auto?'Lo que apruebas sale solo a su hora.':'Prueba primero con Publicar ahora en Agenda. Cuando te convenza, déjalo en automático.'}</p><button class="${n.auto?'':'fuerte'}" data-auto="${n.auto?'':'1'}">${n.auto?'Pausar automático':'Publicar en automático'}</button>`:`
+   <li>Crea una cuenta gratis en <a href="https://buffer.com" target="_blank" rel="noopener">Buffer</a>.</li>
+   <li>En <b>Channels</b> toca <b>Connect Channel</b>, elige <b>Instagram</b> y, en <b>Professional</b>, <b>Connect to Instagram</b>. Ahí entras con tu usuario de Instagram.</li>
+   <li>Abre <a href="https://publish.buffer.com/settings/api" target="_blank" rel="noopener">la sección API de Buffer</a> y crea una clave con todos los permisos marcados.</li>
+   <li>Cópiala y pégala aquí.</li></ol>
+   <label for="tok">Clave de Buffer</label><input id="tok" type="password" autocomplete="off" autocapitalize="off">
+   <label for="usr">Usuario (solo si en Buffer tienes varios Instagram)</label><input id="usr" autocapitalize="off" autocomplete="off" placeholder="@tucuenta">
+   <div class="fila"><button class="fuerte" data-ig="buffer">Conectar</button></div>
+   <details style="margin-top:14px"><summary class="suave chico">Tengo un token de Meta</summary><p class="chico" style="margin-top:8px">Pégalo en el mismo campo y toca este botón. Requiere un portfolio comercial en Meta.</p><button data-ig="conectar">Conectar con token de Meta</button></details>`)}
+  ${paso('p-pub',n.puede,'Publicación',n.puede?(n.auto?'Automática':'Lista, tú tocas Publicar'):ig.usuario?'Activa el enlace por donde Instagram recoge las fotos':'Primero conecta Instagram',n.puede?`
+   <p>${n.auto?'Lo que apruebas sale solo a su hora.':'Prueba primero con Publicar ahora en Agenda. Cuando te convenza, déjalo en automático.'}</p><button class="${n.auto?'':'fuerte'}" data-auto="${n.auto?'':'1'}">${n.auto?'Pausar automático':'Publicar en automático'}</button>`:!ig.usuario?'<p>Mientras tanto puedes usar Compartir a mano desde Agenda.</p>':`
    <p>Instagram solo acepta fotos que estén en internet. Este enlace es público, pero muestra únicamente el archivo que se está publicando, con una dirección imposible de adivinar y solo mientras se publica. El resto de la app sigue privado.</p><button class="fuerte" data-enlace="publico">Activar</button>`)}
   ${paso('p-album',n.medios,'Tu álbum',n.medios?`${n.medios} fotos y videos recibidos`:'Elige las fotos y videos que puede usar',`
    <p>Elige todas las que quieras de tu álbum. Las repetidas se ignoran. Si no aparece el lugar, al elegirlas toca <b>Opciones</b> y activa <b>Ubicación</b>.</p><label class="boton fuerte" style="margin:0 0 16px;font-size:16px" for="subir">Elegir fotos y videos</label>
@@ -186,9 +186,10 @@ const V={
    <ol start="4"><li>Cuerpo: Formulario, campo <code>archivo</code> de tipo Archivo, con <i>Ítem de repetición</i>.</li><li>En Automatización, haz que corra al conectar el cargador.</li></ol><p class="suave chico">Para fotos más antiguas usa el botón de arriba.</p>`)}
   ${paso('p-ia',n.ia,'Claude como editor',n.ia?'Ordena, escribe y busca tendencias':'Que ordene, escriba y busque tendencias',n.ia?`<button data-claude="quitar">Quitar la clave</button>`:`
    <ol><li>Entra a <a href="https://platform.claude.com" target="_blank" rel="noopener">la consola de Claude</a> y crea una cuenta. Es aparte de tu plan de Claude.</li><li>Agrega saldo. Con US$5 alcanza para empezar.</li><li>Crea una clave (API key), cópiala y pégala aquí.</li></ol><p class="suave chico">Se paga por uso. Se envían copias reducidas de tus fotos, con la zona aproximada y la fecha.</p><label for="cla">Clave</label><input id="cla" type="password" autocomplete="off"><div class="fila"><button class="fuerte" data-claude="guardar">Guardar</button></div>`)}
+  ${paso('p-voz',n.ejemplos.length,'Mi voz',n.ejemplos.length?`${n.ejemplos.length} captions tuyos de ejemplo`:'Que los captions suenen a ti',`<p>Pega entre 3 y 10 captions tuyos que te gusten, separados por una línea en blanco.</p><textarea id="voz" aria-label="Captions de ejemplo" style="min-height:180px">${esc(n.ejemplos.join('\n\n'))}</textarea><div class="fila"><button class="fuerte" data-voz>Guardar</button></div>`)}
   ${paso('p-semana',n.elegida,'Tu semana',`${est.semanal.carrusel} posts, ${est.semanal.reel} reels y ${est.semanal.historia} historias`,`<p>Elige cuántas quieres por semana. La app las reparte en distintos días y horas.</p>${ritmo()}`)}
   ${paso('p-estilo',n.estilo.n,'Mi edición',n.estilo.n?`Aprendida de ${n.estilo.n} fotos ${n.estilo.origen==='instagram'?'de tu Instagram':'que elegiste'}`:'Que las fotos nuevas sigan tu estilo',`
-   <p>${n.estilo.n?'Las fotos nuevas se acercan a tu luz, contraste y color.':'Elige entre 9 y 20 fotos que ya editaste y te representen. Al conectar Instagram también lo aprende de tus publicaciones.'} Solo se miden: no se guardan ni se publican.</p><label class="boton ${n.estilo.n?'':'fuerte'}" style="margin:0;font-size:16px" for="ref">${n.estilo.n?'Elegir otras fotos':'Elegir fotos editadas'}</label>${n.estilo.n?` <button data-olvidar>Dejar de usarla</button>`:''}`)}
+   <p>${n.estilo.n?'Las fotos nuevas se acercan a tu luz, contraste y color.':'Elige entre 9 y 20 fotos que ya editaste y te representen. Puedes usar fotos guardadas de tu propio Instagram.'} Solo se miden: no se guardan ni se publican.</p><label class="boton ${n.estilo.n?'':'fuerte'}" style="margin:0;font-size:16px" for="ref">${n.estilo.n?'Elegir otras fotos':'Elegir fotos editadas'}</label>${n.estilo.n?` <button data-olvidar>Dejar de usarla</button>`:''}`)}
   ${n.video?'':`<p class="aviso">El programa de video no abrió. Cierra y vuelve a abrir iniciar.bat; mientras tanto no hay reels.</p>`}
   <p class="suave chico">Lugares: © colaboradores de OpenStreetMap.</p>
   <h2>Versión ${n.version}</h2>${nueva?`<p>${esc(nueva.novedades)}</p><button class="fuerte" data-nueva="instalar">Actualizar a la versión ${nueva.version}</button>`:`<p class="suave">Las versiones nuevas aparecen solas arriba, en cualquier pantalla.</p><button data-nueva="buscar">Buscar actualización</button>`}
@@ -238,11 +239,11 @@ async function traer(forzar){
   if(pide!==v)return;
   const f=JSON.stringify([e,m,i,n]);if(!forzar&&f===firma)return;
   // No repintar encima de lo que estás escribiendo o viendo.
-  if(!forzar&&(semana||vista.querySelector('[data-sucio]')||(vista.contains(document.activeElement)&&document.activeElement.matches('input,textarea'))||[...vista.querySelectorAll('.paso input')].some(x=>x.value)||[...vista.querySelectorAll('video')].some(x=>!x.paused)))return;
+  if(!forzar&&(semana||vista.querySelector('[data-sucio]')||(vista.contains(document.activeElement)&&document.activeElement.matches('input,textarea'))||[...vista.querySelectorAll('.paso input')].some(x=>x.value)||vista.querySelector('[data-escrito]')||[...vista.querySelectorAll('video')].some(x=>!x.paused)))return;
   est=e;medios=m;inf=i;ini=n;firma=f;pintar()}
 const campos=a=>Object.fromEntries([...a.querySelectorAll('[data-c]')].map(x=>[x.dataset.c,x.value]));
 
-vista.addEventListener('input',e=>{if(!('animal' in e.target.dataset))e.target.closest('.post')?.setAttribute('data-sucio','')});
+vista.addEventListener('input',e=>{if(e.target.id==='voz')e.target.dataset.escrito='';if(!('animal' in e.target.dataset))e.target.closest('.post')?.setAttribute('data-sucio','')});
 vista.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   try{
@@ -251,13 +252,14 @@ vista.addEventListener('click',async e=>{
     if(d.abrir){abierto=+d.abrir;scrollTo(0,0);b.blur();return pintar()}
     if('arranque' in d){b.disabled=true;const r=await api('arranque',{activo:!!d.arranque});decir(r.activo?'Listo: se abrirá sola':'Ya no se abre sola');return await cargar(true)}
     if('volver' in d){abierto=null;b.blur();scrollTo(0,0);return pintar()}
+    if('voz' in d){const r=await api(`${cuenta}/voz`,{texto:$('#voz').value});b.blur();$('#voz').removeAttribute('data-escrito');decir(r.n?`Guardados ${r.n} ejemplos`:'Sin ejemplos');return await cargar(true)}
     if('olvidar' in d){await api(`${cuenta}/estilo`,{});decir('Listo: vuelve la edición suave');return await cargar(true)}
     if(d.r){semana={...(semana||est.semanal)};semana[d.r]=Math.max(0,Math.min(est.topes[d.r],semana[d.r]+ +d.d));pintar();clearTimeout(relojSemana);
       relojSemana=setTimeout(async()=>{const m=semana;try{const r=await api(`${cuenta}/ritmo`,m);if(m===semana){semana=null;est.semanal=r.semanal;est.material=r.material;pintar()}}catch(x){semana=null;decir(x.message);pintar()}},900);return}
     if(d.ir){return $(`nav [data-v=${d.ir}]`).click()}
     if(d.enlace||d.ig||d.claude||'auto' in d){b.disabled=true;
       if(d.enlace){decir('Activando…');await api(`enlace/${d.enlace}`,{});decir('Enlace activo')}
-      if(d.ig==='conectar'){decir('Conectando…');const r=await api(`${cuenta}/instagram`,{token:$('#tok').value,usuario:$('#usr').value});decir('Conectado como @'+r.usuario)}
+      if(d.ig==='conectar'||d.ig==='buffer'){decir('Conectando…');const r=await api(`${cuenta}/instagram`,{via:d.ig,token:$('#tok').value,usuario:$('#usr').value});decir('Conectado como @'+r.usuario)}
       if(d.ig==='salir'){if(!confirm('¿Desconectar Instagram?')){b.disabled=false;return}await api(`${cuenta}/instagram`,{desconectar:true})}
       if('auto' in d){if(d.auto&&!confirm('Lo que apruebes se publicará solo a su hora. ¿Activar?')){b.disabled=false;return}await api(`${cuenta}/auto`,{auto:!!d.auto})}
       if(d.claude)await api('claude',{clave:d.claude==='guardar'?$('#cla').value:''});

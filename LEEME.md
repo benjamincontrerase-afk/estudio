@@ -33,10 +33,16 @@ No la pongas en el Escritorio ni en Documentos si los sincroniza OneDrive.
 La ventana de `iniciar.bat` tiene que quedar abierta y el PC sin suspenderse.
 En **Inicio > Abrir sola** puedes hacer que se abra al iniciar sesión en Windows.
 
+## Instagram con Buffer
+
+Es la forma recomendada: no necesita Facebook, portfolio comercial ni enlace público. En Buffer conectas tu Instagram,
+creas una clave en Settings > API y la pegas en **Inicio > Instagram**. Lo que apruebas pasa por Buffer al publicarse.
+Los números de cada publicación se leen a las 48 horas; si Buffer no los entrega, la app te pide anotarlos.
+
 ## Tus accesos
 
 - La app nunca pide tu contraseña de Instagram. Usa un token que puedes revocar en Instagram.
-- `instagram.json`, `clave.txt`, `codigo.txt`, `sesion.txt` y `llave_subida.txt` quedan solo en este PC. No los compartas.
+- `buffer.json`, `instagram.json`, `clave.txt`, `codigo.txt`, `sesion.txt` y `llave_subida.txt` quedan solo en este PC. No los compartas.
 - El enlace de publicación es público, pero solo entrega el archivo que se está publicando, mientras se publica.
 
 ## Ajustar tu cuenta
@@ -67,6 +73,7 @@ Todo está en `cuentas\pajaros\perfil.toml`: voz, ejemplos, horarios, fotos por 
 | `motor/edicion.py` | Carruseles, historias y reels |
 | `motor/captions.py` | Textos con Claude |
 | `motor/aprendizaje.py` | Qué funciona, variedad y exploración |
+| `motor/buffer.py` | Publicar y medir con Buffer |
 | `motor/instagram.py` | Conectar, publicar y medir |
 | `motor/tailscale.py` | Enlace privado y enlace de publicación |
 | `motor/version.py`, `lanzador.py` | Actualizar y volver atrás si falla |
