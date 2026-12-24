@@ -38,15 +38,34 @@ def instalar():
     return True
 
 
+def insistir(accion):
+    """OneDrive y el antivirus retienen archivos unos segundos: se reintenta antes de rendirse."""
+    for i in range(12):
+        try:
+            return accion()
+        except OSError:
+            if i == 11:
+                raise
+            time.sleep(min(.25 * 2 ** i, 3))
+
+
 def copiar(origen, destino):
+    """Escribe archivo por archivo encima de lo que haya; no depende de poder borrar carpetas."""
     for nombre in CODIGO:
-        o, d = origen / nombre, destino / nombre
-        if o.is_dir():
-            shutil.rmtree(d, ignore_errors=True)
-            shutil.copytree(o, d, ignore=shutil.ignore_patterns("__pycache__"))
-        elif o.is_file():
-            d.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(o, d)
+        o = origen / nombre
+        archivos = [f for f in o.rglob("*") if f.is_file() and "__pycache__" not in f.parts] if o.is_dir() else [o] if o.is_file() else []
+        for f in archivos:
+            d = destino / f.relative_to(origen)
+            insistir(lambda: d.parent.mkdir(parents=True, exist_ok=True))
+            insistir(lambda: d.write_bytes(f.read_bytes()))
+        if o.is_dir():      # sobrantes de la versión anterior: si no se dejan borrar, no estorban
+            nuevos = {f.relative_to(origen) for f in archivos}
+            for v in (destino / nombre).rglob("*"):
+                if v.is_file() and "__pycache__" not in v.parts and v.relative_to(destino) not in nuevos:
+                    try:
+                        v.unlink()
+                    except OSError:
+                        pass
 
 
 def responde(proceso, segundos=60):
@@ -63,13 +82,22 @@ def responde(proceso, segundos=60):
 
 def main():
     consola_sin_pausa()
+    if "onedrive" in str(RAIZ).lower():
+        print("AVISO: esta carpeta está en OneDrive, que bloquea archivos y copia tus claves a la nube.\n"
+              "Conviene mover la app a tu carpeta de usuario.", flush=True)
     while True:
         estrena = (NUEVA / "completa").is_file()
         if estrena:
             print("Instalando la versión nueva...", flush=True)
-            shutil.rmtree(RESPALDO, ignore_errors=True)
-            copiar(RAIZ, RESPALDO)
-            copiar(NUEVA, RAIZ)
+            try:
+                copiar(RAIZ, RESPALDO)
+                copiar(NUEVA, RAIZ)
+            except OSError as e:
+                print(f"No pude escribir la versión nueva ({e}). Vuelvo a la anterior.", flush=True)
+                copiar(RESPALDO, RAIZ)
+                (RAIZ / "aviso_version.txt").write_text("No pude escribir la actualización. Intenta de nuevo.", "utf-8")
+                estrena = False
+        (NUEVA / "completa").unlink(missing_ok=True)
         shutil.rmtree(NUEVA, ignore_errors=True)
         listo = instalar()
         p = subprocess.Popen([sys.executable, str(RAIZ / "app.py")], cwd=RAIZ, env=os.environ | {"ESTUDIO_LANZADOR": "1"}) if listo else None

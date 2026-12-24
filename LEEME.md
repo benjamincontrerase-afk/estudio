@@ -15,9 +15,14 @@ Si algo falla, los detalles quedan en `registro.txt`.
 
 ## Instalar desde cero
 
-1. Desbloquea el zip como arriba y descomprímelo en `C:\estudio`.
-2. En la Terminal: `winget install Python.Python.3.13` y `winget install Gyan.FFmpeg`.
-3. Abre `iniciar.bat`. La primera vez tarda varios minutos.
+Abre `cmd` y pega esta línea. Instala en tu carpeta de usuario, fuera de OneDrive:
+
+```
+cd /d "%USERPROFILE%" && curl -L -o estudio.zip https://github.com/benjamincontrerase-afk/estudio/archive/refs/heads/main.zip && tar -xf estudio.zip && ren estudio-main estudio && cd estudio && iniciar.bat
+```
+
+Necesita Python (`winget install Python.Python.3.13`) y, para los reels, `winget install Gyan.FFmpeg`.
+No la pongas en el Escritorio ni en Documentos si los sincroniza OneDrive.
 
 ## Conectar todo
 
