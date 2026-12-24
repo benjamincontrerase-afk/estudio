@@ -533,6 +533,9 @@ if __name__ == "__main__":
     if not base.ids():
         nueva_cuenta("pajaros", "pajaros.toml")
     VIDEO[0] = video.funciona()
+    for i in base.ids():      # lo que falló antes de actualizar merece otro intento
+        with base.Cuenta(i).preparar().db() as con:
+            con.execute("UPDATE posts SET render='pendiente', aviso='' WHERE render='error' AND estado IN ('propuesto','aprobado','listo')")
     if not VIDEO[0]:
         print("AVISO: el programa de video no abre. Los carruseles funcionan; los reels no.")
     c = acceso.codigo()
