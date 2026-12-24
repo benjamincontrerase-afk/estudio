@@ -1,0 +1,25 @@
+# Molde para cuentas nuevas:  python app.py nueva-cuenta nombre
+nombre = "Cuenta nueva"
+idioma = "español"
+tema = ""
+voz = ""
+ejemplos = []
+reglas = []
+carpeta_entrada = ""
+horarios = [
+  { hora = "12:30", formato = "carrusel" },
+]
+dias_de_colchon = 3
+fotos_por_carrusel = 5
+fotos_por_reel = 5
+modelo = "claude-sonnet-5-6"
+
+[edicion]
+contraste = 0.6
+color = 1.0
+nitidez = 0.4
+
+[auspicio]       # Kit para marcas. Solo escribe lo que de verdad ofreces.
+presentacion = ""
+contacto = ""
+ofrece = []      # Ejemplo: ["1 reel con su producto en una salida real", "3 historias"]

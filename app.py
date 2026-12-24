@@ -1,0 +1,481 @@
+"""Servidor de la app. Escucha solo en este PC; el celular entra por Tailscale."""
+import glob
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+import traceback
+import uuid
+from collections import defaultdict
+from pathlib import Path
+
+from flask import Flask, abort, jsonify, request, send_from_directory
+from werkzeug.serving import WSGIRequestHandler, make_server
+
+from motor import acceso, agenda, aprendizaje, base, captions, edicion, ingesta, instagram, kit, tailscale, version
+
+app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
+WEB = base.RAIZ / "web"
+DESPERTAR, LLEGARON = threading.Event(), threading.Event()
+ULTIMA_SUBIDA = defaultdict(float)
+
+
+# ---------- trabajo de fondo ----------
+def ciclo(cuenta):
+    if captions.disponible():
+        with cuenta.db() as con:
+            sin_texto = [r[0] for r in con.execute("SELECT id FROM posts WHERE estado='propuesto' AND formato<>'historia'"
+                                                   " AND caption='' AND opciones='[]' AND aviso='' ORDER BY id LIMIT 3")]
+        for pid in sin_texto:
+            redactar(cuenta, pid)
+    with cuenta.db() as con:
+        pendientes = con.execute("SELECT id, version FROM posts WHERE render='pendiente'"
+                                 " AND estado IN ('propuesto','aprobado','listo') ORDER BY id LIMIT 3").fetchall()
+    for p in pendientes:
+        try:
+            edicion.renderizar(cuenta, p["id"])
+            estado, aviso = "listo", ""
+        except Exception as e:
+            traceback.print_exc()
+            estado, aviso = "error", f"No pude editarlo: {e}"
+        with cuenta.db() as con:  # si cambió mientras tanto, se vuelve a editar en la próxima vuelta
+            con.execute("UPDATE posts SET render=?, aviso=CASE WHEN ?='' THEN aviso ELSE ? END WHERE id=? AND version=?",
+                        (estado, aviso, aviso, p["id"], p["version"]))
+    agenda.vencidos(cuenta)
+    instagram.renovar(cuenta)
+    instagram.turno(cuenta)
+    instagram.medir(cuenta)
+    return len(pendientes) == 3
+
+
+def redactar(cuenta, pid):
+    try:
+        captions.escribir(cuenta, pid)
+        return ""
+    except Exception as e:
+        with cuenta.db() as con:
+            con.execute("UPDATE posts SET aviso=? WHERE id=?", (str(e), pid))
+        return str(e)
+
+
+def fondo():
+    """Lo lento: textos, edición, publicar y medir."""
+    while True:
+        DESPERTAR.clear()
+        queda = False
+        for i in base.ids():
+            try:
+                queda |= bool(ciclo(base.Cuenta(i).preparar()))
+            except Exception:
+                traceback.print_exc()
+        if not queda:
+            DESPERTAR.wait(30)
+
+
+def recepcion():
+    """Hilo aparte: las fotos entran enseguida aunque se esté editando un reel."""
+    while True:
+        LLEGARON.clear()
+        pronto = False
+        for i in base.ids():
+            try:
+                cuenta = base.Cuenta(i).preparar()
+                ingesta.revisar(cuenta)
+                if time.time() - ULTIMA_SUBIDA[i] < 12 or ingesta.en_cola(cuenta):
+                    pronto = True      # siguen llegando: esperar para elegir entre todas
+                elif agenda.proponer(cuenta):
+                    DESPERTAR.set()
+            except Exception:
+                traceback.print_exc()
+        LLEGARON.wait(4 if pronto else 30)
+
+
+# ---------- API ----------
+@app.before_request
+def proteger():
+    if not request.path.startswith("/api/") or request.path == "/api/version":
+        return None
+    # El Atajo del iPhone solo puede subir archivos, con su propia llave.
+    if request.method == "POST" and request.path.endswith("/subir") and acceso.igual(request.headers.get("X-Llave"), acceso.llave_subida()):
+        return None
+    # Una página ajena no puede mandar este encabezado: evita que otro sitio dé órdenes a la app.
+    if request.method != "GET" and request.headers.get("X-Estudio") != "1":
+        abort(403)
+    if request.path != "/api/entrar" and not acceso.igual(request.cookies.get("estudio"), acceso.sesion()):
+        return jsonify(error="Falta el código", entrar=True), 401
+
+
+@app.errorhandler(KeyError)
+def no_existe(_):
+    return jsonify(error="No existe"), 404
+
+
+@app.errorhandler(ValueError)
+def invalido(e):
+    return jsonify(error=str(e)), 400
+
+
+@app.errorhandler(instagram.ErrorIG)
+def error_instagram(e):
+    return jsonify(error=str(e)), 400
+
+
+@app.get("/api/version")
+def ver_version():
+    return jsonify(version=version.actual())
+
+
+@app.post("/api/entrar")
+def entrar():
+    r = jsonify(ok=True)
+    r.set_cookie("estudio", acceso.entrar((request.get_json(silent=True) or {}).get("codigo")), max_age=400 * 86400,
+                 httponly=True, samesite="Strict", secure=request.headers.get("X-Forwarded-Proto") == "https")
+    return r
+
+
+@app.post("/api/actualizar")
+def actualizar():
+    if os.environ.get("ESTUDIO_LANZADOR") != "1":
+        raise ValueError("Abre la app con iniciar.bat para poder actualizar")
+    if any(publicando(base.Cuenta(i)) for i in base.ids()):
+        raise ValueError("Estoy publicando en Instagram. Intenta en un par de minutos.")
+    archivo = request.files.get("archivo")
+    numero = version.recibir(archivo.stream) if archivo else version.descargar()
+    threading.Timer(1.5, lambda: os._exit(42)).start()   # lanzador.py instala y vuelve a abrir
+    return jsonify(version=numero)
+
+
+def publicando(cuenta):
+    with cuenta.preparar().db() as con:
+        return con.execute("SELECT 1 FROM posts WHERE estado='publicando' OR pedido=1").fetchone()
+
+
+@app.get("/api/novedad")
+def novedad():
+    """Consulta GitHub. Va aparte para que una conexión lenta no frene las pantallas."""
+    return jsonify(nueva=version.disponible(30 if request.args.get("ya") else 600))
+
+
+@app.post("/api/enlace/<cual>")
+def activar_enlace(cual):
+    if cual not in ("privado", "publico"):
+        raise KeyError(cual)
+    return jsonify(url=tailscale.activar(cual))
+
+
+@app.post("/api/claude")
+def clave_claude():
+    acceso.guardar_clave(str((request.get_json(silent=True) or {}).get("clave", "")))
+    DESPERTAR.set()
+    return jsonify(ok=True)
+
+
+@app.get("/api/<c>/inicio")
+def pantalla_inicio(c):
+    cuenta = cuenta_de(c)
+    ig, t = instagram.acceso(cuenta), tailscale.estado()
+    aviso = base.RAIZ / "aviso_version.txt"
+    with cuenta.db() as con:
+        total = con.execute("SELECT count(*) FROM medios WHERE estado<>'error'").fetchone()[0]
+    return jsonify(instagram=dict(usuario=ig.get("usuario", ""), aviso=ig.get("aviso", "")), auto=instagram.ajustes(cuenta)["auto"],
+                   privado=t["privado"], publico=t["publico"], tailscale=t["instalado"], ia=captions.disponible(), medios=total,
+                   llave=acceso.llave_subida(), version=version.actual(), video=bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
+                   aviso=aviso.read_text("utf-8") if aviso.is_file() else "")
+
+
+@app.post("/api/<c>/instagram")
+def conectar_instagram(c):
+    d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
+    if d.get("desconectar"):
+        if publicando(cuenta):
+            raise ValueError("Hay una publicación en curso. Espera a que termine.")
+        instagram.desconectar(cuenta)
+        return jsonify(ok=True)
+    return jsonify(usuario=instagram.conectar(cuenta, str(d.get("token", "")), str(d.get("usuario", ""))))
+
+
+@app.post("/api/<c>/auto")
+def automatico(c):
+    cuenta, si = cuenta_de(c), (request.get_json(silent=True) or {}).get("auto") is True
+    if si and not (instagram.acceso(cuenta) and tailscale.enlace_publico()):
+        raise ValueError("Primero conecta Instagram y activa el enlace de publicación")
+    instagram.guardar_ajustes(cuenta, auto=si)
+    DESPERTAR.set()
+    return jsonify(auto=si)
+
+
+def cuenta_de(id_):
+    return base.Cuenta(id_).preparar()
+
+
+def ver_post(cuenta, con, p):
+    d = {k: p[k] for k in p.keys()}
+    d["opciones"] = json.loads(p["opciones"])
+    d["archivos"] = edicion.archivos(cuenta, p)
+    d["medios"] = [dict(m) for m in con.execute(
+        "SELECT m.id,m.sha,m.tipo,m.especie,m.tomada FROM post_medios x JOIN medios m ON m.id=x.medio_id"
+        " WHERE x.post_id=? ORDER BY x.orden", (p["id"],))]
+    return d
+
+
+@app.get("/api/cuentas")
+def cuentas():
+    return jsonify([dict(id=i, nombre=base.Cuenta(i).perfil["nombre"]) for i in base.ids()])
+
+
+@app.get("/api/<c>/estado")
+def estado(c):
+    cuenta = cuenta_de(c)
+    with cuenta.db() as con:
+        posts = [ver_post(cuenta, con, p) for p in con.execute(
+            "SELECT * FROM posts WHERE estado IN ('propuesto','aprobado','listo','publicando') ORDER BY coalesce(programado, id)")]
+        cuentas_medios = {r[0]: r[1] for r in con.execute("SELECT estado, count(*) FROM medios GROUP BY estado")}
+        publicados = con.execute("SELECT count(*) FROM posts WHERE estado='publicado'").fetchone()[0]
+        semana = con.execute("SELECT count(*) FROM posts WHERE estado='publicado' AND publicado>?",
+                             (time.time() - 7 * 86400,)).fetchone()[0]
+    return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
+                   publicados=publicados, semana=semana, horarios=cuenta.perfil["horarios"],
+                   ia=captions.disponible(), entrada=cuenta.entrada.is_dir(),
+                   instagram=instagram.acceso(cuenta).get("usuario", ""), auto=instagram.ajustes(cuenta)["auto"],
+                   version=version.actual(), cola=ingesta.en_cola(cuenta))
+
+
+@app.get("/api/<c>/medios")
+def medios(c):
+    cuenta = cuenta_de(c)
+    with cuenta.db() as con:
+        return jsonify([dict(r) for r in con.execute(
+            "SELECT m.id,m.sha,m.tipo,m.nombre,m.calidad,m.especie,m.estado,m.tomada,p.estado AS uso"
+            " FROM medios m LEFT JOIN post_medios x ON x.medio_id=m.id LEFT JOIN posts p ON p.id=x.post_id"
+            " ORDER BY m.tomada DESC LIMIT 600")])
+
+
+@app.post("/api/<c>/subir")
+def subir(c):
+    """Desde la app (varios archivos) o desde un Atajo del iPhone."""
+    cuenta = cuenta_de(c)
+    archivos = [f for _, f in request.files.items(multi=True)]
+    if not archivos:
+        raise ValueError("No llegó ningún archivo")
+    if not cuenta.entrada.is_dir():
+        raise ValueError("No encuentro la carpeta de entrada")
+    lote = "".join(x for x in request.headers.get("X-Lote", "") if x.isalnum())[:20] or "suelto"
+    n = 0
+    for f in archivos:
+        ext = Path(f.filename or "").suffix.lower()
+        if ext not in ingesta.FOTOS | ingesta.VIDEOS:
+            continue
+        final = cuenta.entrada / f"subida-{lote}-{uuid.uuid4().hex}{ext}"
+        parcial = final.with_suffix(".parcial")
+        f.save(parcial)
+        parcial.rename(final)
+        n += 1
+    ULTIMA_SUBIDA[cuenta.id] = time.time()
+    LLEGARON.set()
+    return jsonify(recibidos=n, ignorados=len(archivos) - n)
+
+
+@app.get("/api/<c>/lote/<lote>")
+def ver_lote(c, lote):
+    cuenta_de(c)
+    return jsonify(dict(ingesta.LOTES.get(lote, {})))
+
+
+@app.post("/api/<c>/posts/<int:pid>/<accion>")
+def accion_post(c, pid, accion):
+    cuenta, d = cuenta_de(c), request.get_json(silent=True) or {}
+    if accion == "redactar":
+        if not captions.disponible():
+            raise ValueError("Falta la clave de Claude (ANTHROPIC_API_KEY)")
+        error = redactar(cuenta, pid)
+        if error:
+            raise ValueError(error)
+        DESPERTAR.set()
+    if accion == "metricas":
+        aprendizaje.anotar(cuenta, pid, d)
+    with cuenta.db() as con:
+        p = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+        if not p:
+            raise KeyError(pid)
+        if p["estado"] == "publicando" or (p["pedido"] and accion != "publicar"):
+            raise ValueError("Se está publicando ahora mismo")
+        if p["estado"] == "publicado" and accion in ("guardar", "quitar", "redactar"):
+            raise ValueError("Ya está publicado")
+        if accion == "publicar":
+            if p["estado"] not in ("aprobado", "listo"):
+                raise ValueError("Primero hay que aprobarlo")
+            if not instagram.acceso(cuenta) or not tailscale.enlace_publico():
+                raise ValueError("Falta conectar Instagram o activar el enlace de publicación, en Inicio")
+            con.execute("UPDATE posts SET pedido=1, intentos=0, reintentar=0, aviso='' WHERE id=?", (pid,))
+        elif accion == "guardar":
+            gancho = str(d.get("gancho", p["gancho"]))[:80].strip()
+            rehacer = p["formato"] == "reel" and gancho != p["gancho"]
+            con.execute("UPDATE posts SET gancho=?, caption=?, hashtags=?, version=version+?,"
+                        " render=CASE WHEN ? THEN 'pendiente' ELSE render END WHERE id=?",
+                        (gancho, str(d.get("caption", p["caption"]))[:2200], str(d.get("hashtags", p["hashtags"]))[:300],
+                         int(rehacer), rehacer, pid))
+        elif accion == "aprobar":
+            if p["estado"] != "propuesto":
+                raise ValueError("Ese contenido ya fue revisado")
+            if p["render"] != "listo":
+                raise ValueError("Todavía se está editando")
+            if p["formato"] != "historia" and not p["caption"].strip():
+                raise ValueError("Falta el caption")
+            con.execute("UPDATE posts SET estado='aprobado', programado=? WHERE id=?",
+                        (agenda.siguiente_turno(cuenta, con, p["formato"]), pid))
+        elif accion == "rechazar":
+            if p["estado"] == "publicado":
+                raise ValueError("Ya está publicado")
+            con.execute("UPDATE medios SET rechazos=rechazos+1 WHERE id IN (SELECT medio_id FROM post_medios WHERE post_id=?)", (pid,))
+            con.execute("DELETE FROM post_medios WHERE post_id=?", (pid,))  # las fotos vuelven a estar libres
+            con.execute("UPDATE posts SET estado='rechazado', programado=NULL WHERE id=?", (pid,))
+        elif accion == "publicado":
+            if p["estado"] not in ("aprobado", "listo"):
+                raise ValueError("Primero hay que aprobarlo")
+            con.execute("UPDATE posts SET estado='publicado', publicado=? WHERE id=?", (time.time(), pid))
+        elif accion == "metricas":
+            pass  # se guardan arriba
+        elif accion == "especie":
+            con.execute("UPDATE medios SET especie=? WHERE id IN (SELECT medio_id FROM post_medios WHERE post_id=?)",
+                        (str(d.get("especie", ""))[:80].strip(), pid))
+        elif accion == "quitar":
+            if p["estado"] != "propuesto":
+                raise ValueError("Solo se cambia antes de aprobar")
+            quedan = [r[0] for r in con.execute("SELECT medio_id FROM post_medios WHERE post_id=? AND medio_id<>? ORDER BY orden",
+                                                (pid, int(d["medio"])))]
+            if len(quedan) < (2 if p["formato"] == "carrusel" else 1):
+                raise ValueError("Quedarían muy pocas fotos; mejor recházalo")
+            con.execute("DELETE FROM post_medios WHERE post_id=?", (pid,))
+            con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, m, i) for i, m in enumerate(quedan)])
+            con.execute("UPDATE medios SET estado='descartada' WHERE id=?", (int(d["medio"]),))
+            con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE id=?", (pid,))
+        elif accion != "redactar":
+            raise KeyError(accion)
+        r = ver_post(cuenta, con, con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone())
+    DESPERTAR.set()
+    LLEGARON.set()
+    return jsonify(r)
+
+
+@app.post("/api/<c>/medios/<int:mid>")
+def cambiar_medio(c, mid):
+    """Recuperar una foto que la app apartó, o descartar una libre."""
+    nuevo = (request.get_json(silent=True) or {}).get("estado")
+    if nuevo not in ("disponible", "descartada"):
+        raise ValueError("Estado no válido")
+    with cuenta_de(c).db() as con:
+        if con.execute("SELECT 1 FROM post_medios WHERE medio_id=?", (mid,)).fetchone():
+            raise ValueError("Esa foto ya está en una publicación")
+        con.execute("UPDATE medios SET estado=? WHERE id=? AND estado<>'error'", (nuevo, mid))
+    LLEGARON.set()
+    return jsonify(ok=True)
+
+
+@app.get("/api/<c>/informe")
+def informe(c):
+    cuenta = cuenta_de(c)
+    d = aprendizaje.informe(cuenta)
+    with cuenta.db() as con:
+        d["seguidores"] = kit.seguidores(con)
+    return jsonify(d)
+
+
+@app.post("/api/<c>/seguidores")
+def anotar_seguidores(c):
+    n = int((request.get_json(silent=True) or {}).get("seguidores") or 0)
+    if n < 1:
+        raise ValueError("Escribe cuántos seguidores tienes")
+    with cuenta_de(c).db() as con:
+        con.execute("INSERT INTO metricas VALUES(NULL,?,?)", (time.time(), json.dumps(dict(seguidores=n))))
+    return jsonify(ok=True)
+
+
+@app.get("/api/<c>/kit/")
+def ver_kit(c):
+    return kit.pagina(cuenta_de(c))
+
+
+@app.get("/api/<c>/mini/<sha>.jpg")
+def mini(c, sha):
+    return send_from_directory(cuenta_de(c).minis, f"{sha}.jpg", max_age=86400)
+
+
+@app.get("/api/<c>/listo/<path:ruta>")
+def archivo_listo(c, ruta):
+    return send_from_directory(cuenta_de(c).listos, ruta, max_age=86400)
+
+
+@app.get("/")
+def inicio():
+    return send_from_directory(WEB, "index.html", max_age=0)
+
+
+@app.get("/<path:ruta>")
+def web(ruta):
+    return send_from_directory(WEB, ruta)
+
+
+# ---------- servidor público: lo único que se ve desde internet ----------
+publico = Flask("publico", static_folder=None)
+
+
+@publico.get("/p/<llave>.<ext>")
+def entregar(llave, ext):
+    ruta = instagram.PUBLICOS.get(llave)
+    if not ruta or ruta.suffix != f".{ext}":
+        abort(404)
+    return send_from_directory(ruta.parent, ruta.name)
+
+
+def servir(que, puerto):
+    make_server("127.0.0.1", puerto, que, threaded=True, request_handler=Pedido).serve_forever()
+
+
+class Pedido(WSGIRequestHandler):
+    timeout = 120      # una conexión colgada no se queda para siempre
+
+    def log_request(self, *_):
+        pass
+
+
+def registrar():
+    """Los mensajes van a un archivo: si la ventana se congela, la app sigue contestando."""
+    ruta = base.RAIZ / "registro.txt"
+    if ruta.is_file() and ruta.stat().st_size > 2 ** 20:
+        ruta.replace(base.RAIZ / "registro_anterior.txt")
+    sys.stdout = sys.stderr = open(ruta, "a", encoding="utf-8", buffering=1)
+    print(time.strftime("--- %Y-%m-%d %H:%M:%S inicio, versión"), version.actual())
+
+
+def nueva_cuenta(id_, molde="perfil.toml"):
+    destino = base.CUENTAS / id_
+    if destino.exists():
+        sys.exit("Esa cuenta ya existe")
+    destino.mkdir()
+    shutil.copy(base.CUENTAS / "_molde" / molde, destino / "perfil.toml")
+    base.Cuenta(id_).preparar()
+    print(f"Lista. Edita cuentas/{id_}/perfil.toml")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "nueva-cuenta":
+        nueva_cuenta(sys.argv[2])
+        sys.exit()
+    if not base.ids():
+        nueva_cuenta("pajaros", "pajaros.toml")
+    if not shutil.which("ffmpeg"):      # recién instalado con winget: puede no estar aún en el PATH
+        for d in glob.glob(os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg*\*\bin")):
+            os.environ["PATH"] += os.pathsep + d
+    for programa in ("ffmpeg", "ffprobe"):
+        if not shutil.which(programa):
+            print(f"AVISO: falta {programa}. Los carruseles funcionan; los reels y videos no.")
+    c = acceso.codigo()
+    print(f"App lista en http://127.0.0.1:{tailscale.PUERTO}\nCódigo para entrar: {c[:4]} {c[4:]}\nVersión {version.actual()}. Deja esta ventana abierta.", flush=True)
+    registrar()
+    threading.Thread(target=fondo, daemon=True).start()
+    threading.Thread(target=recepcion, daemon=True).start()
+    threading.Thread(target=servir, args=(publico, tailscale.PUERTO_PUBLICO), daemon=True).start()
+    servir(app, tailscale.PUERTO)

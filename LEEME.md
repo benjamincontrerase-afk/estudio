@@ -1,0 +1,88 @@
+# Estudio: tu editor y community manager
+
+El celular deja fotos en una carpeta, la app arma publicaciones, tú apruebas y se acomodan en tus horarios.
+
+## Actualizar a mano
+
+1. Cierra la ventana negra de la app.
+2. Clic derecho en `estudio.zip` > Propiedades > **Desbloquear** > Aceptar.
+3. Descomprímelo en el mismo lugar que la vez anterior y acepta reemplazar los archivos. Tus fotos se mantienen.
+4. Abre `iniciar.bat`.
+
+Solo hace falta si la app no abre. Normalmente las versiones nuevas aparecen solas y basta con tocar **Actualizar**. La versión se ve arriba, bajo el título.
+
+Si algo falla, los detalles quedan en `registro.txt`.
+
+## Instalar desde cero
+
+1. Desbloquea el zip como arriba y descomprímelo en `C:\estudio`.
+2. En la Terminal: `winget install Python.Python.3.13` y `winget install Gyan.FFmpeg`.
+3. Abre `iniciar.bat`. La primera vez tarda varios minutos.
+
+## Conectar todo
+
+1. En el PC abre `http://127.0.0.1:8790` y escribe el código que aparece en la ventana negra.
+2. En **Inicio > En tu celular** toca **Activar** y abre ese enlace en Safari, con Tailscale activo.
+3. Sigue los demás pasos de Inicio: Instagram, Publicación, Tu álbum y, si quieres, Textos con Claude.
+
+La ventana de `iniciar.bat` tiene que quedar abierta y el PC sin suspenderse.
+
+## Tus accesos
+
+- La app nunca pide tu contraseña de Instagram. Usa un token que puedes revocar en Instagram.
+- `instagram.json`, `clave.txt`, `codigo.txt`, `sesion.txt` y `llave_subida.txt` quedan solo en este PC. No los compartas.
+- El enlace de publicación es público, pero solo entrega el archivo que se está publicando, mientras se publica.
+
+## Ajustar tu cuenta
+
+Todo está en `cuentas\pajaros\perfil.toml`: voz, ejemplos, horarios, fotos por publicación, edición y datos del kit.
+
+## Cómo evita repetir
+
+- El mismo archivo no entra dos veces, aunque cambie de nombre.
+- Las ráfagas y copias parecidas se apartan y queda la mejor. Se recuperan en Fotos > Apartadas.
+- Una foto solo puede estar en una publicación.
+- No repite tema ni enfoque en propuestas seguidas mientras tenga alternativas.
+
+## Cómo aprende
+
+- Compara cada publicación con otras del mismo formato: alcance, y envíos, guardados, comentarios y me gusta por alcance.
+- Favorece temas y enfoques que rinden. 1 de cada 4 propuestas sigue probando.
+- No saca conclusiones de nada con menos de 4 publicaciones medidas.
+- Para aprender por especie, confirma la especie al revisar.
+
+## Estructura
+
+| Archivo | Qué hace |
+|---|---|
+| `app.py` | Servidor y trabajo de fondo |
+| `motor/ingesta.py` | Lee la carpeta, filtra repetidas y borrosas |
+| `motor/agenda.py` | Arma propuestas y reparte horarios |
+| `motor/edicion.py` | Carruseles, historias y reels |
+| `motor/captions.py` | Textos con Claude |
+| `motor/aprendizaje.py` | Qué funciona, variedad y exploración |
+| `motor/instagram.py` | Conectar, publicar y medir |
+| `motor/tailscale.py` | Enlace privado y enlace de publicación |
+| `motor/version.py`, `lanzador.py` | Actualizar y volver atrás si falla |
+| `motor/kit.py` | Hoja para auspiciadores |
+| `cuentas/<nombre>/` | Todo lo propio de cada cuenta |
+
+## Otra cuenta
+
+```
+.venv\Scripts\python app.py nueva-cuenta nombre
+```
+Edita su `perfil.toml`. Todavía no hay usuarios separados: quien entra a la app ve todas las cuentas.
+
+## Publicación automática
+
+- Apagada hasta que la actives. Deja al menos 1 hora entre publicaciones.
+- Si el PC estuvo apagado más de 12 horas, lo atrasado espera a que tú decidas.
+- Los reels salen con el sonido del video o en silencio. Para música de Instagram, usa Compartir a mano.
+
+## Pendiente
+
+1. Elegir el mejor tramo de los videos (hoy usa los primeros 15 segundos).
+2. Editar horarios y voz desde el celular.
+3. Seguimiento de marcas y publicaciones pagadas.
+4. Usuarios separados por cuenta.

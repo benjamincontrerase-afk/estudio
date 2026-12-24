@@ -1,0 +1,40 @@
+# Todo lo propio de esta cuenta. Cambia lo que quieras; la app lo lee en la próxima vuelta (30 s).
+nombre = "Pájaros"
+idioma = "español"
+tema = "Fotografía de aves"
+
+# Cómo suena la cuenta. Por ahora es un punto de partida: lo afinamos con tus captions.
+voz = "Cercana y curiosa, de alguien que sale a mirar aves. Frases cortas. Sin sonar a enciclopedia."
+ejemplos = [
+  # "Pega aquí 3 a 5 captions tuyos que te gusten",
+]
+reglas = [
+  "No revelar la ubicación de nidos ni de especies sensibles",
+]
+
+# Carpeta donde el celular deja las fotos. Vacío = cuentas/pajaros/entrada
+# Ejemplo: carpeta_entrada = "D:/Instagram/Pajaros"
+carpeta_entrada = ""
+
+# Ritmo diario. Agrega, quita o cambia líneas. Formatos: carrusel, reel, historia
+horarios = [
+  { hora = "07:30", formato = "carrusel" },
+  { hora = "12:30", formato = "historia" },
+  { hora = "18:30", formato = "reel" },
+  { hora = "21:00", formato = "historia" },
+]
+dias_de_colchon = 3
+fotos_por_carrusel = 5
+fotos_por_reel = 5
+
+modelo = "claude-sonnet-5-6"
+
+[edicion]        # 0 = sin efecto en contraste y nitidez; color 1.0 = original
+contraste = 0.6
+color = 1.08
+nitidez = 0.45
+
+[auspicio]       # Kit para marcas. Solo escribe lo que de verdad ofreces.
+presentacion = ""
+contacto = ""
+ofrece = []      # Ejemplo: ["1 reel con su producto en una salida real", "3 historias"]

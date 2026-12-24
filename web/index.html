@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Estudio</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Estudio">
+<meta name="theme-color" content="#eef2f1" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#0e1715" media="(prefers-color-scheme:dark)">
+<style>
+:root{--fondo:#eef2f1;--panel:#fff;--tinta:#12201c;--suave:#586964;--linea:#d5dedb;--acento:#00707d;--sobre:#fff;--alerta:#b8400f}
+@media(prefers-color-scheme:dark){:root{--fondo:#0e1715;--panel:#182421;--tinta:#e8efec;--suave:#9db0aa;--linea:#2b3a36;--acento:#4cc3cf;--sobre:#06201f;--alerta:#ff9a6b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top) 0 calc(84px + env(safe-area-inset-bottom))}
+main{max-width:560px;margin:0 auto;padding:0 16px}
+header{max-width:560px;margin:0 auto;padding:18px 16px 12px;display:flex;align-items:center;gap:12px}
+h1{font-size:28px;letter-spacing:-.02em;margin:0;flex:1;line-height:1.1}
+h2{font-size:18px;margin:28px 0 10px}
+p{margin:0 0 10px}.suave{color:var(--suave)}.chico{font-size:14px}
+button,.boton{font:inherit;font-weight:600;border:0;border-radius:12px;min-height:46px;padding:0 16px;background:var(--panel);color:var(--tinta);border:1px solid var(--linea);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.fuerte{background:var(--acento);color:var(--sobre);border-color:var(--acento)}
+button:disabled{opacity:.45}
+:focus-visible{outline:3px solid var(--acento);outline-offset:2px}
+select,input,textarea{font:inherit;color:inherit;background:var(--fondo);border:1px solid var(--linea);border-radius:10px;padding:10px 12px;width:100%}
+textarea{min-height:112px;resize:vertical}
+label{display:block;font-size:14px;font-weight:600;margin:14px 0 5px}
+.post{background:var(--panel);border-radius:18px;overflow:hidden;margin-bottom:18px}
+.cinta{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;background:#0b1210;scrollbar-width:none}
+.cinta::-webkit-scrollbar{display:none}
+.cuadro{flex:0 0 100%;scroll-snap-align:center;position:relative;display:flex;justify-content:center;max-height:62vh}
+.cuadro img,.cuadro video{width:100%;max-height:62vh;object-fit:contain;display:block}
+.cuadro button{position:absolute;right:10px;bottom:10px;min-height:38px;font-size:14px;background:rgba(10,18,16,.78);color:#fff;border:0}
+.cuadro .num{position:absolute;right:12px;top:12px;font-size:13px;color:#fff;background:rgba(10,18,16,.7);border-radius:8px;padding:2px 8px}
+.espera{padding:64px 20px;color:#c9d6d1;text-align:center;flex:1}
+.cuerpo{padding:16px}
+.titulo{display:flex;justify-content:space-between;gap:10px;font-weight:700}
+.fila{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}.fila>*{flex:1}
+.opciones{display:flex;gap:8px;margin-bottom:6px}.opciones button{min-height:38px;font-size:14px;flex:1}
+.opciones [aria-pressed=true]{border-color:var(--acento);color:var(--acento)}
+.aviso{color:var(--alerta);font-size:14px;margin-top:10px}
+.datos{display:grid;grid-template-columns:repeat(3,1fr);background:var(--panel);border-radius:16px;margin-bottom:14px}
+.datos div{padding:14px 8px 14px 14px;font-size:13px;color:var(--suave);line-height:1.25}
+.datos b{display:block;font-size:26px;color:var(--tinta);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.turno{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--linea)}
+.turno img{width:52px;height:64px;object-fit:cover;border-radius:8px;background:var(--linea)}
+.turno div{flex:1;min-width:0}.turno .cap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grilla{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.grilla button{padding:0;border:0;border-radius:6px;overflow:hidden;aspect-ratio:1;position:relative;background:var(--linea);min-height:0}
+.grilla img{width:100%;height:100%;object-fit:cover}
+.grilla .apagada img{opacity:.35}
+.grilla span{position:absolute;left:4px;bottom:4px;font-size:12px;color:#fff;background:rgba(10,18,16,.76);border-radius:5px;padding:1px 6px}
+.cifras{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.paso{background:var(--panel);border-radius:16px;margin-bottom:10px}
+.paso summary{display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer;list-style:none;min-height:60px}
+.paso summary::-webkit-details-marker{display:none}.paso summary b{display:block}.paso summary span{flex:1}
+.paso summary i{flex:0 0 24px;height:24px;border-radius:50%;border:2px solid var(--linea)}
+.paso.ok summary i{background:var(--acento);border-color:var(--acento);position:relative}
+.paso.ok summary i::after{content:"";position:absolute;left:7px;top:3px;width:5px;height:10px;border:solid var(--sobre);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}
+.dentro{padding:0 16px 16px}ol{padding-left:22px;margin:0 0 12px}li{margin-bottom:8px}a{color:var(--acento)}
+code{font-size:14px;background:var(--fondo);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
+.copiar{display:flex;gap:8px;align-items:center;margin:0 0 10px}.copiar code{flex:1;padding:10px 12px}
+.filtros{display:flex;gap:8px;overflow-x:auto;padding-bottom:12px}.filtros button{min-height:40px;font-size:14px}
+nav{position:fixed;inset:auto 0 0;background:var(--panel);border-top:1px solid var(--linea);padding-bottom:env(safe-area-inset-bottom)}
+nav div{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
+nav button{background:none;border:0;border-radius:0;min-height:60px;padding:0;color:var(--suave);font-size:14px}
+nav [aria-current=page]{color:var(--acento);box-shadow:inset 0 3px var(--acento)}
+body.fuera nav,body.fuera header label{display:none}
+#mensaje{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));margin:auto;max-width:528px;background:var(--tinta);color:var(--fondo);padding:12px 16px;border-radius:12px;visibility:hidden}
+#panel{max-width:528px;margin:0 auto 16px;width:calc(100% - 32px);position:sticky;top:8px;z-index:2;background:var(--panel);border:2px solid var(--acento);border-radius:16px;padding:14px 16px}
+#conexion{max-width:528px;width:calc(100% - 32px);margin:0 auto 16px;background:var(--panel);border:2px solid var(--alerta);border-radius:16px;padding:14px 16px}#conexion p{margin:4px 0 0}#conexion[hidden]{display:none}
+#nueva{max-width:528px;width:calc(100% - 32px);margin:0 auto 16px;background:var(--panel);border-radius:16px;padding:14px 16px}#nueva[hidden]{display:none}#nueva p{margin:4px 0 12px}
+#panel[hidden]{display:none}#panel p{margin:6px 0 0}progress{width:100%;height:8px;margin-top:8px;accent-color:var(--acento);display:block}
+#mensaje.ver{visibility:visible}
+</style>
+</head>
+<body>
+<header><div style="flex:1"><h1 id="titulo">Estudio</h1><span id="ver" class="suave chico"></span></div><select id="cuenta" aria-label="Cuenta" style="width:auto" hidden></select>
+<label class="boton fuerte" style="margin:0;font-size:16px" for="subir">Subir</label>
+<input id="subir" type="file" multiple accept="image/jpeg,image/png,image/webp,video/*" style="position:absolute;opacity:0;width:1px;height:1px;padding:0">
+<input id="zip" type="file" accept=".zip,application/zip" aria-label="Archivo de actualización" tabindex="-1" style="position:absolute;opacity:0;width:1px;height:1px;padding:0"></header>
+<section id="conexion" role="alert" hidden><b>El PC no está respondiendo</b><p class="chico">Lo sigo intentando. Revisa que esté prendido, sin suspender, con la ventana negra abierta, y Tailscale activo en ambos.</p></section>
+<section id="nueva" hidden></section>
+<section id="panel" aria-live="polite" hidden></section>
+<main id="vista"></main>
+<div id="mensaje" role="status"></div>
+<nav aria-label="Secciones"><div>
+<button data-v="inicio">Inicio</button><button data-v="revisar">Revisar</button><button data-v="agenda">Agenda</button><button data-v="fotos">Fotos</button><button data-v="kpis">KPIs</button>
+</div></nav>
+<script>
+const $=s=>document.querySelector(s), vista=$('#vista'), NOMBRE={carrusel:'Carrusel',reel:'Reel',historia:'Historia'};
+const TITULO={inicio:'Inicio',revisar:'Revisar',agenda:'Agenda',fotos:'Fotos',kpis:'KPIs'};
+let cuenta, est, inf, ini, version, nueva=null, medios=[], v='inicio', filtro='libres', firma='';
+const ENFOQUE={pregunta:'una pregunta para responder',reto:'un reto visual',comportamiento:'qué está haciendo el ave',detalle:'un detalle que nadie nota',humor:'humor ligero',contemplativo:'pocas palabras'};
+const CIFRA={alcance:'Alcance',envios:'Envíos',guardados:'Guardados',me_gusta:'Me gusta',comentarios:'Comentarios'};
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const cuando=t=>new Date(t*1000).toLocaleString('es',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+let reloj;function decir(t){if(!t)return;const m=$('#mensaje');m.textContent=t;m.classList.add('ver');clearTimeout(reloj);reloj=setTimeout(()=>m.classList.remove('ver'),3500)}
+function conexion(ok){const c=$('#conexion');if(c)c.hidden=ok}
+async function api(ruta,datos){
+  const o=datos===undefined?{}:datos instanceof FormData?{method:'POST',headers:{'X-Estudio':'1'},body:datos}
+    :{method:'POST',headers:{'X-Estudio':'1','Content-Type':'application/json'},body:JSON.stringify(datos)};
+  const lento=/\/(redactar|instagram|publicar)$|^enlace|^actualizar|^novedad/.test(ruta), corte=new AbortController, rl=setTimeout(()=>corte.abort(),lento?18e4:15e3);o.signal=corte.signal;
+  let r;try{r=await fetch(`/api/${ruta}`,o)}catch{conexion(false);throw Error('El PC no está respondiendo')}finally{clearTimeout(rl)}conexion(r.status<502);
+  const j=await r.json().catch(()=>({error:'El servidor no respondió bien'}));
+  if(j.entrar){pedirCodigo();throw Error('')}
+  if(!r.ok)throw Error(j.error||'Algo falló');return j}
+const url=a=>`/api/${cuenta}/listo/${a}`, mini=s=>`/api/${cuenta}/mini/${s}.jpg`;
+
+function cinta(p,editable){
+  if(!p.archivos.length)return `<div class="cinta"><div class="espera">${p.render==='error'?'No se pudo editar':'Editando…'}</div></div>`;
+  return `<div class="cinta">${p.archivos.map((a,i)=>`<div class="cuadro">${a.endsWith('.mp4')
+    ?`<video src="${url(a)}" controls playsinline muted preload="metadata"></video>`
+    :`<img src="${url(a)}" alt="Foto ${i+1}" loading="lazy">`}${p.archivos.length>1?`<span class="num">${i+1}/${p.archivos.length}</span>`:''}${
+    editable&&p.archivos.length>2?`<button data-a="quitar" data-m="${p.medios[i].id}">Quitar foto</button>`:''}</div>`).join('')}</div>`}
+
+function tarjeta(p){
+  const especie=p.medios.find(m=>m.especie)?.especie||'', historia=p.formato==='historia';
+  return `<article class="post" data-id="${p.id}">${cinta(p,true)}<div class="cuerpo">
+  <div class="titulo"><span>${NOMBRE[p.formato]}</span><span class="suave chico">${p.medios.length>1?p.medios.length+' fotos':p.medios[0]?.tipo==='video'?'video':'1 foto'}</span></div>
+  ${p.angulo?`<p class="suave chico" style="margin:4px 0 0">Enfoque: ${esc(ENFOQUE[p.angulo])}</p>`:''}
+  <label for="e${p.id}">Especie</label><input id="e${p.id}" data-c="especie" value="${esc(especie)}" placeholder="${p.especie_ia?'Quizás '+esc(p.especie_ia)+'. Confírmala':'Escríbela si la conoces'}">
+  ${historia?'':`${p.formato==='reel'?`<label for="g${p.id}">Texto en pantalla</label><input id="g${p.id}" data-c="gancho" maxlength="80" value="${esc(p.gancho)}">`:''}
+  <label for="c${p.id}">Caption</label>${p.opciones.length>1?`<div class="opciones">${p.opciones.map((o,i)=>`<button data-a="opcion" data-i="${i}" aria-pressed="${o===p.caption}">Opción ${i+1}</button>`).join('')}</div>`:''}
+  <textarea id="c${p.id}" data-c="caption" maxlength="2200">${esc(p.caption)}</textarea>
+  <label for="h${p.id}">Hashtags</label><input id="h${p.id}" data-c="hashtags" value="${esc(p.hashtags)}">`}
+  ${p.aviso?`<p class="aviso">${esc(p.aviso)}</p>`:''}
+  ${est.ia&&!historia?`<div class="fila"><button data-a="redactar">Escribir de nuevo</button></div>`:''}
+  <div class="fila"><button data-a="rechazar">Rechazar</button><button class="fuerte" data-a="aprobar" ${p.render==='listo'?'':'disabled'}>Aprobar</button></div>
+  </div></article>`}
+
+const copia=t=>`<div class="copiar"><code>${esc(t)}</code><button data-copia="${esc(t)}">Copiar</button></div>`;
+const paso=(id,ok,t,s,d)=>`<details class="paso ${ok?'ok':''}" id="${id}"><summary><i></i><span><b>${t}</b><span class="suave chico">${s}</span></span></summary><div class="dentro">${d}</div></details>`;
+const V={
+ inicio(){const n=ini,ig=n.instagram,faltan=[n.privado,ig.usuario,n.publico,n.medios].filter(x=>!x).length;
+  return `<p class="suave">${faltan?`${faltan===1?'Falta 1 paso':`Faltan ${faltan} pasos`} para que publique sola. No son obligatorios: con tus fotos ya puedes revisar y compartir a mano.`:'Todo lo necesario está conectado.'}</p><button class="${n.medios?'fuerte':''}" data-ir="revisar" style="width:100%;margin-bottom:14px">${est.posts.filter(p=>p.estado==='propuesto').length?'Revisar propuestas':'Ir a Revisar'}</button>${n.aviso?`<p class="aviso">${esc(n.aviso)}</p>`:''}${ig.aviso?`<p class="aviso">${esc(ig.aviso)}</p>`:''}
+  ${paso('p-celu',n.privado,'En tu celular',n.privado?'Enlace activo':'Activa el enlace para abrirla fuera del PC',n.privado?`<p>Ábrelo en Safari con Tailscale activo y toca Compartir, Agregar a inicio. Este enlace no cambia con las actualizaciones.</p>${copia(n.privado)}`:`<p>Crea un enlace privado: solo entran tus dispositivos con Tailscale.</p><button class="fuerte" data-enlace="privado">Activar</button>`)}
+  ${paso('p-ig',ig.usuario,'Instagram',ig.usuario?'Conectado como @'+esc(ig.usuario):'Conecta tu cuenta sin dar tu contraseña',ig.usuario?`<button data-ig="salir">Desconectar</button>`:`
+   <p>Meta te da un token, una llave que puedes revocar cuando quieras. Se hace una vez y es más cómodo en el computador.</p>
+   <ol><li>En Instagram, cambia tu cuenta a creador o empresa si aún es personal.</li>
+   <li>Entra a <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Meta para desarrolladores</a> y crea una app con el caso de uso <b>Manage messaging &amp; content on Instagram</b>.</li>
+   <li>En ese caso de uso toca <b>Customize</b> y abre <b>API setup</b>. Si te pide un portafolio comercial, créalo ahí y agrega tu Instagram.</li>
+   <li>En <b>Generate access tokens</b> toca <b>Add account</b> y elige tu cuenta como <b>Instagram Tester</b>.</li>
+   <li>Acepta la invitación en instagram.com: Configuración, Apps y sitios web, Invitaciones de evaluador.</li>
+   <li>Vuelve, toca <b>Generate token</b>, cópialo y pégalo aquí.</li></ol>
+   <label for="tok">Token</label><input id="tok" type="password" autocomplete="off" autocapitalize="off">
+   <label for="usr">Usuario (solo si el token da acceso a varias cuentas)</label><input id="usr" autocapitalize="off" autocomplete="off" placeholder="@tucuenta">
+   <div class="fila"><button class="fuerte" data-ig="conectar">Conectar</button></div>`)}
+  ${paso('p-pub',n.publico,'Publicación',n.publico?(n.auto?'Automática':'Lista, tú tocas Publicar'):'Activa el enlace por donde Instagram recoge las fotos',n.publico?`
+   <p>${n.auto?'Lo que apruebas sale solo a su hora.':'Prueba primero con Publicar ahora en Agenda. Cuando te convenza, déjalo en automático.'}</p><button class="${n.auto?'':'fuerte'}" data-auto="${n.auto?'':'1'}">${n.auto?'Pausar automático':'Publicar en automático'}</button>`:`
+   <p>Instagram solo acepta fotos que estén en internet. Este enlace es público, pero muestra únicamente el archivo que se está publicando, con una dirección imposible de adivinar y solo mientras se publica. El resto de la app sigue privado.</p><button class="fuerte" data-enlace="publico">Activar</button>`)}
+  ${paso('p-album',n.medios,'Tu álbum',n.medios?`${n.medios} fotos y videos recibidos`:'Elige las fotos y videos que puede usar',`
+   <p>Elige todas las que quieras de tu álbum. Las repetidas se ignoran.</p><label class="boton fuerte" style="margin:0 0 16px;font-size:16px" for="subir">Elegir fotos y videos</label>
+   <p><b>Para que lleguen solas</b>, crea una vez este atajo en la app Atajos:</p>
+   <ol><li><b>Buscar fotos</b>: Álbum es <i>Para Instagram</i>, y Fecha de creación en los últimos 7 días.</li><li><b>Repetir con cada una</b> y dentro <b>Obtener contenido de URL</b>, con método POST y esta dirección:</li></ol>${copia((n.privado||location.origin)+`/api/${cuenta}/subir`)}
+   <ol start="3"><li>Agrega un encabezado <code>X-Llave</code> con este valor:</li></ol>${copia(n.llave)}
+   <ol start="4"><li>Cuerpo: Formulario, campo <code>archivo</code> de tipo Archivo, con <i>Ítem de repetición</i>.</li><li>En Automatización, haz que corra al conectar el cargador.</li></ol><p class="suave chico">Para fotos más antiguas usa el botón de arriba.</p>`)}
+  ${paso('p-ia',n.ia,'Textos con Claude',n.ia?'Activo':'Opcional: que escriba los captions',n.ia?`<button data-claude="quitar">Quitar la clave</button>`:`
+   <p>Crea una clave en <a href="https://platform.claude.com" target="_blank" rel="noopener">la consola de Claude</a>. Se paga por uso, aparte de tu plan. Copias reducidas de tus fotos se envían a Claude para escribir.</p><label for="cla">Clave</label><input id="cla" type="password" autocomplete="off"><div class="fila"><button class="fuerte" data-claude="guardar">Guardar</button></div>`)}
+  ${n.video?'':paso('p-video',false,'Reels','Falta un programa en el PC',`<p>En el PC, abre la Terminal y corre esto. Luego cierra y vuelve a abrir iniciar.bat.</p>${copia('winget install Gyan.FFmpeg')}`)}
+  <h2>Versión ${n.version}</h2>${nueva?`<p>${esc(nueva.novedades)}</p><button class="fuerte" data-nueva="instalar">Actualizar a la versión ${nueva.version}</button>`:`<p class="suave">Las versiones nuevas aparecen solas arriba, en cualquier pantalla.</p><button data-nueva="buscar">Buscar actualización</button>`}
+  <details style="margin-top:14px"><summary class="suave chico">Actualizar con un archivo</summary><label class="boton" style="margin:10px 0 0;font-size:16px" for="zip">Elegir estudio.zip</label></details>`},
+ revisar(){const ps=est.posts.filter(p=>p.estado==='propuesto'), m=est.material;
+  const bajo=m.dias<3?`<p class="aviso">Quedan ${m.fotos} fotos libres. Tu ritmo usa ${m.gasto_diario} al día: conviene subir más.</p>`:'';
+  if(!ps.length&&est.cola)return `<h2>Preparando tus fotos</h2><p class="suave">El PC está revisando ${est.cola} ${est.cola===1?'archivo':'archivos'}. Las propuestas aparecen aquí solas.</p>`;
+  if(!ps.length)return `<h2>Nada por revisar</h2><p class="suave">${m.fotos+m.videos?`Tienes ${m.fotos} fotos libres. Hacen falta al menos 3 para un carrusel. Si acabas de subirlas, espera un minuto.`:'Sube fotos o deja que lleguen desde tu álbum. La app arma las propuestas sola.'}</p>`;
+  return `<p class="suave">${ps.length} por revisar</p>${bajo}${ps.map(tarjeta).join('')}`},
+ agenda(){const li=est.posts.filter(p=>p.estado==='listo'||p.estado==='publicando'||p.pedido), ap=est.posts.filter(p=>p.estado==='aprobado'&&!p.pedido);
+  return `${li.length?`<h2>Ahora</h2>${li.map(p=>`<article class="post" data-id="${p.id}">${cinta(p)}<div class="cuerpo"><div class="titulo"><span>${NOMBRE[p.formato]}</span><span class="suave chico">${cuando(p.programado)}</span></div><p style="white-space:pre-wrap;margin-top:8px">${esc([p.caption,p.hashtags].filter(Boolean).join('\n\n'))}</p>
+  ${p.aviso?`<p class="aviso">${esc(p.aviso)}</p>`:''}${p.estado==='publicando'||p.pedido?'<p><b>Publicando en Instagram…</b></p>':`<div class="fila">${est.instagram?'<button class="fuerte" data-a="publicar">Publicar ahora</button>':''}<button class="${est.instagram?'':'fuerte'}" data-a="compartir">Compartir a mano</button><button data-a="publicado">Ya lo subí</button></div>`}</div></article>`).join('')}`:''}
+  <h2>Próximos</h2>${ap.length?ap.map(p=>`<div class="turno" data-id="${p.id}"><img src="${mini(p.medios[0].sha)}" alt=""><div><b>${NOMBRE[p.formato]}</b> <span class="suave chico">${cuando(p.programado)}</span><div class="cap suave chico">${esc(p.caption||'Sin texto')}</div></div>${est.instagram?'<button data-a="publicar">Publicar</button>':''}<button data-a="rechazar">Quitar</button></div>`).join(''):'<p class="suave">Aprueba propuestas y se acomodan aquí en tus horarios.</p>'}
+  <h2>Tu ritmo diario</h2><p>${est.horarios.map(h=>`${esc(h.hora)} ${NOMBRE[h.formato].toLowerCase()}`).join(' · ')}</p>`},
+ fotos(){const F={libres:m=>m.estado==='disponible'&&!m.uso,usadas:m=>m.uso,apartadas:m=>!m.uso&&m.estado!=='disponible'};
+  const T={parecida:'Parecida',borrosa:'Borrosa',descartada:'Descartada',error:'No se pudo leer'}, U={propuesto:'Propuesta',aprobado:'En agenda',listo:'Por subir',publicado:'Publicada'};
+  const ms=medios.filter(F[filtro]);
+  return `<div class="filtros">${Object.keys(F).map(f=>`<button data-f="${f}" class="${f===filtro?'fuerte':''}" aria-pressed="${f===filtro}">${f[0].toUpperCase()+f.slice(1)} ${medios.filter(F[f]).length}</button>`).join('')}</div>
+  <p class="suave chico">${{libres:'Toca una foto para apartarla.',usadas:'Estas no se vuelven a proponer.',apartadas:'Toca una para recuperarla si la app se equivocó.'}[filtro]}</p>
+  <div class="grilla">${ms.map(m=>`<button data-medio="${m.id}" class="${filtro==='apartadas'?'apagada':''}" aria-label="${esc(m.nombre)}">${m.estado==='error'?'':`<img src="${mini(m.sha)}" alt="" loading="lazy">`}${filtro!=='libres'||m.tipo==='video'?`<span>${m.uso?U[m.uso]:T[m.estado]||'Video'}</span>`:''}</button>`).join('')}</div>${ms.length?'':'<p class="suave">No hay ninguna.</p>'}`},
+ kpis(){const m=est.material;return `<div class="datos"><div><b>${est.semana}</b>publicadas en 7 días</div><div><b>${m.fotos}</b>fotos libres</div><div><b>${m.dias}</b>días de material</div></div>
+  ${aprendido()}
+  <h2>Seguidores</h2><div class="fila" style="margin:0"><input id="seg" type="number" inputmode="numeric" min="1" aria-label="Seguidores" placeholder="¿Cuántos tienes hoy?" value="${inf.seguidores||''}"><button data-seg style="flex:0 0 auto">Guardar</button></div>
+  <h2>Auspiciadores</h2><p class="suave">Una hoja con tus números medidos y tus mejores publicaciones, lista para guardar en PDF.</p><a class="boton" style="text-decoration:none" href="/api/${cuenta}/kit/" target="_blank">Ver kit para marcas</a>
+  <h2>Filtro de repetidas</h2><p>${est.medios.parecida||0} parecidas y ${est.medios.borrosa||0} borrosas apartadas.</p>`}};
+
+function aprendido(){
+  const lista=(t,xs)=>xs.length?`<h2>${t}</h2>${xs.map(x=>`<div class="turno"><div>${esc(x.que)}</div><span class="suave chico">${x.n} publicaciones</span></div>`).join('')}`:'';
+  const hay=inf.bien.length+inf.mal.length;
+  return `<h2>Qué está funcionando</h2>${inf.medidos<inf.minimo?`<p class="suave">Llevas ${inf.medidos} de ${inf.minimo} publicaciones medidas. Antes de eso sería adivinar, así que por ahora la app prueba enfoques variados.</p>`:hay?'<p class="suave">La app empuja lo que rinde, reserva 1 de cada 4 propuestas para probar y no repite tema ni enfoque seguido.</p>':'<p class="suave">Todavía no hay diferencias claras entre temas, enfoques u horas.</p>'}
+  ${inf.medidos<inf.minimo?'':lista('Empujar más',inf.bien)+lista('Bajar',inf.mal)}
+  ${inf.faltan.length?`<h2>Anotar resultados</h2><p class="suave">Cópialos de Estadísticas en Instagram. Lo que publique la app se mide solo.</p>${inf.faltan.slice(0,5).map(p=>`<div class="post" data-id="${p.id}"><div class="cuerpo"><div class="turno" style="padding-top:0"><img src="${mini(p.sha)}" alt=""><div><b>${NOMBRE[p.formato]}</b><div class="cap suave chico">${esc(p.caption||'Sin texto')}</div></div></div>
+  <div class="cifras">${Object.entries(CIFRA).map(([k,t])=>`<div><label for="${k}${p.id}">${t}</label><input id="${k}${p.id}" data-c="${k}" type="number" inputmode="numeric" min="0"></div>`).join('')}</div><div class="fila"><button class="fuerte" data-a="metricas">Guardar resultados</button></div></div></div>`).join('')}`:''}`}
+
+function pintar(){$('#ver').textContent='Versión '+version;$('#titulo').textContent=TITULO[v];document.querySelectorAll('nav button').forEach(b=>b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  const n=est.posts.filter(p=>p.estado==='propuesto').length;$('nav [data-v=revisar]').textContent=n?`Revisar ${n}`:'Revisar';if((v==='inicio'&&!ini)||(v==='kpis'&&!inf)){vista.innerHTML='<p class="suave">Cargando…</p>';return}const abiertos=[...vista.querySelectorAll('.paso[open]')].map(x=>x.id);vista.innerHTML=V[v]();abiertos.forEach(i=>document.getElementById(i)?.setAttribute('open',''))}
+let ocupada=false;
+async function cargar(forzar){if(ocupada&&!forzar)return;ocupada=true;try{await traer(forzar)}finally{ocupada=false}}
+async function traer(forzar){
+  const pide=v,[e,m,i,n]=await Promise.all([api(`${cuenta}/estado`),v==='fotos'?api(`${cuenta}/medios`):medios,v==='kpis'?api(`${cuenta}/informe`):inf,v==='inicio'?api(`${cuenta}/inicio`):ini]);
+  if(version&&e.version!==version)return location.reload();version=e.version;
+  if(pide!==v)return;
+  const f=JSON.stringify([e,m,i,n]);if(!forzar&&f===firma)return;
+  // No repintar encima de lo que estás escribiendo o viendo.
+  if(!forzar&&(vista.querySelector('[data-sucio]')||(vista.contains(document.activeElement)&&document.activeElement.matches('input,textarea'))||[...vista.querySelectorAll('.paso input')].some(x=>x.value)||[...vista.querySelectorAll('video')].some(x=>!x.paused)))return;
+  est=e;medios=m;inf=i;ini=n;firma=f;pintar()}
+const campos=a=>Object.fromEntries([...a.querySelectorAll('[data-c]')].map(x=>[x.dataset.c,x.value]));
+
+vista.addEventListener('input',e=>e.target.closest('.post')?.setAttribute('data-sucio',''));
+vista.addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  try{
+    if(b.dataset.copia){await navigator.clipboard.writeText(b.dataset.copia);return decir('Copiado')}
+    const d=b.dataset;
+    if(d.ir){return $(`nav [data-v=${d.ir}]`).click()}
+    if(d.enlace||d.ig||d.claude||'auto' in d){b.disabled=true;
+      if(d.enlace){decir('Activando…');await api(`enlace/${d.enlace}`,{});decir('Enlace activo')}
+      if(d.ig==='conectar'){decir('Conectando…');const r=await api(`${cuenta}/instagram`,{token:$('#tok').value,usuario:$('#usr').value});decir('Conectado como @'+r.usuario)}
+      if(d.ig==='salir'){if(!confirm('¿Desconectar Instagram?')){b.disabled=false;return}await api(`${cuenta}/instagram`,{desconectar:true})}
+      if('auto' in d){if(d.auto&&!confirm('Lo que apruebes se publicará solo a su hora. ¿Activar?')){b.disabled=false;return}await api(`${cuenta}/auto`,{auto:!!d.auto})}
+      if(d.claude)await api('claude',{clave:d.claude==='guardar'?$('#cla').value:''});
+      return await cargar(true)}
+    if(b.dataset.f){filtro=b.dataset.f;return pintar()}
+    if(b.dataset.medio){if(filtro==='usadas')return;await api(`${cuenta}/medios/${b.dataset.medio}`,{estado:filtro==='libres'?'descartada':'disponible'});return await cargar(true)}
+    if('seg' in b.dataset){await api(`${cuenta}/seguidores`,{seguidores:$('#seg').value});decir('Seguidores guardados');b.blur();return await cargar(true)}
+    const caja=b.closest('[data-id]'), id=+caja.dataset.id, a=b.dataset.a, p=est.posts.find(x=>x.id===id), ir=(x,d={})=>api(`${cuenta}/posts/${id}/${x}`,d);
+    if(a==='opcion'){caja.querySelector('[data-c=caption]').value=p.opciones[b.dataset.i];caja.dataset.sucio='';caja.querySelectorAll('.opciones button').forEach(x=>x.setAttribute('aria-pressed',x===b));return}
+    if(a==='compartir')return await compartir(p);
+    if(a==='publicar'&&!confirm(`¿Publicar ahora en @${est.instagram}?`))return;
+    b.disabled=true;
+    if(a==='metricas'){await ir('metricas',campos(caja));decir('Resultados guardados');return await cargar(true)}
+    if(caja.dataset.sucio!==undefined&&a!=='rechazar'){const c=campos(caja);await ir('especie',c);await ir('guardar',c);
+      if(a==='aprobar'&&p.formato==='reel'&&c.gancho!==p.gancho){decir('Rehaciendo el reel con el texto nuevo. Apruébalo cuando esté listo.');return await cargar(true)}}
+    if(a==='redactar')decir('Escribiendo…');
+    const r=await ir(a,{medio:b.dataset.m});
+    decir(a==='aprobar'?`Aprobado: sale ${cuando(r.programado)}`:{rechazar:'Las fotos vuelven a estar libres',publicado:'Marcada como publicada',publicar:'Publicando. Puede tardar un par de minutos.',quitar:'Foto apartada',redactar:'Texto nuevo listo'}[a]);
+    await cargar(true)
+  }catch(err){decir(err.message);b.disabled=false}});
+
+const texto=p=>[p.caption,p.hashtags].filter(Boolean).join('\n\n'), cache={};
+async function compartir(p){
+  // iOS exige que compartir ocurra justo después del toque: el primero prepara, el segundo abre el menú.
+  if(texto(p))await navigator.clipboard?.writeText(texto(p)).catch(()=>{});
+  if(!cache[p.id]){decir('Preparando los archivos…');
+    cache[p.id]=await Promise.all(p.archivos.map(async(a,i)=>{const b=await(await fetch(url(a))).blob();return new File([b],`${p.id}-${i+1}.${a.split('.').pop()}`,{type:b.type})}));
+    if(!navigator.userActivation?.isActive)return decir('Listo. Toca otra vez para compartir')}
+  if(navigator.canShare?.({files:cache[p.id]}))await navigator.share({files:cache[p.id]}).catch(e=>{if(e.name!=='AbortError')decir('Toca otra vez para compartir')});
+  else for(const f of cache[p.id]){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}}
+
+// Subida: el panel queda fijo hasta que tú lo cierras, en cualquier pantalla.
+let sub=null, luz=null;
+const cuantas=(n,u,p)=>`${n} ${n===1?u:p}`;
+function panel(){const q=$('#panel');q.hidden=!sub;if(!sub)return;const s=sub,hechas=s.ok+s.malas.length;
+  let t,d='';
+  if(s.fase==='subiendo'){t=`Subiendo ${Math.min(hechas+1,s.total)} de ${s.total}`;d='Deja esta pantalla abierta hasta que termine.'}
+  else if(s.fase==='revisando'){t=`${cuantas(s.ok,'archivo llegó','archivos llegaron')} al PC`;d=`Revisando ${s.vistas} de ${s.ok}. Ya puedes salir.`}
+  else{const r=s.res,n=k=>r[k]||0;t=s.ok?`${cuantas(s.ok,'archivo recibido','archivos recibidos')}`:'No se subió nada';
+    d=[n('disponible')&&cuantas(n('disponible'),'lista para usar','listas para usar'),n('repetida')&&cuantas(n('repetida'),'ya la tenías','ya las tenías'),n('parecida')&&cuantas(n('parecida'),'muy parecida a otra','muy parecidas a otras'),n('borrosa')&&cuantas(n('borrosa'),'borrosa','borrosas'),n('error')&&cuantas(n('error'),'no se pudo leer','no se pudieron leer')].filter(Boolean).join(', ');
+    if(d)d+='.';if(n('disponible'))d+=' En unos minutos aparecen propuestas en Revisar.'}
+  q.innerHTML=`<b>${t}</b><progress max="100" value="${s.fase==='subiendo'?s.pct:s.fase==='revisando'?100*s.vistas/(s.ok||1):100}"></progress>${d?`<p class="chico">${d}</p>`:''}${s.malas.length&&s.fase!=='subiendo'?`<p class="aviso">${cuantas(s.malas.length,'no subió','no subieron')}: ${esc(s.error)}</p>`:''}
+  ${s.fase==='fin'?`<div class="fila" style="margin-top:10px">${s.malas.length?'<button class="fuerte" data-p="otra">Reintentar</button>':'<button data-p="fotos">Ver fotos</button>'}<button data-p="cerrar">Cerrar</button></div>`:''}`}
+function mandar(f,avance){return new Promise((si,no)=>{const x=new XMLHttpRequest,d=new FormData;d.append('archivo',f);
+  x.open('POST',`/api/${cuenta}/subir`);x.setRequestHeader('X-Estudio','1');x.setRequestHeader('X-Lote',sub.id);x.timeout=15*6e4;
+  let vivo=Date.now();const vigila=setInterval(()=>{if(Date.now()-vivo>45e3)x.abort()},3e3);x.onloadend=()=>clearInterval(vigila);x.onabort=()=>{conexion(false);no(Error('el PC no respondió'))};
+  x.upload.onprogress=e=>{vivo=Date.now();e.lengthComputable&&avance(e.loaded/e.total)};
+  x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch{}
+    if(x.status===200)return j.recibidos?si():no(Object.assign(Error('ese tipo de archivo no sirve'),{fijo:1}));
+    if(j.entrar)pedirCodigo();no(Object.assign(Error(j.error||`el PC respondió ${x.status}`),{fijo:x.status<500}))};
+  x.onerror=()=>no(Error('se perdió la conexión con el PC'));x.ontimeout=()=>no(Error('tardó demasiado'));x.send(d)})}
+async function subir(fs){
+  if(!fs.length)return;if(sub&&sub.fase!=='fin')return decir('Espera a que termine la subida actual');
+  sub={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),fase:'subiendo',total:fs.length,ok:0,malas:[],pct:0,vistas:0,res:{},error:''};panel();
+  try{luz=await navigator.wakeLock?.request('screen')}catch{}
+  for(const f of fs){for(let i=0;;i++){try{
+      await mandar(f,p=>{sub.pct=100*(sub.ok+sub.malas.length+p)/sub.total;const g=$('#panel progress');if(g)g.value=sub.pct});sub.ok++;break}
+    catch(e){sub.error=e.message;if(e.fijo||i>=2){sub.malas.push(f);break}await new Promise(r=>setTimeout(r,2000*(i+1)))}}panel()}
+  luz?.release?.();sub.fase='revisando';panel();
+  for(let i=0;sub.ok&&i<450;i++){try{sub.res=await api(`${cuenta}/lote/${sub.id}`);sub.vistas=Object.values(sub.res).reduce((a,b)=>a+b,0);panel();if(sub.vistas>=sub.ok)break}catch{}await new Promise(r=>setTimeout(r,2000))}
+  sub.fase='fin';panel();cargar().catch(()=>{})}
+$('#subir').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';subir(fs)});
+$('#panel').addEventListener('click',e=>{const p=e.target.dataset.p;if(!p)return;const m=sub.malas;sub=null;panel();if(p==='otra')subir(m);if(p==='fotos'){v='fotos';filtro='libres';cargar(true)}});
+addEventListener('beforeunload',e=>{if(sub?.fase==='subiendo')e.preventDefault()});
+$('#zip').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  const d=new FormData;d.append('archivo',f);instalar(d)});
+async function buscar(ya){nueva=(await api('novedad'+(ya?'?ya=1':''))).nueva;const n=$('#nueva');n.hidden=!nueva;
+  if(nueva)n.innerHTML=`<b>Hay una versión nueva: ${nueva.version}</b><p class="suave chico">${esc(nueva.novedades)}</p><button class="fuerte" data-nueva="instalar">Actualizar</button>`}
+document.addEventListener('click',async e=>{const q=e.target.dataset?.nueva;if(!q)return;e.stopPropagation();
+  if(q==='instalar'){if(sub?.fase==='subiendo')return decir('Espera a que terminen de subir tus fotos');return instalar({})}
+  try{decir('Buscando…');await buscar(true);decir(nueva?`Hay una versión ${nueva.version}`:'Ya tienes la última versión');pintar()}catch(x){decir(x.message)}},true);
+async function instalar(d){
+  try{decir('Descargando y revisando la versión…');await api('actualizar',d);$('#nueva').hidden=true;
+    vista.innerHTML='<h2>Actualizando</h2><p class="suave">La app se reinicia sola. No cierres esta pantalla.</p>';version=null;try{sessionStorage.actualizada='1'}catch{}
+    await new Promise(r=>setTimeout(r,5000));for(;;){try{await(await fetch('/api/version')).json();return location.reload()}catch{await new Promise(r=>setTimeout(r,2000))}}
+  }catch(x){decir(x.message)}}
+function pedirCodigo(){if($('#cod'))return;document.body.classList.add('fuera');$('#titulo').textContent='Estudio';
+  vista.innerHTML=`<h2>Entra una vez en este dispositivo</h2><p class="suave">El código de 8 números está en la ventana de la app, en el PC.</p><form id="puerta"><label for="cod">Código</label><input id="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="9"><div class="fila"><button class="fuerte">Entrar</button></div></form>`;
+  $('#puerta').onsubmit=async e=>{e.preventDefault();try{await api('entrar',{codigo:$('#cod').value});location.reload()}catch(x){decir(x.message)}}}
+$('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;v=b.dataset.v;scrollTo(0,0);b.blur();if(est)pintar();cargar(true).catch(x=>decir(x.message))});
+$('#cuenta').addEventListener('change',e=>{cuenta=e.target.value;medios=[];cargar(true)});
+(async()=>{for(;;){try{const cs=await api('cuentas');cuenta=cs[0].id;const s=$('#cuenta');s.innerHTML=cs.map(c=>`<option value="${c.id}">${esc(c.nombre)}</option>`).join('');s.hidden=cs.length<2;await cargar(true);try{if(sessionStorage.actualizada){delete sessionStorage.actualizada;decir('Listo: ahora tienes la versión '+version)}}catch{}break}
+  catch(e){if($('#cod'))return;vista.innerHTML='<p class="suave">Conectando con el PC…</p>';await new Promise(r=>setTimeout(r,3000))}}
+  setInterval(()=>document.hidden||cargar().catch(()=>{}),6000);buscar().catch(()=>{});setInterval(()=>document.hidden||buscar().catch(()=>{}),6e5);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){cargar().catch(()=>{});buscar().catch(()=>{})}})})();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.instalado
+*.txt
+!requirements.txt
+nueva_version/
+respaldo/
+cuentas/*
+!cuentas/_molde/
