@@ -100,12 +100,13 @@ def conectar(cuenta, token, usuario=""):
         # Token de "Unified Login" o "Facebook Login"
         a = dict(token=token, host="facebook")
         for ruta, campos in (("me/assigned_instagram_accounts", "id,username"),
-                             ("me/accounts", "instagram_business_account{id,username}")):
+                             ("me/accounts", "access_token,instagram_business_account{id,username}")):
             try:
                 for x in _pedir(a, "GET", ruta, fields=campos, limit=50).get("data", []):
+                    pagina = x.get("access_token")      # el de la página no vence si el tuyo es de larga duración
                     x = x if "username" in x else x.get("instagram_business_account")
                     if x:
-                        candidatos.append((str(x["id"]), x["username"]))
+                        candidatos.append((str(x["id"]), x["username"], pagina))
             except ErrorIG as e:
                 errores.append(e)
             if candidatos:
@@ -118,7 +119,7 @@ def conectar(cuenta, token, usuario=""):
     elegido = [c for c in candidatos if c[1].lower() == usuario] if usuario else candidatos
     if len(elegido) != 1:
         raise ErrorIG("Ese token da acceso a: " + ", ".join("@" + c[1] for c in candidatos) + ". Escribe cuál usar en Usuario.")
-    a |= dict(ig_id=elegido[0][0], usuario=elegido[0][1], renovado=time.time(), aviso="")
+    a |= dict(ig_id=elegido[0][0], usuario=elegido[0][1], token=(elegido[0][2:] or (None,))[0] or token, renovado=time.time(), aviso="")
     _escribir(cuenta.dir / "instagram.json", a)
     try:
         medir_seguidores(cuenta, forzar=True)
