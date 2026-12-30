@@ -125,7 +125,7 @@ def olvidar(cuenta):
             r.unlink(missing_ok=True)
         (cuenta.dir / "estilo_video.json").unlink(missing_ok=True)
     with cuenta.db() as con:      # así puedes volver a subir las mismas
-        con.execute("DELETE FROM subidas WHERE referencia=1 AND carpeta=?", (getattr(cuenta, "carpeta", 0),))
+        con.execute("DELETE FROM subidas WHERE referencia=1 AND carpeta=? AND clave NOT LIKE 'i%'", (getattr(cuenta, "carpeta", 0),))
     rehacer(cuenta)
 
 

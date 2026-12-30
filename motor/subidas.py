@@ -27,6 +27,11 @@ def marcar(cuenta, clave, estado, sha=""):
                     (estado, sha, sha, time.time(), clave))
 
 
+def avance(cuenta, clave, hay, tam):
+    with cuenta.db() as con:
+        con.execute("UPDATE subidas SET hay=?, tam=CASE WHEN ?>0 THEN ? ELSE tam END, movida=? WHERE clave=?", (hay, tam, tam, time.time(), clave))
+
+
 def nombre_de(cuenta, clave):
     with cuenta.db() as con:
         r = con.execute("SELECT nombre FROM subidas WHERE clave=?", (clave,)).fetchone()
@@ -65,7 +70,7 @@ def trozo(cuenta, clave, nombre, ext, tam, carpeta, referencia, desde, datos, de
 def lista(cuenta):
     with cuenta.db() as con:
         return [dict(r) for r in con.execute(
-            "SELECT clave,nombre,tam,carpeta,referencia,estado,sha,creada,movida FROM subidas WHERE creada>? ORDER BY creada DESC LIMIT 300",
+            "SELECT clave,nombre,tam,carpeta,referencia,estado,sha,creada,movida,hay FROM subidas WHERE creada>? ORDER BY creada DESC LIMIT 300",
             (time.time() - DIAS * 86400,))]
 
 
@@ -75,7 +80,7 @@ def limpiar(cuenta, todo=False):
     with cuenta.db() as con:
         if todo:
             con.execute("UPDATE subidas SET creada=0 WHERE estado NOT IN ('subiendo','recibido','revisando')"
-                        " OR (estado='subiendo' AND movida<?)", (time.time() - 120,))
+                        " OR (estado='subiendo' AND movida<? AND clave NOT LIKE 'i%')", (time.time() - 120,))
         con.execute("DELETE FROM subidas WHERE estado='subiendo' AND movida<?", (viejo,))
     for r in _llegando(cuenta).glob("*.parcial"):
         if r.stat().st_mtime < viejo:

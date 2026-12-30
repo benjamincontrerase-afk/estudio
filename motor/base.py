@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS ya_publicadas(huella TEXT PRIMARY KEY);   -- lo que y
 CREATE TABLE IF NOT EXISTS carpetas(
   id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, tipo TEXT DEFAULT 'otro', nota TEXT DEFAULT '',
   auto INTEGER DEFAULT 1, archivada INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS albumes(
+  id INTEGER PRIMARY KEY, enlace TEXT UNIQUE, carpeta INTEGER DEFAULT 0, referencia INTEGER DEFAULT 0, titulo TEXT,
+  total INTEGER DEFAULT 0, revisado REAL DEFAULT 0, aviso TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS subidas(
   clave TEXT PRIMARY KEY, nombre TEXT, tam INTEGER, carpeta INTEGER DEFAULT 0, referencia INTEGER DEFAULT 0,
   estado TEXT, sha TEXT DEFAULT '', creada REAL, movida REAL);
@@ -42,6 +45,7 @@ COLUMNAS = dict(angulo="TEXT DEFAULT ''", ig_id="TEXT DEFAULT ''", enlace="TEXT 
                 intentos="INTEGER DEFAULT 0", reintentar="REAL DEFAULT 0", pedido="INTEGER DEFAULT 0",
                 ia="INTEGER DEFAULT 0", tocado="INTEGER DEFAULT 0", edicion="TEXT DEFAULT ''", receta="TEXT DEFAULT ''", nota="TEXT DEFAULT ''", carpeta="INTEGER DEFAULT 0")
 
+DE_SUBIDAS = dict(hay="INTEGER DEFAULT 0")
 DE_MEDIOS = dict(lat="REAL", lon="REAL", lugar="TEXT", gps="INTEGER DEFAULT 0", animal="TEXT DEFAULT ''", segundos="REAL", habla="INTEGER", carpeta="INTEGER DEFAULT 0")
 
 
@@ -78,7 +82,7 @@ class Cuenta:
     def preparar(self):
         with self.db() as con:
             con.executescript(ESQUEMA)
-            for tabla, columnas in (("posts", COLUMNAS), ("medios", DE_MEDIOS)):      # pone al día bases anteriores
+            for tabla, columnas in (("posts", COLUMNAS), ("medios", DE_MEDIOS), ("subidas", DE_SUBIDAS)):      # pone al día bases anteriores
                 hay = {r["name"] for r in con.execute(f"PRAGMA table_info({tabla})")}
                 for columna, tipo in columnas.items():
                     if columna not in hay:

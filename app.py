@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, estilo, ingesta, instagram, kit, lugar, muestras, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, estilo, ingesta, instagram, kit, kpis, lugar, muestras, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -80,6 +80,7 @@ def ciclo(cuenta):
     elif instagram.acceso(cuenta):
         instagram.turno(cuenta, instagram.publicar)
     instagram.medir(cuenta)
+    kpis.actualizar(cuenta)
     return len(pendientes) == 3
 
 
@@ -125,13 +126,29 @@ def recepcion():
             try:
                 cuenta = base.Cuenta(i).preparar()
                 ingesta.revisar(cuenta)
-                if time.time() - ULTIMA_SUBIDA[i] < 12 or ingesta.en_cola(cuenta):
+                if time.time() - ULTIMA_SUBIDA[i] < 12 or i in albumes.ACTIVO or ingesta.en_cola(cuenta):
                     pronto = True      # siguen llegando: esperar para elegir entre todas
                 elif agenda.proponer(cuenta):
                     DESPERTAR.set()
             except Exception:
                 traceback.print_exc()
         LLEGARON.wait(4 if pronto else 30)
+
+
+def llego(cuenta, referencia):
+    (DESPERTAR if referencia else LLEGARON).set()
+
+
+def desde_icloud():
+    """Hilo aparte: bajar videos largos no frena la edición ni la publicación."""
+    while True:
+        albumes.AHORA.clear()
+        for i in base.ids():
+            try:
+                albumes.traer(base.Cuenta(i).preparar(), llego)
+            except Exception:
+                traceback.print_exc()
+        albumes.AHORA.wait(60)
 
 
 # ---------- API ----------
@@ -307,7 +324,9 @@ def conectar_instagram(c):
         instagram.desconectar(cuenta)
         return jsonify(ok=True)
     servicio = buffer if d.get("via") == "buffer" else instagram
-    return jsonify(usuario=servicio.conectar(cuenta, str(d.get("token", "")), str(d.get("usuario", ""))))
+    usuario = servicio.conectar(cuenta, str(d.get("token", "")), str(d.get("usuario", "")))
+    DESPERTAR.set()
+    return jsonify(usuario=usuario)
 
 
 @app.post("/api/<c>/voz")
@@ -377,7 +396,30 @@ def aprender_video(c):
 
 @app.get("/api/<c>/carpetas")
 def ver_carpetas(c):
-    return jsonify(carpetas.lista(cuenta_de(c)))
+    cuenta = cuenta_de(c)
+    todos, fotos = carpetas.lista(cuenta), albumes.lista(cuenta)
+    for k in todos:
+        k["albumes"] = [a for a in fotos if a["carpeta"] == k["id"]]
+    return jsonify(todos)
+
+
+@app.post("/api/<c>/albumes")
+def conectar_album(c):
+    d = request.get_json(silent=True) or {}
+    k = d.get("carpeta")
+    return jsonify(albumes.conectar(cuenta_de(c), str(d.get("enlace", ""))[:2000], int(k) if k is not None else None, d.get("ref") is True))
+
+
+@app.post("/api/<c>/albumes/ahora")
+def album_ahora(c):
+    albumes.pedir_ahora(cuenta_de(c))
+    return jsonify(ok=True)
+
+
+@app.post("/api/<c>/albumes/<int:n>/quitar")
+def quitar_album(c, n):
+    albumes.quitar(cuenta_de(c), n)
+    return jsonify(ok=True)
 
 
 @app.post("/api/<c>/carpetas")
@@ -695,6 +737,8 @@ def informe(c):
         d["seguidores"] = kit.seguidores(con)
     with cuenta.db() as con:
         d["pruebas"] = variar.informe(cuenta, con)
+    d["ig"], d["kit"] = kpis.resumen(cuenta), kit.datos(cuenta)
+    d["ig"]["publico"] = kit.publico(d["ig"]["publico"])
     d["tendencias"] = captions.tendencias(cuenta)
     return jsonify(d)
 
@@ -706,6 +750,25 @@ def anotar_seguidores(c):
         raise ValueError("Escribe cuántos seguidores tienes")
     with cuenta_de(c).db() as con:
         con.execute("INSERT INTO metricas VALUES(NULL,?,?)", (time.time(), json.dumps(dict(seguidores=n))))
+    return jsonify(ok=True)
+
+
+@app.post("/api/<c>/kpis")
+def actualizar_kpis(c):
+    kpis.pedir_ahora(cuenta_de(c))
+    DESPERTAR.set()
+    return jsonify(ok=True)
+
+
+@app.get("/api/<c>/ig/<id_>.jpg")
+def tapa_ig(c, id_):
+    r = send_from_directory(cuenta_de(c).dir / "ig", f"{id_}.jpg", max_age=86400)
+    return r
+
+
+@app.post("/api/<c>/kit/datos")
+def guardar_kit(c):
+    kit.guardar(cuenta_de(c), request.get_json(silent=True) or {})
     return jsonify(ok=True)
 
 
@@ -798,5 +861,6 @@ if __name__ == "__main__":
     registrar()
     threading.Thread(target=fondo, daemon=True).start()
     threading.Thread(target=recepcion, daemon=True).start()
+    threading.Thread(target=desde_icloud, daemon=True).start()
     threading.Thread(target=servir, args=(publico, tailscale.PUERTO_PUBLICO), daemon=True).start()
     servir(app, tailscale.PUERTO)
