@@ -321,7 +321,7 @@ def voz(c):
 def automatico(c):
     cuenta, si = cuenta_de(c), (request.get_json(silent=True) or {}).get("auto") is True
     if si and not conectado(cuenta)[1]:
-        raise ValueError("Primero termina de conectar Instagram en Inicio")
+        raise ValueError("Primero termina de conectar Instagram en Ajustes")
     instagram.guardar_ajustes(cuenta, auto=si)
     DESPERTAR.set()
     return jsonify(auto=si)
@@ -493,7 +493,7 @@ def accion_post(c, pid, accion):
             if p["estado"] not in ("aprobado", "listo"):
                 raise ValueError("Primero hay que aprobarlo")
             if not conectado(cuenta)[1]:
-                raise ValueError("Falta terminar de conectar Instagram en Inicio")
+                raise ValueError("Falta terminar de conectar Instagram en Ajustes")
             con.execute("UPDATE posts SET pedido=1, intentos=0, reintentar=0, aviso='' WHERE id=?", (pid,))
         elif accion == "guardar":
             gancho = str(d.get("gancho", p["gancho"]))[:80].strip()

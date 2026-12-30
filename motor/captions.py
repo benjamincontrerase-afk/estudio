@@ -77,7 +77,7 @@ def _llamar(cuerpo, espera):
         except (ValueError, KeyError, TypeError):
             detalle = ""
         if e.code == 401:
-            detalle = "la clave no es válida. Pon una nueva en Inicio."
+            detalle = "la clave no es válida. Pon una nueva en Ajustes."
         elif "credit balance" in detalle:
             detalle = "tu cuenta de la consola no tiene saldo. Agrega crédito y vuelvo a intentar."
         tipo = SinCuenta if e.code == 401 or "saldo" in detalle else RuntimeError

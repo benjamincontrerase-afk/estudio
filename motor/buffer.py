@@ -33,7 +33,7 @@ def _abrir(pedido, espera):
             detalle = (d.get("errors") or [{}])[0].get("message") or d.get("message") or d.get("error") or ""
         except (ValueError, AttributeError, TypeError, IndexError):
             detalle = ""
-        texto = {401: "Buffer no reconoce la clave. Crea una nueva y conéctala en Inicio.",
+        texto = {401: "Buffer no reconoce la clave. Crea una nueva y conéctala en Ajustes.",
                  403: "A la clave de Buffer le faltan permisos. Crea una con todos los permisos marcados.",
                  429: "Buffer pide esperar un poco. Lo intento más tarde."}.get(e.code) or f"Buffer: {str(detalle)[:200] or e.code}"
         raise ErrorIG(texto, e.code, dudoso=e.code >= 500) from None

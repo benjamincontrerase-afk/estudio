@@ -79,7 +79,7 @@ def _pedir(a, metodo, ruta, **datos):
             err = {}
         texto = err.get("error_user_msg") or err.get("message") or f"Instagram respondió {e.code}"
         if err.get("code") == 190:
-            texto = "El acceso a Instagram venció o fue revocado. Vuelve a conectarlo en Inicio."
+            texto = "El acceso a Instagram venció o fue revocado. Vuelve a conectarlo en Ajustes."
         raise ErrorIG(texto, err.get("code"), dudoso=e.code >= 500) from None
     except (OSError, ValueError) as e:
         raise ErrorIG(f"No pude hablar con Instagram ({type(e).__name__})", dudoso=True) from None
@@ -166,7 +166,7 @@ def _esperar(a, contenedor):
         if e in ("FINISHED", "PUBLISHED"):
             return e
         if e in ("ERROR", "EXPIRED"):
-            raise ErrorIG("Instagram no pudo procesar los archivos. Revisa en Inicio que el enlace de publicación esté activo.")
+            raise ErrorIG("Instagram no pudo procesar los archivos. Revisa en Ajustes que el enlace de publicación esté activo.")
         time.sleep(s)
     raise ErrorIG("Instagram sigue procesando. Lo reviso de nuevo en un momento.", dudoso=True)
 
@@ -198,7 +198,7 @@ def publicar(cuenta, pid):
     """Publica un post, o retoma uno que quedó a medias."""
     a = acceso(cuenta)
     if not a:
-        raise ErrorIG("Primero conecta Instagram en Inicio")
+        raise ErrorIG("Primero conecta Instagram en Ajustes")
     with cuenta.db() as con:
         post = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
     if post["estado"] not in ("aprobado", "listo", "publicando"):
@@ -212,7 +212,7 @@ def publicar(cuenta, pid):
         else:
             base = tailscale.enlace_publico()
             if not base:
-                raise ErrorIG("Falta activar el enlace de publicación en Inicio")
+                raise ErrorIG("Falta activar el enlace de publicación en Ajustes")
             urls = []
             for nombre in edicion.archivos(cuenta, post):
                 llave = secrets.token_urlsafe(24)

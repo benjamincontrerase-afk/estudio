@@ -27,17 +27,14 @@ No la pongas en el Escritorio ni en Documentos si los sincroniza OneDrive.
 ## Conectar todo
 
 1. En el PC abre `http://127.0.0.1:8790` y escribe el código que aparece en la ventana negra.
-2. En **Inicio > En tu celular** toca **Activar** y abre ese enlace en Safari, con Tailscale activo.
-3. Sigue los demás pasos de Inicio: Instagram, Publicación, Tu álbum y, si quieres, Textos con Claude.
+2. En **Ajustes > En tu celular** toca **Activar** y abre ese enlace en Safari, con Tailscale activo.
+3. Sigue los demás pasos de Ajustes: Instagram, Publicación, Tu álbum y, si quieres, Textos con Claude.
 
 La ventana de `iniciar.bat` tiene que quedar abierta y el PC sin suspenderse.
-En **Inicio > Abrir sola** puedes hacer que se abra al iniciar sesión en Windows.
+En **Ajustes > Abrir sola** puedes hacer que se abra al iniciar sesión en Windows.
 
-## Instagram con Buffer
 
-Es la forma recomendada: no necesita Facebook, portfolio comercial ni enlace público. En Buffer conectas tu Instagram,
-creas una clave en Settings > API y la pegas en **Inicio > Instagram**. Lo que apruebas pasa por Buffer al publicarse.
-Los números de cada publicación se leen a las 48 horas; si Buffer no los entrega, la app te pide anotarlos.
+Instagram se conecta directo con Meta: los pasos están en **Ajustes > Instagram**.
 
 ## Tus accesos
 
@@ -73,7 +70,6 @@ Todo está en `cuentas\pajaros\perfil.toml`: voz, ejemplos, horarios, fotos por 
 | `motor/edicion.py` | Carruseles, historias y reels |
 | `motor/captions.py` | Textos con Claude |
 | `motor/aprendizaje.py` | Qué funciona, variedad y exploración |
-| `motor/buffer.py` | Publicar y medir con Buffer |
 | `motor/instagram.py` | Conectar, publicar y medir |
 | `motor/tailscale.py` | Enlace privado y enlace de publicación |
 | `motor/version.py`, `lanzador.py` | Actualizar y volver atrás si falla |
