@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS metricas(post_id INTEGER, medida REAL, datos TEXT);  
 
 COLUMNAS = dict(angulo="TEXT DEFAULT ''", ig_id="TEXT DEFAULT ''", enlace="TEXT DEFAULT ''", contenedor="TEXT DEFAULT ''",
                 intentos="INTEGER DEFAULT 0", reintentar="REAL DEFAULT 0", pedido="INTEGER DEFAULT 0",
-                ia="INTEGER DEFAULT 0", tocado="INTEGER DEFAULT 0", edicion="TEXT DEFAULT ''")
+                ia="INTEGER DEFAULT 0", tocado="INTEGER DEFAULT 0", edicion="TEXT DEFAULT ''", receta="TEXT DEFAULT ''")
 
 DE_MEDIOS = dict(lat="REAL", lon="REAL", lugar="TEXT", gps="INTEGER DEFAULT 0", animal="TEXT DEFAULT ''")
 

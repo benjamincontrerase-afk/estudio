@@ -1,0 +1,139 @@
+"""Mide cómo editas tus videos: ritmo de cortes, transiciones, duración y color. No guarda los videos."""
+import json
+import subprocess
+import threading
+import time
+
+import cv2
+import numpy as np
+
+from . import estilo, video
+
+MINIMO = 3
+MAXIMO = 30
+CORTES_FPS = 12
+_cerrojo = threading.Lock()
+
+
+def carpeta(cuenta):
+    d = cuenta.dir / "muestras"
+    d.mkdir(exist_ok=True)
+    return d
+
+
+def cuadros(ruta, fps, lado, segundos=120, previo=""):
+    """Cuadros RGB de lado x lado (deformados: solo sirven para medir)."""
+    r = subprocess.run([video.exe(), "-v", "error", "-t", str(segundos), "-i", str(ruta), "-an", "-vf",
+                        f"fps={fps},scale={lado}:{lado}:flags=area{previo},format=rgb24", "-f", "rawvideo", "-"],
+                       capture_output=True, timeout=600, creationflags=video.VENTANA)
+    n = len(r.stdout) // (lado * lado * 3)
+    if not n:
+        raise ValueError("video ilegible")
+    return np.frombuffer(r.stdout[:n * lado * lado * 3], np.uint8).reshape(n, lado, lado, 3)
+
+
+def cortes(f):
+    """(cortes secos, fundidos) en cuadros. Un fundido se reconoce porque el cuadro del medio es la mezcla de ambos lados."""
+    g = np.stack([cv2.GaussianBlur(cv2.cvtColor(x, cv2.COLOR_RGB2GRAY), (0, 0), 1.5) for x in f]).astype(np.float32)
+    d = np.abs(np.diff(g, axis=0)).mean((1, 2))
+    secos = []
+    for t in range(len(d)):
+        cerca = np.delete(d[max(0, t - 6):t + 7], min(t, 6))
+        if len(cerca) and d[t] > max(16, 3 * float(np.median(cerca)) + 6) and (not secos or t + 1 - secos[-1] >= 3):
+            secos.append(t + 1)
+    suaves, w = [], 6
+    t = 0
+    while t + w < len(g):
+        lejos = float(np.abs(g[t + w] - g[t]).mean())
+        mezcla = float(np.abs(g[t + w // 2] - (g[t] + g[t + w]) / 2).mean())
+        if lejos > 16 and mezcla < .3 * lejos and not any(t - 1 <= s <= t + w + 1 for s in secos):
+            suaves.append(t + w // 2)
+            t += w * 2
+        else:
+            t += 1
+    return secos, suaves
+
+
+def medir(ruta):
+    i = video.info(ruta)
+    secos, suaves = cortes(cuadros(ruta, CORTES_FPS, 96))
+    marcas = sorted(secos + suaves)
+    vistos = min(i["segundos"], 120)
+    tomas = np.diff([0, *(m / CORTES_FPS for m in marcas), vistos])
+    muestra = cuadros(ruta, 1 if vistos <= 16 else .25, 200, previo=video.a_normal(i))[:16]
+    return dict(segundos=round(i["segundos"], 1), tomas=len(tomas), toma=round(float(np.median(tomas)), 2),
+                secos=len(secos), suaves=len(suaves), color=estilo.medir(np.concatenate(list(muestra))))
+
+
+def _leer(cuenta):
+    try:
+        return json.loads((cuenta.dir / "estilo_video.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return dict(lista=[], malos=0)
+
+
+def _guardar(cuenta, d):
+    tmp = cuenta.dir / "estilo_video.tmp"
+    tmp.write_text(json.dumps(d), "utf-8")
+    tmp.replace(cuenta.dir / "estilo_video.json")
+
+
+def procesar(cuenta):
+    hubo = False
+    for ruta in sorted(carpeta(cuenta).iterdir()):
+        if ruta.suffix == ".parcial":
+            if time.time() - ruta.stat().st_mtime > 3600:
+                ruta.unlink(missing_ok=True)
+            continue
+        try:
+            m = medir(ruta)
+        except Exception as e:
+            print(f"[{cuenta.id}] no pude medir un video de ejemplo: {e}")
+            m = None
+        with _cerrojo:
+            if ruta.exists():        # si tocaste "Olvidar" mientras tanto, no cuenta
+                d = _leer(cuenta)
+                if m:
+                    d["lista"] = [*d["lista"], m][-MAXIMO:]
+                else:
+                    d["malos"] += 1
+                _guardar(cuenta, d)
+                ruta.unlink(missing_ok=True)
+                hubo = True
+    if hubo and leer(cuenta):
+        rehacer(cuenta)
+
+
+def olvidar(cuenta):
+    with _cerrojo:
+        for r in carpeta(cuenta).iterdir():
+            r.unlink(missing_ok=True)
+        (cuenta.dir / "estilo_video.json").unlink(missing_ok=True)
+    rehacer(cuenta)
+
+
+def rehacer(cuenta):
+    with cuenta.db() as con:
+        con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE estado='propuesto' AND formato='reel'")
+
+
+def leer(cuenta):
+    """Tu forma de editar, o None si aún hay pocos ejemplos."""
+    lista = _leer(cuenta)["lista"]
+    if len(lista) < MINIMO:
+        return None
+    con_cortes = [m for m in lista if m["tomas"] > 1]
+    una = len(con_cortes) * 2 < len(lista)
+    secos, suaves = sum(m["secos"] for m in lista), sum(m["suaves"] for m in lista)
+    return dict(n=len(lista), una_toma=una, toma=None if una else float(np.clip(np.median([m["toma"] for m in con_cortes]), .8, 4)),
+                union="fundido" if suaves > secos else "corte", segundos=float(np.clip(np.median([m["segundos"] for m in lista]), 6, 30)),
+                color=estilo.combinar([m["color"] for m in lista]))
+
+
+def resumen(cuenta):
+    d, e = _leer(cuenta), leer(cuenta)
+    faltan = sum(r.suffix != ".parcial" for r in carpeta(cuenta).iterdir())
+    r = dict(n=len(d["lista"]), malos=d["malos"], midiendo=faltan, minimo=MINIMO, listo=bool(e))
+    if e:
+        r |= {k: e[k] for k in ("una_toma", "toma", "union", "segundos")}
+    return r

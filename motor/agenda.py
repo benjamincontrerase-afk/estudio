@@ -4,7 +4,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-from . import aprendizaje, instagram
+from . import aprendizaje, instagram, variar
 
 MINIMO = {"carrusel": 3, "reel": 4, "historia": 1}
 
@@ -108,8 +108,10 @@ def proponer(cuenta):
                 if not medios:
                     falta[formato] = 0
                     continue
-                pid = con.execute("INSERT INTO posts(formato,estado,angulo) VALUES(?,'propuesto',?)",
-                                  (formato, "" if formato == "historia" else aprendizaje.elegir_angulo(con))).lastrowid
+                tipo = con.execute("SELECT tipo FROM medios WHERE id=?", (medios[0],)).fetchone()[0]
+                pid = con.execute("INSERT INTO posts(formato,estado,angulo,receta) VALUES(?,'propuesto',?,?)",
+                                  (formato, "" if formato == "historia" else aprendizaje.elegir_angulo(con),
+                                   variar.elegir(cuenta, con, formato, tipo))).lastrowid
                 con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, m, i) for i, m in enumerate(medios)])
                 creados.append(pid)
                 falta[formato] -= 1

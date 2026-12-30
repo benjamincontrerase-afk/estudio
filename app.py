@@ -15,19 +15,22 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, aprendizaje, arranque, base, buffer, captions, edicion, estilo, ingesta, instagram, kit, lugar, tailscale, version, video
+from motor import acceso, agenda, aprendizaje, arranque, base, buffer, captions, edicion, estilo, ingesta, instagram, kit, lugar, muestras, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
 WEB = base.RAIZ / "web"
 DESPERTAR, LLEGARON = threading.Event(), threading.Event()
 VIDEO = [False]
+TIPOS = {"image/jpeg": ".jpg", "image/png": ".png", "image/heic": ".heic", "image/heif": ".heif", "image/webp": ".webp",
+         "video/quicktime": ".mov", "video/mp4": ".mp4"}
 ULTIMA_SUBIDA = defaultdict(float)
 IA = defaultdict(lambda: dict(error="", hasta=0))      # si Claude falla, se avisa una vez y se espera
 
 
 # ---------- trabajo de fondo ----------
 def ciclo(cuenta):
+    muestras.procesar(cuenta)
     ingesta.leer_gps(cuenta)
     lugar.completar(cuenta)
     try:
@@ -267,6 +270,13 @@ def clave_claude():
     return jsonify(ok=True)
 
 
+def ultimo_atajo(cuenta):
+    try:
+        return json.loads((cuenta.dir / "atajo.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 @app.get("/api/<c>/inicio")
 def pantalla_inicio(c):
     cuenta = cuenta_de(c)
@@ -279,6 +289,8 @@ def pantalla_inicio(c):
                    instagram=dict(usuario=usuario, aviso=ig.get("aviso", "")), auto=instagram.ajustes(cuenta)["auto"],
                    privado=t["privado"], publico=t["publico"], tailscale=t["instalado"], ia=captions.disponible(), medios=total,
                    llave=g.persona["llave"], dueno=g.persona["dueno"], arranque=arranque.estado(), version=version.actual(), video=VIDEO[0], elegida=bool(instagram.ajustes(cuenta).get("semanal")),
+                   videos=muestras.resumen(cuenta), atajo=ultimo_atajo(cuenta),
+                   variar=[dict(clave=k, nombre=n, si=k in variar.permitidos(cuenta)) for k, n in variar.NOMBRES.items()],
                    estilo={k: (estilo.leer(cuenta) or {}).get(k) for k in ("n", "origen")},
                    aviso=aviso.read_text("utf-8") if aviso.is_file() else "")
 
@@ -341,13 +353,43 @@ def aprender_estilo(c):
     return jsonify(n=len(medidas))
 
 
+@app.post("/api/<c>/estilo_video")
+def aprender_video(c):
+    """Videos ya editados por ti: se miden en segundo plano y se borran del PC."""
+    cuenta = cuenta_de(c)
+    if not request.files:
+        muestras.olvidar(cuenta)
+        DESPERTAR.set()
+        return jsonify(recibidos=0)
+    n = 0
+    for _, f in request.files.items(multi=True):
+        ext = Path(f.filename or "").suffix.lower()
+        if ext in ingesta.VIDEOS:
+            final = muestras.carpeta(cuenta) / f"{uuid.uuid4().hex}{ext}"
+            f.save(final.with_suffix(".parcial"))
+            final.with_suffix(".parcial").rename(final)
+            n += 1
+    DESPERTAR.set()
+    return jsonify(recibidos=n)
+
+
+@app.post("/api/<c>/variar")
+def que_variar(c):
+    d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
+    if d.get("clave") not in variar.NOMBRES:
+        raise ValueError("Eso no se puede variar")
+    apagados = set(instagram.ajustes(cuenta).get("sin_variar", [])) - {d["clave"]}
+    instagram.guardar_ajustes(cuenta, sin_variar=sorted(apagados | (set() if d.get("si") is True else {d["clave"]})))
+    return jsonify(ok=True)
+
+
 def cuenta_de(id_):
     return base.Cuenta(id_).preparar()
 
 
 def ver_post(cuenta, con, p):
     d = {k: p[k] for k in p.keys()}
-    d["opciones"] = json.loads(p["opciones"])
+    d["opciones"], d["receta"] = json.loads(p["opciones"]), json.loads(p["receta"] or "{}")
     d["archivos"] = edicion.archivos(cuenta, p)
     d["medios"] = [dict(m) for m in con.execute(
         "SELECT m.id,m.sha,m.tipo,m.especie,m.animal,m.lugar,m.tomada FROM post_medios x JOIN medios m ON m.id=x.medio_id"
@@ -377,6 +419,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"],
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -404,7 +447,7 @@ def subir(c):
     lote = "".join(x for x in request.headers.get("X-Lote", "") if x.isalnum())[:20] or "suelto"
     n = 0
     for f in archivos:
-        ext = Path(f.filename or "").suffix.lower()
+        ext = Path(f.filename or "").suffix.lower() or TIPOS.get(f.mimetype, "")      # algunos atajos mandan el nombre sin extensión
         if ext not in ingesta.FOTOS | ingesta.VIDEOS:
             continue
         final = cuenta.entrada / f"subida-{lote}-{uuid.uuid4().hex}{ext}"
@@ -413,6 +456,9 @@ def subir(c):
         parcial.rename(final)
         n += 1
     ULTIMA_SUBIDA[cuenta.id] = time.time()
+    if request.headers.get("X-Llave"):
+        antes = ultimo_atajo(cuenta) or dict(t=0, n=0)
+        (cuenta.dir / "atajo.json").write_text(json.dumps(dict(t=time.time(), n=n + (antes["n"] if time.time() - antes["t"] < 1800 else 0))), "utf-8")
     LLEGARON.set()
     return jsonify(recibidos=n, ignorados=len(archivos) - n)
 
@@ -487,6 +533,12 @@ def accion_post(c, pid, accion):
             if p["estado"] != "propuesto" or d.get("edicion") not in ("perfil", "suave", "original"):
                 raise ValueError("Eso no se puede cambiar ahora")
             con.execute("UPDATE posts SET edicion=?, version=version+1, render='pendiente' WHERE id=?", (d["edicion"], pid))
+        elif accion == "receta":
+            if p["estado"] != "propuesto":
+                raise ValueError("Solo se cambia antes de aprobar")
+            tipo = con.execute("SELECT m.tipo FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=? ORDER BY x.orden", (pid,)).fetchone()[0]
+            con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?",
+                        (variar.cambiar(cuenta, p, tipo, d.get("clave"), d.get("valor")), pid))
         elif accion == "quitar":
             if p["estado"] != "propuesto":
                 raise ValueError("Solo se cambia antes de aprobar")
@@ -526,6 +578,8 @@ def informe(c):
     d = aprendizaje.informe(cuenta)
     with cuenta.db() as con:
         d["seguidores"] = kit.seguidores(con)
+    with cuenta.db() as con:
+        d["pruebas"] = variar.informe(cuenta, con)
     d["tendencias"] = captions.tendencias(cuenta)
     return jsonify(d)
 

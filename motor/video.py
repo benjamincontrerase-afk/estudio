@@ -31,6 +31,20 @@ def funciona():
         return False
 
 
+@lru_cache(maxsize=1)
+def _convierte_hdr():
+    t = subprocess.run([exe(), "-hide_banner", "-filters"], capture_output=True, timeout=30, creationflags=VENTANA).stdout.decode(errors="replace")
+    return " zscale " in t and " tonemap " in t
+
+
+def a_normal(datos):
+    """Filtro que pasa el video HDR del iPhone a color normal; sin él se ve lavado."""
+    if not datos["hdr"] or not _convierte_hdr():
+        return ""
+    return (",zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:desat=0,"
+            "zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+
+
 def info(ruta):
     """Duración, si trae sonido y cuándo se grabó."""
     t = subprocess.run([exe(), "-hide_banner", "-i", str(ruta)], capture_output=True, timeout=60,
@@ -44,4 +58,4 @@ def info(ruta):
     except ValueError:
         creado = None
     gps = re.search(r"location(?:\.ISO6709)?\s*:\s*(\S+)", t)
-    return dict(gps=gps[1] if gps else "", segundos=int(d[1]) * 3600 + int(d[2]) * 60 + float(d[3]), audio="Audio:" in t, creado=creado)
+    return dict(hdr="arib-std-b67" in t or "smpte2084" in t, gps=gps[1] if gps else "", segundos=int(d[1]) * 3600 + int(d[2]) * 60 + float(d[3]), audio="Audio:" in t, creado=creado)

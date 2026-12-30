@@ -37,8 +37,8 @@ def combinar(medidas):
                 croma=float(np.median([m["croma"] for m in medidas])), tinte=tinte)
 
 
-def aplicar(rgb, meta, fuerza=FUERZA):
-    m = medir(rgb)
+def aplicar(rgb, meta, fuerza=FUERZA, m=None):
+    m = m or medir(rgb)
     # Luz: curva suave que pasa por los mismos puntos, sin saltos ni inversiones.
     de = np.array([0, *m["luz"], 255], np.float32)
     cambio = np.clip((np.array(meta["luz"]) - np.array(m["luz"])) * fuerza, -30, 30)

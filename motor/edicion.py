@@ -1,11 +1,12 @@
 """Edición: revelado suave y honesto (luz, color, nitidez, recorte). No inventa ni borra nada de la foto."""
+import json
 import subprocess
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import color, estilo, video
+from . import color, estilo, muestras, video
 
 FPS = 30
 FUENTES = ["C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/arialbd.ttf", "/System/Library/Fonts/Helvetica.ttc",
@@ -97,9 +98,10 @@ SALIDA_VIDEO = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fm
                 "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-movflags", "+faststart"]
 
 
-def reel_de_fotos(fotos, destino, gancho, segundos=2.2):
-    """fotos: lista de (imagen, foco_x, foco_y). Acercamiento lento hacia el ave y fundido corto."""
-    n, cruce = int(segundos * FPS), 9
+def reel_de_fotos(fotos, destino, gancho, segundos=2.2, union="fundido", movimiento="acercar"):
+    """fotos: lista de (imagen, foco_x, foco_y). Movimiento lento sobre el foco."""
+    n, cruce = int(segundos * FPS), 9 if union == "fundido" else 0
+    lee = max(n, int(2.2 * FPS))       # el texto queda lo suficiente para leerlo aunque el ritmo sea rápido
     total = n * len(fotos)
     capa = None
     if gancho:
@@ -114,7 +116,8 @@ def reel_de_fotos(fotos, destino, gancho, segundos=2.2):
 
     def cuadro(i, k):
         img, fx, fy = fotos[i]
-        z = 1.0 + .07 * (k / (n + cruce))
+        avance = k / (n + cruce)
+        z = {"quieto": 1.0, "alejar": 1.07 - .07 * avance}.get(movimiento, 1.0 + .07 * avance)
         m = np.float32([[z, 0, (1 - z) * fx * 1080], [0, z, (1 - z) * fy * 1920]])
         return cv2.warpAffine(img, m, (1080, 1920), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
@@ -124,7 +127,7 @@ def reel_de_fotos(fotos, destino, gancho, segundos=2.2):
             f = cuadro(i, k)
             if i and k < cruce:
                 f = cv2.addWeighted(f, k / cruce, cuadro(i - 1, n + k), 1 - k / cruce, 0)
-            if capa and t < n:
+            if capa and t < lee:
                 color, alfa = capa
                 f = cv2.add(cv2.multiply(f, cv2.bitwise_not(alfa), scale=1 / 255), cv2.multiply(color, alfa, scale=1 / 255))
             p.stdin.write(f.tobytes())
@@ -143,21 +146,94 @@ def reel_de_fotos(fotos, destino, gancho, segundos=2.2):
         raise RuntimeError(error or "ffmpeg falló")
 
 
-def reel_de_video(origen, destino, gancho, maximo=15):
-    """Primeros segundos del video en 9:16. Elegir el mejor tramo es parte de la fase de reels."""
-    filtro = "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1[v]"
-    entradas = ["-i", str(origen), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
-    capa = destino.with_suffix(".png")
+def intenso(img):
+    """Un paso más de contraste y color."""
+    x = np.arange(256) / 255
+    lab = cv2.cvtColor(img, cv2.COLOR_RGB2LAB)
+    lab[..., 0] = cv2.LUT(lab[..., 0], (255 * (.75 * x + .25 * x * x * (3 - 2 * x))).round().astype(np.uint8))
+    lab[..., 1:] = cv2.LUT(lab[..., 1:], np.clip((np.arange(256) - 128) * 1.18 + 128, 0, 255).astype(np.uint8))
+    return cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
+
+
+def tabla_de_color(origen, datos, meta, fuerte, destino):
+    """El mismo revelado de las fotos, convertido en una tabla que ffmpeg aplica a todo el video por igual."""
+    e = np.linspace(0, 255, 33).round().astype(np.uint8)
+    b, g, r = np.meshgrid(e, e, e, indexing="ij")
+    malla = np.stack([r, g, b], -1).reshape(33 * 33, 33, 3)
+    if meta:
+        fps = max(.1, min(1, 12 / datos["segundos"]))
+        malla = estilo.aplicar(malla, meta, m=estilo.medir(np.concatenate(list(muestras.cuadros(origen, fps, 200, previo=video.a_normal(datos))))))
+    if fuerte:
+        malla = intenso(malla)
+    destino.write_text("LUT_3D_SIZE 33\n" + "\n".join("%.4f %.4f %.4f" % tuple(x) for x in malla.reshape(-1, 3) / 255) + "\n", "ascii")
+
+
+def tramos(origen, largo, toma, total):
+    """[(inicio, segundos)]: los trozos más nítidos y estables. El mejor va primero y el resto en orden."""
+    total = min(total, largo)
+    n = 1 if not toma else max(1, min(10, int(total / toma)))
+    dura = total if n == 1 else toma
+    if largo <= dura + .5:
+        return [(0., dura)]
+    fps = 4
+    g = [cv2.cvtColor(x, cv2.COLOR_RGB2GRAY) for x in muestras.cuadros(origen, fps, 192, segundos=180)]
+    nitidez = np.log1p([cv2.Laplacian(x, cv2.CV_64F).var() for x in g])
+    chicas = [np.float32(cv2.resize(x, (64, 64), interpolation=cv2.INTER_AREA)) for x in g]
+    salto = np.array([0, *(min(12, float(np.hypot(*cv2.phaseCorrelate(a, b)[0]))) for a, b in zip(chicas, chicas[1:]))])
+    nota = nitidez - .25 * salto
+    w = max(1, int(dura * fps))
+    if len(nota) <= w:
+        return [(0., dura)]
+    media = np.convolve(nota, np.ones(w) / w, "valid")
+    elegidos = []
+    for k in np.argsort(-media, kind="stable"):
+        if k / fps + dura <= largo - .05 and all(abs(k - e) >= w for e in elegidos):
+            elegidos.append(int(k))
+            if len(elegidos) == n:
+                break
+    elegidos = elegidos[:1] + sorted(elegidos[1:]) if elegidos else [0]
+    return [(k / fps, dura) for k in elegidos]
+
+
+def reel_de_video(origen, destino, gancho, toma=None, total=15, union="corte", meta=None, fuerte=False):
+    datos = video.info(origen)
+    partes = tramos(origen, datos["segundos"], toma, total)
+    carpeta, cruce = destino.parent, 0.25 if union == "fundido" and len(partes) > 1 else 0
+    base = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1" + video.a_normal(datos)
+    lut, capa = carpeta / "color.cube", carpeta / "gancho.png"
+    if meta or fuerte:
+        tabla_de_color(origen, datos, meta, fuerte, lut)
+        base += ",lut3d=file=color.cube"       # nombre relativo: las rutas de Windows rompen los filtros
+    base += f",fps={FPS},settb=AVTB,format=yuv420p"
+    entradas, filtro = [], []
+    for i, (ini, dura) in enumerate(partes):
+        entradas += ["-ss", f"{ini:.3f}", "-t", f"{dura:.3f}", "-i", str(origen.resolve())]
+        filtro.append(f"[{i}:v:0]{base}[v{i}]")
+        sonido = f"[{i}:a:0]" if datos["audio"] else "anullsrc=r=48000:cl=stereo,"
+        filtro.append(f"{sonido}aresample=48000:async=1,aformat=channel_layouts=stereo,apad,atrim=0:{dura:.3f},asetpts=PTS-STARTPTS"
+                      + (f",afade=t=in:d=0.04,afade=t=out:st={dura - .04:.3f}:d=0.04" if len(partes) > 1 else "") + f"[a{i}]")
+    if len(partes) == 1:
+        v, a = "v0", "a0"
+    elif cruce:
+        v, a = "v0", "a0"
+        for i in range(1, len(partes)):
+            filtro.append(f"[{v}][v{i}]xfade=duration={cruce}:offset={i * (partes[0][1] - cruce):.3f}[x{i}]")
+            filtro.append(f"[{a}][a{i}]acrossfade=d={cruce}[y{i}]")
+            v, a = f"x{i}", f"y{i}"
+    else:
+        filtro.append("".join(f"[v{i}][a{i}]" for i in range(len(partes))) + f"concat=n={len(partes)}:v=1:a=1[vv][aa]")
+        v, a = "vv", "aa"
     if gancho:
         _texto(gancho).save(capa)
-        entradas += ["-i", str(capa)]
-        filtro += ";[v][2:v]overlay=enable='lt(t,2.5)'[v2]"
-    con_audio = video.info(origen)["audio"]
+        entradas += ["-i", capa.name]
+        filtro.append(f"[{v}][{len(partes)}:v]overlay=enable='lt(t,2.5)'[vg]")
+        v = "vg"
     try:
-        _ffmpeg([*entradas, "-filter_complex", filtro, "-map", "[v2]" if gancho else "[v]",
-                 "-map", "0:a:0" if con_audio else "1:a", "-t", str(maximo), "-shortest", *SALIDA_VIDEO, str(destino)])
+        _ffmpeg([*entradas, "-filter_complex", ";".join(filtro), "-map", f"[{v}]", "-map", f"[{a}]", "-shortest",
+                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", *SALIDA_VIDEO, destino.name], cwd=carpeta)
     finally:
         capa.unlink(missing_ok=True)
+        lut.unlink(missing_ok=True)
 
 
 def renderizar(cuenta, post_id):
@@ -169,9 +245,15 @@ def renderizar(cuenta, post_id):
     carpeta = cuenta.listos / str(post_id) / str(post["version"])
     carpeta.mkdir(parents=True, exist_ok=True)
     ajustes, meta = cuenta.perfil.get("edicion", {}), estilo.leer(cuenta)
+    suyo, receta = muestras.leer(cuenta), json.loads(post["receta"] or "{}")
+    fuerte = receta.get("color") == "intenso"
     modo = post["edicion"] or ("perfil" if meta else "suave")
 
     def editar(m):
+        img = _editar(m)
+        return intenso(img) if fuerte and modo != "original" else img
+
+    def _editar(m):
         img = abrir(cuenta.originales / m["archivo"])
         if modo == "original":
             return img
@@ -181,10 +263,20 @@ def renderizar(cuenta, post_id):
         return revelar(img, ajustes)
 
     if post["formato"] == "reel" and medios[0]["tipo"] == "video":
-        reel_de_video(cuenta.originales / medios[0]["archivo"], carpeta / "1.mp4", post["gancho"])
+        ritmo, toma = receta.get("ritmo", "base"), suyo and suyo["toma"]
+        if toma:
+            toma = max(.7, toma * {"rapido": .65, "lento": 1.5}.get(ritmo, 1))
+        elif ritmo == "cortes":
+            toma = 2.2
+        total = (suyo["segundos"] if suyo else 15) * (.55 if receta.get("duracion") == "corta" else 1)
+        look = None if modo == "original" else suyo["color"] if suyo else meta
+        reel_de_video(cuenta.originales / medios[0]["archivo"], carpeta / "1.mp4", post["gancho"], toma, max(total, 5),
+                      receta.get("union") or (suyo or {}).get("union") or "corte", look, fuerte and modo != "original")
     elif post["formato"] == "reel":
         fotos = [(vertical(editar(m), m["foco_x"], m["foco_y"]), .5, .5) for m in medios]
-        reel_de_fotos(fotos, carpeta / "1.mp4", post["gancho"])
+        toma = (suyo and suyo["toma"] or 2.2) * {"rapido": .65, "lento": 1.5}.get(receta.get("ritmo"), 1)
+        reel_de_fotos(fotos, carpeta / "1.mp4", post["gancho"], max(.7, toma),
+                      receta.get("union") or (suyo["union"] if suyo and not suyo["una_toma"] else "fundido"), receta.get("movimiento", "acercar"))
     else:
         for i, m in enumerate(medios, 1):
             img = editar(m)
