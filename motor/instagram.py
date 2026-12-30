@@ -175,9 +175,12 @@ def _crear(a, post, urls):
     texto = "\n\n".join(t for t in (post["caption"], post["hashtags"]) if t)
     ruta = f"{a['ig_id']}/media"
     if post["formato"] == "historia":
-        return _pedir(a, "POST", ruta, media_type="STORIES", image_url=urls[0])["id"]
+        return _pedir(a, "POST", ruta, media_type="STORIES", **{"video_url" if urls[0].endswith(".mp4") else "image_url": urls[0]})["id"]
     if post["formato"] == "reel":
-        return _pedir(a, "POST", ruta, media_type="REELS", video_url=urls[0], caption=texto, share_to_feed="true")["id"]
+        return _pedir(a, "POST", ruta, media_type="REELS", video_url=urls[0], caption=texto, share_to_feed="true",
+                      thumb_offset="1000")["id"]      # la portada lleva el texto en pantalla
+    if len(urls) == 1:
+        return _pedir(a, "POST", ruta, image_url=urls[0], caption=texto)["id"]
     hijos = [_pedir(a, "POST", ruta, image_url=u, is_carousel_item="true")["id"] for u in urls]
     for h in hijos:
         _esperar(a, h)

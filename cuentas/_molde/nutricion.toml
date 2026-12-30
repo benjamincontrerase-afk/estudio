@@ -14,7 +14,7 @@ reglas = [
 ]
 carpeta_entrada = ""
 horarios = [
-  { hora = "12:30", formato = "carrusel" },
+  { hora = "18:30", formato = "reel" },
 ]
 dias_de_colchon = 3
 fotos_por_carrusel = 5

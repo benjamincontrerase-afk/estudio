@@ -88,4 +88,5 @@ def olvidar(cuenta):
 def rehacer(cuenta):
     """Lo que aún no apruebas se vuelve a editar con el estilo actual."""
     with cuenta.db() as con:
-        con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE estado='propuesto' AND edicion=''")
+        con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE estado='propuesto' AND edicion=''"
+                    " AND (?=0 OR carpeta=?)", (getattr(cuenta, "carpeta", 0),) * 2)

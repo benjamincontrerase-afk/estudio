@@ -45,6 +45,18 @@ def a_normal(datos):
             "zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
 
 
+def fotos(ruta, n, lado=768):
+    """n cuadros JPEG repartidos en el video, con el giro y el color correctos."""
+    d, res = info(ruta), []
+    for i in range(n):
+        r = subprocess.run([exe(), "-v", "error", "-ss", f"{d['segundos'] * (i + .5) / n:.2f}", "-i", str(ruta), "-frames:v", "1", "-vf",
+                            f"scale={lado}:{lado}:force_original_aspect_ratio=decrease:force_divisible_by=2" + a_normal(d), "-f", "image2pipe",
+                            "-c:v", "mjpeg", "-q:v", "4", "-"], capture_output=True, timeout=120, creationflags=VENTANA)
+        if r.stdout:
+            res.append(r.stdout)
+    return res
+
+
 def info(ruta):
     """Duración, si trae sonido y cuándo se grabó."""
     t = subprocess.run([exe(), "-hide_banner", "-i", str(ruta)], capture_output=True, timeout=60,

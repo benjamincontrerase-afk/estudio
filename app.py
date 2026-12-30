@@ -15,10 +15,10 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, aprendizaje, arranque, base, buffer, captions, edicion, estilo, ingesta, instagram, kit, lugar, muestras, tailscale, variar, version, video
+from motor import acceso, agenda, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, estilo, ingesta, instagram, kit, lugar, muestras, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3
+app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
 WEB = base.RAIZ / "web"
 DESPERTAR, LLEGARON = threading.Event(), threading.Event()
 VIDEO = [False]
@@ -30,8 +30,10 @@ IA = defaultdict(lambda: dict(error="", hasta=0))      # si Claude falla, se avi
 
 # ---------- trabajo de fondo ----------
 def ciclo(cuenta):
-    muestras.procesar(cuenta)
+    for k in carpetas.ids(cuenta):
+        muestras.procesar(carpetas.ambito(cuenta, k))
     ingesta.leer_gps(cuenta)
+    ingesta.escuchar(cuenta)
     lugar.completar(cuenta)
     try:
         instagram.aprender(cuenta)
@@ -62,13 +64,12 @@ def ciclo(cuenta):
                                  " AND estado IN ('propuesto','aprobado','listo') ORDER BY id LIMIT 3").fetchall()
     for p in pendientes:
         try:
-            edicion.renderizar(cuenta, p["id"])
-            estado, aviso = "listo", ""
+            estado, aviso = "listo", edicion.renderizar(cuenta, p["id"])
         except Exception as e:
             traceback.print_exc()
             estado, aviso = "error", f"No pude editarlo: {e}"
         with cuenta.db() as con:  # si cambió mientras tanto, se vuelve a editar en la próxima vuelta
-            con.execute("UPDATE posts SET render=?, aviso=CASE WHEN ?='' THEN aviso ELSE ? END WHERE id=? AND version=?",
+            con.execute("UPDATE posts SET render=?, aviso=CASE WHEN ?='' AND estado<>'propuesto' THEN aviso ELSE ? END WHERE id=? AND version=?",
                         (estado, aviso, aviso, p["id"], p["version"]))
     agenda.vencidos(cuenta)
     instagram.renovar(cuenta)
@@ -373,6 +374,67 @@ def aprender_video(c):
     return jsonify(recibidos=n)
 
 
+@app.get("/api/<c>/carpetas")
+def ver_carpetas(c):
+    return jsonify(carpetas.lista(cuenta_de(c)))
+
+
+@app.post("/api/<c>/carpetas")
+def nueva_carpeta(c):
+    d = request.get_json(silent=True) or {}
+    return jsonify(id=carpetas.crear(cuenta_de(c), str(d.get("nombre", "")), d.get("tipo")))
+
+
+@app.post("/api/<c>/carpetas/<int:k>")
+def cambiar_carpeta(c, k):
+    carpetas.cambiar(cuenta_de(c), k, request.get_json(silent=True) or {})
+    LLEGARON.set()
+    return jsonify(ok=True)
+
+
+@app.post("/api/<c>/carpetas/<int:k>/referencia")
+def referencia(c, k):
+    """Fotos y videos ya editados: se miden en segundo plano y se borran del PC."""
+    cuenta = cuenta_de(c)
+    donde, n = carpetas.ambito(cuenta, carpetas.ver(cuenta, k)["id"]), 0
+    if not request.files:
+        muestras.olvidar(donde)
+        estilo.olvidar(donde)
+    for _, f in request.files.items(multi=True):
+        ext = Path(f.filename or "").suffix.lower() or TIPOS.get(f.mimetype, "")
+        if ext in ingesta.VIDEOS | ingesta.FOTOS:
+            final = muestras.carpeta(donde) / f"{uuid.uuid4().hex}{ext}"
+            f.save(final.with_suffix(".parcial"))
+            final.with_suffix(".parcial").rename(final)
+            n += 1
+    DESPERTAR.set()
+    return jsonify(recibidos=n)
+
+
+@app.post("/api/<c>/crear")
+def crear_a_mano(c):
+    d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
+    pid = agenda.a_mano(cuenta, d.get("formato"), [int(x) for x in d.get("medios", [])])
+    DESPERTAR.set()
+    return jsonify(id=pid)
+
+
+@app.post("/api/<c>/elegidos")
+def cambiar_elegidos(c):
+    """Mover, apartar o recuperar varios de una vez."""
+    d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
+    ids, que = [int(x) for x in d.get("medios", [])][:600], d.get("que")
+    if que not in ("mover", "apartar", "recuperar"):
+        raise KeyError(que)
+    campo, valor = ("carpeta", carpetas.ver(cuenta, int(d.get("carpeta", 0)))["id"]) if que == "mover" else \
+        ("estado", "descartada" if que == "apartar" else "disponible")
+    with cuenta.db() as con:
+        con.execute(f"UPDATE medios SET {campo}=? WHERE id IN ({','.join('?' * len(ids))}) AND estado<>'error'"
+                    " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=medios.id)", (valor, *ids))
+    LLEGARON.set()
+    return jsonify(ok=True)
+
+
 @app.post("/api/<c>/variar")
 def que_variar(c):
     d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
@@ -390,9 +452,11 @@ def cuenta_de(id_):
 def ver_post(cuenta, con, p):
     d = {k: p[k] for k in p.keys()}
     d["opciones"], d["receta"] = json.loads(p["opciones"]), json.loads(p["receta"] or "{}")
+    fila = con.execute("SELECT nombre FROM carpetas WHERE id=?", (p["carpeta"],)).fetchone()
+    d["proyecto"] = fila[0] if fila else ""
     d["archivos"] = edicion.archivos(cuenta, p)
     d["medios"] = [dict(m) for m in con.execute(
-        "SELECT m.id,m.sha,m.tipo,m.especie,m.animal,m.lugar,m.tomada FROM post_medios x JOIN medios m ON m.id=x.medio_id"
+        "SELECT m.id,m.sha,m.tipo,m.especie,m.animal,m.lugar,m.tomada,m.segundos,m.habla FROM post_medios x JOIN medios m ON m.id=x.medio_id"
         " WHERE x.post_id=? ORDER BY x.orden", (p["id"],))]
     for m in d["medios"]:
         m["animal"] = json.loads(m["animal"]) if m["animal"] else None
@@ -430,7 +494,7 @@ def medios(c):
     cuenta = cuenta_de(c)
     with cuenta.db() as con:
         return jsonify([dict(r) for r in con.execute(
-            "SELECT m.id,m.sha,m.tipo,m.nombre,m.calidad,m.especie,m.estado,m.tomada,p.estado AS uso"
+            "SELECT m.id,m.sha,m.tipo,m.nombre,m.calidad,m.especie,m.estado,m.tomada,m.segundos,m.carpeta,p.estado AS uso"
             " FROM medios m LEFT JOIN post_medios x ON x.medio_id=m.id LEFT JOIN posts p ON p.id=x.post_id"
             " ORDER BY m.tomada DESC LIMIT 600")])
 
@@ -445,12 +509,13 @@ def subir(c):
     if not cuenta.entrada.is_dir():
         raise ValueError("No encuentro la carpeta de entrada")
     lote = "".join(x for x in request.headers.get("X-Lote", "") if x.isalnum())[:20] or "suelto"
+    carpeta = carpetas.ver(cuenta, request.args.get("carpeta", 0, int))["id"]
     n = 0
     for f in archivos:
         ext = Path(f.filename or "").suffix.lower() or TIPOS.get(f.mimetype, "")      # algunos atajos mandan el nombre sin extensión
         if ext not in ingesta.FOTOS | ingesta.VIDEOS:
             continue
-        final = cuenta.entrada / f"subida-{lote}-{uuid.uuid4().hex}{ext}"
+        final = cuenta.entrada / f"subida-{lote}-c{carpeta}-{uuid.uuid4().hex}{ext}"
         parcial = final.with_suffix(".parcial")
         f.save(parcial)
         parcial.rename(final)
@@ -533,18 +598,34 @@ def accion_post(c, pid, accion):
             if p["estado"] != "propuesto" or d.get("edicion") not in ("perfil", "suave", "original"):
                 raise ValueError("Eso no se puede cambiar ahora")
             con.execute("UPDATE posts SET edicion=?, version=version+1, render='pendiente' WHERE id=?", (d["edicion"], pid))
+        elif accion == "clips":      # orden nuevo, o clips agregados
+            suyos = {r[0] for r in con.execute("SELECT medio_id FROM post_medios WHERE post_id=?", (pid,))}
+            libres = {r[0] for r in con.execute("SELECT id FROM medios m WHERE tipo='video' AND estado IN ('disponible','descartada')"
+                                                " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)")}
+            nuevos = [int(x) for x in d.get("medios", [])]
+            if p["estado"] != "propuesto" or p["formato"] != "reel" or not suyos <= set(nuevos) or not set(nuevos) <= suyos | libres \
+                    or len(set(nuevos)) != len(nuevos) or len(nuevos) > 12:
+                raise ValueError("No se pudo cambiar. Un reel admite hasta 12 clips que no estén en otra propuesta.")
+            con.execute("DELETE FROM post_medios WHERE post_id=?", (pid,))
+            con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, m, i) for i, m in enumerate(nuevos)])
+            con.executemany("UPDATE medios SET estado='disponible' WHERE id=?", [(m,) for m in nuevos])
+            con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE id=?", (pid,))
+        elif accion == "nota":
+            con.execute("UPDATE posts SET nota=? WHERE id=?", (str(d.get("nota", ""))[:600].strip(), pid))
+            if p["estado"] == "propuesto" and not p["tocado"]:
+                con.execute("UPDATE posts SET ia=0, caption='', opciones='[]' WHERE id=?", (pid,))
         elif accion == "receta":
             if p["estado"] != "propuesto":
                 raise ValueError("Solo se cambia antes de aprobar")
-            tipo = con.execute("SELECT m.tipo FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=? ORDER BY x.orden", (pid,)).fetchone()[0]
+            medio = con.execute("SELECT m.tipo,m.habla FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=? ORDER BY x.orden", (pid,)).fetchone()
             con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?",
-                        (variar.cambiar(cuenta, p, tipo, d.get("clave"), d.get("valor")), pid))
+                        (variar.cambiar(cuenta, p, medio, d.get("clave"), d.get("valor")), pid))
         elif accion == "quitar":
             if p["estado"] != "propuesto":
                 raise ValueError("Solo se cambia antes de aprobar")
             quedan = [r[0] for r in con.execute("SELECT medio_id FROM post_medios WHERE post_id=? AND medio_id<>? ORDER BY orden",
                                                 (pid, int(d["medio"])))]
-            if len(quedan) < (2 if p["formato"] == "carrusel" else 1):
+            if not quedan:
                 raise ValueError("Quedarían muy pocas fotos; mejor recházalo")
             con.execute("DELETE FROM post_medios WHERE post_id=?", (pid,))
             con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, m, i) for i, m in enumerate(quedan)])

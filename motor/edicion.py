@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import color, estilo, muestras, video
+from . import carpetas, color, estilo, muestras, variar, video, voz
 
 FPS = 30
 FUENTES = ["C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/arialbd.ttf", "/System/Library/Fonts/Helvetica.ttc",
@@ -195,45 +195,128 @@ def tramos(origen, largo, toma, total):
     return [(k / fps, dura) for k in elegidos]
 
 
-def reel_de_video(origen, destino, gancho, toma=None, total=15, union="corte", meta=None, fuerte=False):
-    datos = video.info(origen)
-    partes = tramos(origen, datos["segundos"], toma, total)
-    carpeta, cruce = destino.parent, 0.25 if union == "fundido" and len(partes) > 1 else 0
-    base = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1" + video.a_normal(datos)
-    lut, capa = carpeta / "color.cube", carpeta / "gancho.png"
+def _look(origen, datos, meta, fuerte, lut):
+    """Encuadre 9:16, color normal y tu estilo, listo para cualquier clip."""
+    f = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1" + video.a_normal(datos)
     if meta or fuerte:
         tabla_de_color(origen, datos, meta, fuerte, lut)
-        base += ",lut3d=file=color.cube"       # nombre relativo: las rutas de Windows rompen los filtros
-    base += f",fps={FPS},settb=AVTB,format=yuv420p"
-    entradas, filtro = [], []
-    for i, (ini, dura) in enumerate(partes):
-        entradas += ["-ss", f"{ini:.3f}", "-t", f"{dura:.3f}", "-i", str(origen.resolve())]
-        filtro.append(f"[{i}:v:0]{base}[v{i}]")
-        sonido = f"[{i}:a:0]" if datos["audio"] else "anullsrc=r=48000:cl=stereo,"
-        filtro.append(f"{sonido}aresample=48000:async=1,aformat=channel_layouts=stereo,apad,atrim=0:{dura:.3f},asetpts=PTS-STARTPTS"
-                      + (f",afade=t=in:d=0.04,afade=t=out:st={dura - .04:.3f}:d=0.04" if len(partes) > 1 else "") + f"[a{i}]")
-    if len(partes) == 1:
-        v, a = "v0", "a0"
-    elif cruce:
-        v, a = "v0", "a0"
-        for i in range(1, len(partes)):
-            filtro.append(f"[{v}][v{i}]xfade=duration={cruce}:offset={i * (partes[0][1] - cruce):.3f}[x{i}]")
-            filtro.append(f"[{a}][a{i}]acrossfade=d={cruce}[y{i}]")
-            v, a = f"x{i}", f"y{i}"
+        f += f",lut3d=file={lut.name}"       # nombre relativo: las rutas de Windows rompen los filtros
+    return f
+
+
+COLOR = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+
+
+def sin_pausas(origen, destino, corte=.45, maximo=90, meta=None, fuerte=False, acercar=True):
+    """Video hablado: quita las pausas sin cortar frases y empareja el volumen. Devuelve los segundos que quedaron fuera."""
+    datos = video.info(origen)
+    todas = voz.frases(voz.sonido(origen), corte) if datos["audio"] else [(0., datos["segundos"])]
+    # Bordes en cuadros exactos (1/30 s): imagen y sonido se cortan en el mismo punto y nunca se desfasan.
+    trozos = [(round(a * FPS), round(min(b, datos["segundos"]) * FPS)) for a, b in voz.recortar(todas, maximo)]
+    fuera = sum(b - a for a, b in todas) - sum(b - a for a, b in trozos) / FPS
+    dentro = "+".join(f"between(n,{a},{b - 1})" for a, b in trozos)
+    lut = destino.parent / f"{destino.stem}.cube"
+    filtro = f"[0:v:0]fps={FPS},select='{dentro}',setpts=N/{FPS}/TB,{_look(origen, datos, meta, fuerte, lut)}"
+    if acercar and len(trozos) > 1:      # alterna el encuadre en cada corte: el salto se ve intencional
+        n, cerca = 0, []
+        for k, (a, b) in enumerate(trozos):
+            if k % 2:
+                cerca.append(f"between(n,{n},{n + b - a - 1})")
+            n += b - a
+        z = "if(" + "+".join(cerca) + ",1.1,1)"
+        filtro += f",scale=w='trunc(1080*{z}/2)*2':h='trunc(1920*{z}/2)*2':eval=frame,crop=1080:1920:(iw-1080)/2:(ih-1920)*0.35"
+    filtro += ",format=yuv420p[v]"
+    if datos["audio"]:
+        filtro += (f";[0:a:0]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,apad=pad_dur=1,asetnsamples={48000 // FPS},"
+                   f"aselect='{dentro}',asetpts=N/SR/TB,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]")
     else:
-        filtro.append("".join(f"[v{i}][a{i}]" for i in range(len(partes))) + f"concat=n={len(partes)}:v=1:a=1[vv][aa]")
-        v, a = "vv", "aa"
-    if gancho:
-        _texto(gancho).save(capa)
-        entradas += ["-i", capa.name]
-        filtro.append(f"[{v}][{len(partes)}:v]overlay=enable='lt(t,2.5)'[vg]")
-        v = "vg"
+        filtro += ";anullsrc=r=48000:cl=stereo[a]"
+    guion = destino.parent / f"{destino.stem}.txt"      # con muchas pausas el filtro no cabe en una línea de comandos de Windows
+    guion.write_text(filtro, "ascii")
     try:
-        _ffmpeg([*entradas, "-filter_complex", ";".join(filtro), "-map", f"[{v}]", "-map", f"[{a}]", "-shortest",
-                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", *SALIDA_VIDEO, destino.name], cwd=carpeta)
+        _ffmpeg(["-i", str(origen.resolve()), "-filter_complex_script", guion.name, "-map", "[v]", "-map", "[a]", "-t",
+                 f"{sum(b - a for a, b in trozos) / FPS:.3f}", *COLOR, *SALIDA_VIDEO[:4], "-crf", "17", *SALIDA_VIDEO[6:], destino.name], cwd=destino.parent)
     finally:
-        capa.unlink(missing_ok=True)
+        guion.unlink(missing_ok=True)
         lut.unlink(missing_ok=True)
+    return max(0, fuera)
+
+
+def unir(partes, destino, gancho, union="corte", meta=None, fuerte=False):
+    """partes: [(archivo, inicio, segundos, ya_editado)] en el orden en que se ven."""
+    carpeta, cruce = destino.parent, .25 if union == "fundido" and len(partes) > 1 and min(p[2] for p in partes) > .8 else 0
+    datos, looks, luts, entradas, filtro = {}, {}, [], [], []
+    try:
+        for i, (origen, ini, dura, lista) in enumerate(partes):
+            if origen not in datos:
+                datos[origen] = video.info(origen)
+                luts.append(carpeta / f"color{len(luts)}.cube")
+                looks[origen] = "null" if lista else _look(origen, datos[origen], meta, fuerte, luts[-1])
+            entradas += ["-ss", f"{ini:.3f}", "-t", f"{dura:.3f}", "-i", str(origen.resolve())]
+            filtro.append(f"[{i}:v:0]{looks[origen]},fps={FPS},settb=AVTB,format=yuv420p[v{i}]")
+            sonido = f"[{i}:a:0]" if datos[origen]["audio"] else "anullsrc=r=48000:cl=stereo,"
+            filtro.append(f"{sonido}aresample=48000:async=1,aformat=channel_layouts=stereo,apad,atrim=0:{dura:.3f},asetpts=PTS-STARTPTS"
+                          + (f",afade=t=in:d=0.04,afade=t=out:st={dura - .04:.3f}:d=0.04" if len(partes) > 1 else "") + f"[a{i}]")
+        if len(partes) == 1:
+            v, a = "v0", "a0"
+        elif cruce:
+            v, a, t = "v0", "a0", 0
+            for i in range(1, len(partes)):
+                t += partes[i - 1][2] - cruce
+                filtro.append(f"[{v}][v{i}]xfade=duration={cruce}:offset={t:.3f}[x{i}]")
+                filtro.append(f"[{a}][a{i}]acrossfade=d={cruce}[y{i}]")
+                v, a = f"x{i}", f"y{i}"
+        else:
+            filtro.append("".join(f"[v{i}][a{i}]" for i in range(len(partes))) + f"concat=n={len(partes)}:v=1:a=1[vv][aa]")
+            v, a = "vv", "aa"
+        capa = carpeta / "gancho.png"
+        luts.append(capa)
+        if gancho:
+            _texto(gancho).save(capa)
+            entradas += ["-i", capa.name]
+            filtro.append(f"[{v}][{len(partes)}:v]overlay=enable='lt(t,2.5)'[vg]")
+            v = "vg"
+        _ffmpeg([*entradas, "-filter_complex", ";".join(filtro), "-map", f"[{v}]", "-map", f"[{a}]", "-shortest", *COLOR, *SALIDA_VIDEO,
+                 destino.name], cwd=carpeta)
+    finally:
+        for x in luts:
+            x.unlink(missing_ok=True)
+
+
+def reel_de_video(clips, destino, gancho, toma=None, total=15, union="corte", meta=None, fuerte=False, hablado=None):
+    """clips: archivos en orden. hablado: ajustes para quitar pausas, o None si el video es visual. Devuelve un aviso o ''."""
+    temporales, aviso = [], ""
+    try:
+        if hablado:
+            partes, resto = [], hablado["maximo"]
+            for i, origen in enumerate(clips):
+                if resto < 2:
+                    aviso = f"No cupieron {len(clips) - i} clips en {hablado['maximo']} segundos."
+                    break
+                tmp = destino.parent / f"voz{i}.mp4"
+                temporales.append(tmp)
+                fuera = sin_pausas(origen, tmp, hablado["corte"], resto, meta, fuerte, hablado["acercar"])
+                dura = video.info(tmp)["segundos"]
+                resto -= dura
+                partes.append((tmp, 0, dura, True))
+                if fuera > 1:
+                    aviso = f"El video es más largo: quedaron fuera los últimos {round(fuera)} segundos. Puedes elegir Duración completa."
+                    break
+        elif len(clips) == 1:
+            partes = [(clips[0], a, d, False) for a, d in tramos(clips[0], video.info(clips[0])["segundos"], toma, total)]
+        else:
+            cada = toma or float(np.clip(total / len(clips), 2, 5))
+            veces = max(1, round(total / cada / len(clips)))      # con cortes rápidos, varios momentos de cada clip
+            partes = []
+            for origen in clips:
+                largo = video.info(origen)["segundos"]
+                trozos = tramos(origen, largo, cada, cada * veces) if veces > 1 else tramos(origen, largo, None, min(cada, largo))
+                partes += [(origen, a, d, False) for a, d in sorted(trozos)]
+        unir(partes, destino, gancho, "corte" if hablado else union, meta, fuerte)
+    finally:
+        for x in temporales:
+            x.unlink(missing_ok=True)
+    return aviso
 
 
 def renderizar(cuenta, post_id):
@@ -244,8 +327,9 @@ def renderizar(cuenta, post_id):
                              " ORDER BY x.orden", (post_id,)).fetchall()
     carpeta = cuenta.listos / str(post_id) / str(post["version"])
     carpeta.mkdir(parents=True, exist_ok=True)
-    ajustes, meta = cuenta.perfil.get("edicion", {}), estilo.leer(cuenta)
-    suyo, receta = muestras.leer(cuenta), json.loads(post["receta"] or "{}")
+    aviso = ""
+    ajustes, (suyo, meta) = cuenta.perfil.get("edicion", {}), carpetas.estilos(cuenta, post["carpeta"])
+    receta = json.loads(post["receta"] or "{}")
     fuerte = receta.get("color") == "intenso"
     modo = post["edicion"] or ("perfil" if meta else "suave")
 
@@ -266,23 +350,30 @@ def renderizar(cuenta, post_id):
         ritmo, toma = receta.get("ritmo", "base"), suyo and suyo["toma"]
         if toma:
             toma = max(.7, toma * {"rapido": .65, "lento": 1.5}.get(ritmo, 1))
-        elif ritmo == "cortes":
+        elif ritmo in ("cortes", "rapido"):
             toma = 2.2
-        total = (suyo["segundos"] if suyo else 15) * (.55 if receta.get("duracion") == "corta" else 1)
+        total = (suyo["segundos"] if suyo else 15 if len(medios) == 1 else min(30, 3 * len(medios))) * (.55 if receta.get("duracion") == "corta" else 1)
         look = None if modo == "original" else suyo["color"] if suyo else meta
-        reel_de_video(cuenta.originales / medios[0]["archivo"], carpeta / "1.mp4", post["gancho"], toma, max(total, 5),
-                      receta.get("union") or (suyo or {}).get("union") or "corte", look, fuerte and modo != "original")
+        hablado = None
+        if variar.grupo("reel", "video", medios[0]["habla"], receta) == "habla":
+            hablado = dict(corte=.3 if ritmo == "rapido" else .45, maximo={"corta": 45, "completa": 600}.get(receta.get("duracion"), 90),
+                           acercar=receta.get("movimiento") != "plano")
+        aviso = reel_de_video([cuenta.originales / m["archivo"] for m in medios], carpeta / "1.mp4", post["gancho"], toma, max(total, 5),
+                              receta.get("union") or (suyo or {}).get("union") or "corte", look, fuerte and modo != "original", hablado)
     elif post["formato"] == "reel":
         fotos = [(vertical(editar(m), m["foco_x"], m["foco_y"]), .5, .5) for m in medios]
         toma = (suyo and suyo["toma"] or 2.2) * {"rapido": .65, "lento": 1.5}.get(receta.get("ritmo"), 1)
         reel_de_fotos(fotos, carpeta / "1.mp4", post["gancho"], max(.7, toma),
                       receta.get("union") or (suyo["union"] if suyo and not suyo["una_toma"] else "fundido"), receta.get("movimiento", "acercar"))
+    elif post["formato"] == "historia" and medios[0]["tipo"] == "video":
+        reel_de_video([cuenta.originales / medios[0]["archivo"]], carpeta / "1.mp4", "", None, 15, meta=None if modo == "original" else meta)
     else:
         for i, m in enumerate(medios, 1):
             img = editar(m)
             img = vertical(img, m["foco_x"], m["foco_y"]) if post["formato"] == "historia" \
                 else recortar(img, m["foco_x"], m["foco_y"], 1080, 1350)
             Image.fromarray(img).save(carpeta / f"{i}.jpg", quality=93, subsampling=0)  # JPEG sin EXIF ni GPS
+    return aviso
 
 
 def archivos(cuenta, post):

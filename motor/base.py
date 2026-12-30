@@ -29,14 +29,17 @@ CREATE TABLE IF NOT EXISTS post_medios(
   orden INTEGER NOT NULL);        -- UNIQUE: una foto nunca puede estar en dos publicaciones
 CREATE UNIQUE INDEX IF NOT EXISTS turno ON posts(programado) WHERE estado IN ('aprobado','listo');
 CREATE TABLE IF NOT EXISTS ya_publicadas(huella TEXT PRIMARY KEY);   -- lo que ya estaba en tu Instagram
+CREATE TABLE IF NOT EXISTS carpetas(
+  id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, tipo TEXT DEFAULT 'otro', nota TEXT DEFAULT '',
+  auto INTEGER DEFAULT 1, archivada INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS metricas(post_id INTEGER, medida REAL, datos TEXT);  -- post_id NULL = seguidores
 """
 
 COLUMNAS = dict(angulo="TEXT DEFAULT ''", ig_id="TEXT DEFAULT ''", enlace="TEXT DEFAULT ''", contenedor="TEXT DEFAULT ''",
                 intentos="INTEGER DEFAULT 0", reintentar="REAL DEFAULT 0", pedido="INTEGER DEFAULT 0",
-                ia="INTEGER DEFAULT 0", tocado="INTEGER DEFAULT 0", edicion="TEXT DEFAULT ''", receta="TEXT DEFAULT ''")
+                ia="INTEGER DEFAULT 0", tocado="INTEGER DEFAULT 0", edicion="TEXT DEFAULT ''", receta="TEXT DEFAULT ''", nota="TEXT DEFAULT ''", carpeta="INTEGER DEFAULT 0")
 
-DE_MEDIOS = dict(lat="REAL", lon="REAL", lugar="TEXT", gps="INTEGER DEFAULT 0", animal="TEXT DEFAULT ''")
+DE_MEDIOS = dict(lat="REAL", lon="REAL", lugar="TEXT", gps="INTEGER DEFAULT 0", animal="TEXT DEFAULT ''", segundos="REAL", habla="INTEGER", carpeta="INTEGER DEFAULT 0")
 
 
 class Cuenta:

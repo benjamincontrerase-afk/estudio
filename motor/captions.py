@@ -5,7 +5,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import acceso, aprendizaje, instagram
+from . import acceso, aprendizaje, instagram, video
 
 URL = "https://api.anthropic.com/v1/messages"
 
@@ -25,6 +25,11 @@ Reglas:
   llegar ni menciones un nido, dormidero o sitio exacto.
 - Orden: pon primero la foto con más fuerza como portada y arma una secuencia variada. Deja fuera solo las casi iguales
   o claramente más débiles.
+- Videos: ves cuadros sueltos, en orden, y no oyes el sonido. "de_que_habla" lo escribió la persona: es la fuente principal.
+  Si "hablado" es verdadero y no viene "de_que_habla", no adivines lo que dice: invita a ver el video sin afirmar su contenido.
+  El gancho aparece escrito en los primeros segundos: que se entienda sin sonido.
+- Si viene "proyecto", sigue sus indicaciones por encima del enfoque. Si es de una marca: nombra la marca solo como aparece ahí, no
+  inventes precios, beneficios ni promociones, y deja claro en el texto que es una colaboración.
 - Máximo 5 hashtags, específicos.
 
 Responde solo con un objeto JSON, sin nada más:
@@ -160,16 +165,25 @@ def escribir(cuenta, post_id, forzar=True):
         recientes = [r[0] for r in con.execute(
             "SELECT caption FROM posts WHERE caption<>'' AND id<>? AND estado<>'rechazado' ORDER BY id DESC LIMIT 12", (post_id,))]
         rendimiento = aprendizaje.para_redactar(con)
+        fila = con.execute("SELECT nombre,tipo,nota FROM carpetas WHERE id=?", (post["carpeta"],)).fetchone()
+    proyecto = dict(fila) if fila else dict(nombre="", tipo="", nota="")
     ficha = dict(perfil=dict(tema=p.get("tema"), voz=p.get("voz"), idioma=p.get("idioma"), reglas=p.get("reglas", []),
                              ejemplos=(instagram.ajustes(cuenta).get("ejemplos", []) + p.get("ejemplos", []) + ig.get("ejemplos", []))[:10]),
                  fotos=[dict(foto=i, lugar=m["lugar"] or "", tomada=time.strftime("%Y-%m-%d %H:%M", time.localtime(m["tomada"])),
                              animal_confirmado=m["especie"]) for i, m in enumerate(medios, 1)],
+                 proyecto=dict(nombre=proyecto["nombre"], tipo=proyecto["tipo"], indicaciones=proyecto["nota"]) if post["carpeta"] else None,
+                 de_que_habla=post["nota"], hablado=bool(medios[0]["habla"]),
                  formato=post["formato"], enfoque=aprendizaje.ANGULOS.get(post["angulo"], ""),
                  tendencias=dict(ideas=t.get("ideas", []), hashtags=t.get("hashtags", [])),
                  resultados_anteriores=rendimiento,
                  no_repitas_estas_ideas=recientes + ig.get("recientes", [])[:8])
     contenido = []
     for i, m in enumerate(medios, 1):
+        if m["tipo"] == "video":
+            contenido.append(dict(type="text", text=f"Video {i}, {round(m['segundos'] or 0)} segundos"))
+            contenido += [dict(type="image", source=dict(type="base64", media_type="image/jpeg", data=base64.b64encode(x).decode()))
+                          for x in video.fotos(cuenta.originales / m["archivo"], 6 if len(medios) == 1 else 2)]
+            continue
         contenido += [dict(type="text", text=f"Foto {i}"), dict(type="image", source=dict(
             type="base64", media_type="image/jpeg", data=base64.b64encode((cuenta.minis / f"{m['sha']}.jpg").read_bytes()).decode()))]
     contenido.append(dict(type="text", text="Ficha:\n" + json.dumps(ficha, ensure_ascii=False)))
@@ -192,7 +206,8 @@ def guardar(cuenta, post_id, texto, vistos=(), forzar=True):
             return      # mientras tanto lo editaste o lo revisaste tú: manda lo tuyo
         ahora = [r[0] for r in con.execute("SELECT medio_id FROM post_medios WHERE post_id=? ORDER BY orden", (post_id,))]
         orden = []
-        if len(vistos) > 1 and ahora == list(vistos) and isinstance(d.get("orden"), list):
+        clips = con.execute("SELECT 1 FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=? AND m.tipo='video'", (post_id,)).fetchone()
+        if not clips and len(vistos) > 1 and ahora == list(vistos) and isinstance(d.get("orden"), list):
             for n in d["orden"]:
                 if isinstance(n, int) and 1 <= n <= len(vistos) and vistos[n - 1] not in orden:
                     orden.append(vistos[n - 1])

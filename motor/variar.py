@@ -6,23 +6,28 @@ import json
 import random
 from collections import Counter
 
-from . import aprendizaje, instagram, muestras
+from . import aprendizaje, carpetas, instagram
 
 NOMBRES = dict(ritmo="Ritmo", union="Paso entre tomas", movimiento="Movimiento", duracion="Duración", color="Color")
-GRUPOS = dict(foto="Reels de fotos", video="Reels de video", carrusel="Carruseles")
+GRUPOS = dict(foto="Reels de fotos", video="Reels visuales", habla="Reels hablados", carrusel="Carruseles")
 TEXTO = dict(rapido="Más rápido", lento="Más lento", cortes="Con cortes", corte="Corte seco", fundido="Fundido",
-             acercar="Acercarse", alejar="Alejarse", quieto="Quieto", corta="Más corta", intenso="Más intenso")
+             acercar="Acercarse", alejar="Alejarse", quieto="Quieto", corta="Más corta", intenso="Más intenso", acercado="Con acercamientos", plano="Sin acercamientos", completa="Completa")
 PROBAR = .5
 GANA = .15
 
 
-def grupo(formato, tipo):
-    return "carrusel" if formato == "carrusel" else tipo if formato == "reel" else ""
+def grupo(formato, tipo, habla=0, receta=None):
+    if formato != "reel":
+        return "carrusel" if formato == "carrusel" else ""
+    if tipo != "video":
+        return "foto"
+    modo = (receta or {}).get("modo") or ("habla" if habla else "visual")
+    return "habla" if modo == "habla" else "video"
 
 
-def opciones(cuenta, g):
+def opciones(cuenta, g, carpeta=0):
     """{parámetro: valores}. El primero es tu forma habitual."""
-    e = muestras.leer(cuenta)
+    e = carpetas.estilos(cuenta, carpeta)[0]
     una = not e or e["una_toma"]
     union = (e or {}).get("union") if e and not una else "fundido" if g == "foto" else "corte"
     uniones = [union, "corte" if union == "fundido" else "fundido"]
@@ -30,6 +35,7 @@ def opciones(cuenta, g):
     return {"foto": dict(ritmo=["base", "rapido", "lento"], union=uniones, movimiento=["acercar", "alejar", "quieto"], color=color),
             "video": (dict(ritmo=["base", "cortes"]) if una else dict(ritmo=["base", "rapido", "lento"], union=uniones))
             | dict(duracion=["base", "corta"], color=color),
+            "habla": dict(ritmo=["base", "rapido"], movimiento=["acercado", "plano"], duracion=["base", "corta"], color=color),
             "carrusel": dict(color=color)}.get(g, {})
 
 
@@ -38,8 +44,10 @@ def nombre(valor):
 
 
 def para_pantalla(cuenta):
-    return {g: [dict(clave=k, nombre=NOMBRES[k], valores=[[v, nombre(v)] for v in vs]) for k, vs in opciones(cuenta, g).items()]
-            for g in GRUPOS}
+    base = dict(habla=dict(ritmo="Natural", duracion="Hasta 90 s"))
+    return {g: [dict(clave=k, nombre=NOMBRES[k], valores=[[v, base.get(g, {}).get(k, nombre(v)) if v == "base" else nombre(v)]
+                                                          for v in vs + (["completa"] if (g, k) == ("habla", "duracion") else [])])
+                for k, vs in opciones(cuenta, g).items()] for g in GRUPOS}
 
 
 def permitidos(cuenta):
@@ -57,16 +65,16 @@ def _receta(texto):
 def _medidas(con, g, ops):
     """{parámetro: {valor: {efecto, n}}} con lo publicado y medido."""
     ps = [p | {k: p["receta"].get(k, vs[0]) for k, vs in ops.items()}
-          for p in (x | dict(receta=_receta(x["receta"])) for x in aprendizaje.resultados(con)) if grupo(p["formato"], p["tipo"]) == g]
+          for p in (x | dict(receta=_receta(x["receta"])) for x in aprendizaje.resultados(con)) if grupo(p["formato"], p["tipo"], p["habla"], p["receta"]) == g]
     return {k: aprendizaje.efectos(ps, k) for k in ops}
 
 
 def _en_camino(con, g):
     c = Counter()
-    for p in con.execute("SELECT p.receta,p.formato,m.tipo FROM posts p JOIN post_medios x ON x.post_id=p.id AND x.orden=0"
+    for p in con.execute("SELECT p.receta,p.formato,m.tipo,m.habla FROM posts p JOIN post_medios x ON x.post_id=p.id AND x.orden=0"
                          " JOIN medios m ON m.id=x.medio_id WHERE p.estado<>'rechazado'"
                          " AND NOT EXISTS(SELECT 1 FROM metricas t WHERE t.post_id=p.id)"):
-        if grupo(p["formato"], p["tipo"]) == g:
+        if grupo(p["formato"], p["tipo"], p["habla"], _receta(p["receta"])) == g:
             c.update(_receta(p["receta"]).items())
     return c
 
@@ -81,9 +89,9 @@ def _mejor(valores, medidas):
     return max(buenos, key=lambda v: m[v]["efecto"]) if buenos else valores[0]
 
 
-def elegir(cuenta, con, formato, tipo, azar=random):
-    g = grupo(formato, tipo)
-    ops = opciones(cuenta, g)
+def elegir(cuenta, con, formato, tipo, habla=0, carpeta=0, azar=random):
+    g = grupo(formato, tipo, habla)
+    ops = opciones(cuenta, g, carpeta)
     if not ops:
         return ""
     medidas = _medidas(con, g, ops)
@@ -103,12 +111,15 @@ def elegir(cuenta, con, formato, tipo, azar=random):
     return json.dumps(receta)
 
 
-def cambiar(cuenta, post, tipo, clave, valor):
+def cambiar(cuenta, post, medio, clave, valor):
     """Cambio a mano en una propuesta. También cuenta al medir."""
-    ops = opciones(cuenta, grupo(post["formato"], tipo))
-    if clave not in ops or valor not in ops[clave]:
-        raise ValueError("Ese cambio no existe para este contenido")
     r = _receta(post["receta"])
+    if clave == "modo" and post["formato"] == "reel" and medio["tipo"] == "video" and valor in ("habla", "visual"):
+        return json.dumps(dict(modo=valor))      # las opciones de un tipo no sirven para el otro
+    g = grupo(post["formato"], medio["tipo"], medio["habla"], r)
+    ops = opciones(cuenta, g, post["carpeta"])
+    if clave not in ops or valor not in ops[clave] + (["completa"] if (g, clave) == ("habla", "duracion") else []):
+        raise ValueError("Ese cambio no existe para este contenido")
     r.pop("prueba", None)
     return json.dumps(r | {clave: valor})
 

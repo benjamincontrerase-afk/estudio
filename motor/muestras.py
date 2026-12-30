@@ -6,11 +6,13 @@ import time
 
 import cv2
 import numpy as np
+from PIL import Image
 
-from . import estilo, video
+from . import color, estilo, video
 
 MINIMO = 3
 MAXIMO = 30
+VIDEOS = {".mp4", ".mov", ".m4v"}
 CORTES_FPS = 12
 _cerrojo = threading.Lock()
 
@@ -67,9 +69,9 @@ def medir(ruta):
 
 def _leer(cuenta):
     try:
-        return json.loads((cuenta.dir / "estilo_video.json").read_text("utf-8"))
+        return dict(fotos=[]) | json.loads((cuenta.dir / "estilo_video.json").read_text("utf-8"))
     except (OSError, ValueError):
-        return dict(lista=[], malos=0)
+        return dict(lista=[], malos=0, fotos=[])
 
 
 def _guardar(cuenta, d):
@@ -86,22 +88,33 @@ def procesar(cuenta):
                 ruta.unlink(missing_ok=True)
             continue
         try:
-            m = medir(ruta)
+            foto = ruta.suffix not in VIDEOS
+            m = estilo.medir(np.asarray(color.normal(Image.open(ruta)))) if foto else medir(ruta)
         except Exception as e:
-            print(f"[{cuenta.id}] no pude medir un video de ejemplo: {e}")
+            print(f"[{cuenta.id}] no pude medir una referencia: {e}")
             m = None
         with _cerrojo:
             if ruta.exists():        # si tocaste "Olvidar" mientras tanto, no cuenta
                 d = _leer(cuenta)
-                if m:
+                if m and foto:
+                    d["fotos"] = [*d["fotos"], m][-MAXIMO:]
+                elif m:
                     d["lista"] = [*d["lista"], m][-MAXIMO:]
                 else:
                     d["malos"] += 1
                 _guardar(cuenta, d)
                 ruta.unlink(missing_ok=True)
                 hubo = True
-    if hubo and leer(cuenta):
-        rehacer(cuenta)
+    if hubo:
+        f = _leer(cuenta)["fotos"]
+        if len(f) >= estilo.MINIMO:
+            estilo.guardar(cuenta, f, "fotos")
+        if leer(cuenta):
+            rehacer(cuenta)
+
+
+def fotos(cuenta):
+    return dict(vistas=len(_leer(cuenta)["fotos"]), minimo=estilo.MINIMO)
 
 
 def olvidar(cuenta):
@@ -114,7 +127,8 @@ def olvidar(cuenta):
 
 def rehacer(cuenta):
     with cuenta.db() as con:
-        con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE estado='propuesto' AND formato='reel'")
+        con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE estado='propuesto' AND formato='reel'"
+                    " AND (?=0 OR carpeta=?)", (getattr(cuenta, "carpeta", 0),) * 2)
 
 
 def leer(cuenta):

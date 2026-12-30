@@ -1,6 +1,8 @@
 """Lee la carpeta de entrada, evita repetidos y mide la calidad. Nunca borra ni cambia nada en la entrada."""
 import hashlib
+import io
 import os
+import re
 import shutil
 import time
 from collections import Counter, defaultdict
@@ -10,7 +12,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from . import color, lugar, video
+from . import color, lugar, video, voz
 
 try:
     from pillow_heif import register_heif_opener
@@ -47,7 +49,8 @@ def revisar(cuenta):
             v = con.execute("SELECT tam, mtime FROM vistos WHERE ruta=?", (str(ruta),)).fetchone()
         if v and v["tam"] == st.st_size and v["mtime"] == st.st_mtime:
             continue
-        estado = _agregar(cuenta, ruta, ext)
+        destino = re.match(r"subida-\w+-c(\d+)-", ruta.name) if propia else None
+        estado = _agregar(cuenta, ruta, ext, int(destino[1]) if destino else 0)
         nuevos += estado != "repetida"
         if propia:
             LOTES[ruta.name.split("-")[1]][estado] += 1
@@ -60,12 +63,14 @@ def revisar(cuenta):
     return nuevos
 
 
-def _agregar(cuenta, ruta, ext):
+def _agregar(cuenta, ruta, ext, carpeta=0):
     with open(ruta, "rb") as f:
         sha = hashlib.file_digest(f, "sha256").hexdigest()
     with cuenta.db() as con:
         ya = con.execute("SELECT id,estado FROM medios WHERE sha=?", (sha,)).fetchone()
         if ya and ya["estado"] != "error":
+            if carpeta:      # la volviste a subir en otra carpeta: si está libre, se muda
+                con.execute("UPDATE medios SET carpeta=? WHERE id=? AND NOT EXISTS(SELECT 1 FROM post_medios WHERE medio_id=medios.id)", (carpeta, ya["id"]))
             return "repetida"  # mismo archivo, aunque venga con otro nombre
         if ya:
             con.execute("DELETE FROM medios WHERE id=?", (ya["id"],))   # antes no se pudo leer: otra oportunidad
@@ -95,10 +100,10 @@ def _agregar(cuenta, ruta, ext):
             else:
                 estado, ref = "parecida", parecida["id"]
         cur = con.execute(
-            "INSERT INTO medios(sha,tipo,archivo,nombre,tomada,ancho,alto,huella,calidad,foco_x,foco_y,estado,parecida_a,gps,lat,lon)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
+            "INSERT INTO medios(sha,tipo,archivo,nombre,tomada,ancho,alto,huella,calidad,foco_x,foco_y,estado,parecida_a,carpeta,segundos,habla,gps,lat,lon)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
             (sha, tipo, destino.name, ruta.name, d["tomada"], d["ancho"], d["alto"], d["huella"], d["calidad"],
-             d["fx"], d["fy"], estado, ref, *(d.get("zona") or (None, None))))
+             d["fx"], d["fy"], estado, ref, carpeta, d.get("segundos"), d.get("habla"), *(d.get("zona") or (None, None))))
         if gana_nueva:
             con.execute("UPDATE medios SET estado='parecida', parecida_a=? WHERE id=?", (cur.lastrowid, parecida["id"]))
     return estado
@@ -164,18 +169,31 @@ def _medir_imagen(cuenta, img, sha):
 
 def _medir_video(cuenta, ruta, sha):
     v = video.info(ruta)
-    if v["segundos"] < 3:
-        raise ValueError("el video dura menos de 3 segundos")
-    cap = cv2.VideoCapture(str(ruta))
-    cap.set(cv2.CAP_PROP_POS_MSEC, 1000)
-    ok, cuadro = cap.read()
-    cap.release()
-    if not ok:
+    if v["segundos"] < 1:
+        raise ValueError("el video dura menos de 1 segundo")
+    cuadros = [Image.open(io.BytesIO(x)).convert("RGB") for x in video.fotos(ruta, 5, 1024)]
+    if not cuadros:
         raise ValueError("video ilegible")
-    img = Image.fromarray(cv2.cvtColor(cuadro, cv2.COLOR_BGR2RGB))
+    img = max(cuadros, key=lambda c: cv2.Laplacian(cv2.cvtColor(np.asarray(c), cv2.COLOR_RGB2GRAY), cv2.CV_64F).var())
     d = _medir_imagen(cuenta, img, sha)
     tomada = v["creado"] or ruta.stat().st_mtime
-    return d | dict(estado="disponible", tomada=tomada, ancho=img.width, alto=img.height, zona=lugar.de_texto(v["gps"]))
+    return d | dict(estado="disponible", tomada=tomada, ancho=img.width, alto=img.height, zona=lugar.de_texto(v["gps"]),
+                    segundos=v["segundos"], habla=int(v["audio"] and voz.hay_habla(voz.sonido(ruta, 180))))
+
+
+def escuchar(cuenta):
+    """Videos que entraron con versiones anteriores: se mide una vez si alguien habla."""
+    with cuenta.db() as con:
+        faltan = con.execute("SELECT id,archivo FROM medios WHERE tipo='video' AND estado<>'error' AND segundos IS NULL LIMIT 5").fetchall()
+    for m in faltan:
+        try:
+            ruta = cuenta.originales / m["archivo"]
+            v = video.info(ruta)
+            d = v["segundos"], int(v["audio"] and voz.hay_habla(voz.sonido(ruta, 180)))
+        except Exception:
+            d = 0, 0
+        with cuenta.db() as con:
+            con.execute("UPDATE medios SET segundos=?, habla=? WHERE id=?", (*d, m["id"]))
 
 
 def _agrupar_salidas(cuenta):

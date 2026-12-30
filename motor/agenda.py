@@ -9,6 +9,7 @@ from . import aprendizaje, instagram, variar
 MINIMO = {"carrusel": 3, "reel": 4, "historia": 1}
 
 
+CLIP = 40       # segundos: hasta aquí es un clip que se puede unir con otros
 TOPE = {"carrusel": 14, "reel": 14, "historia": 35}
 HORAS = {"carrusel": ("12:30", "19:30", "08:00"), "reel": ("18:30", "12:00", "21:30"),
          "historia": ("09:00", "13:30", "20:30", "11:00", "16:00")}
@@ -19,6 +20,10 @@ def semanal(cuenta):
     elegido = instagram.ajustes(cuenta).get("semanal")
     if elegido:
         return {f: int(elegido.get(f, 0)) for f in MINIMO}
+    with cuenta.db() as con:
+        n = dict(con.execute("SELECT tipo, count(*) FROM medios WHERE estado<>'error' GROUP BY tipo").fetchall())
+    if n.get("video", 0) > n.get("foto", 0):      # cuenta de videos: el reel manda
+        return dict(carrusel=2 if n.get("foto", 0) >= MINIMO["carrusel"] else 0, reel=5, historia=0)
     return {f: min(TOPE[f], 7 * sum(h["formato"] == f for h in cuenta.perfil["horarios"])) for f in MINIMO}
 
 
@@ -59,26 +64,42 @@ def tamano(cuenta, formato):
             "reel": max(4, min(10, p.get("fotos_por_reel", 5))), "historia": 1}[formato]
 
 
-def _libres(con, tipo):
+def _libres(con, tipo, carpeta=0):
     return con.execute(
         "SELECT * FROM medios m WHERE tipo=? AND estado='disponible'"
         " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)"
-        " ORDER BY rechazos, calidad DESC", (tipo,)).fetchall()
+        " AND (? IS NULL OR carpeta=?) ORDER BY rechazos, calidad DESC", (tipo, carpeta, carpeta)).fetchall()
 
 
-def _elegir(cuenta, con, formato):
+def juntar(videos):
+    """Un video hablado o largo va solo. Los clips cortos del mismo momento (los pasos de una receta) se unen en orden."""
+    menos = min(v["rechazos"] for v in videos)
+    aptos = [v for v in videos if v["rechazos"] == menos]
+    primero = aptos[0]
+    if primero["habla"] or (primero["segundos"] or 99) > CLIP:
+        return [primero]
+    grupo = [v for v in aptos if v["salida"] == primero["salida"] and not v["habla"] and (v["segundos"] or 99) <= CLIP]
+    return sorted(sorted(grupo, key=lambda v: -v["calidad"])[:8], key=lambda v: v["tomada"])
+
+
+def _elegir(cuenta, con, formato, carpeta=0):
     if formato == "reel":
-        videos = _libres(con, "video")
+        videos = _libres(con, "video", carpeta)
         if videos:
-            return [videos[0]["id"]]
+            clips = juntar(videos)
+            if sum(v["segundos"] or 3 for v in clips) >= 3:      # Instagram no acepta reels más cortos
+                return [v["id"] for v in clips]
     grupos = defaultdict(list)
-    for f in _libres(con, "foto"):
+    for f in _libres(con, "foto", carpeta):
         grupos[aprendizaje.tema(f["especie"], f["salida"])].append(f)
     n = tamano(cuenta, formato)
     aptos = {k: g for k, g in grupos.items() if len(g) >= MINIMO[formato]}
     if not aptos and formato != "historia":     # fotos sueltas de distintos días: una selección variada
         todas = sorted((f for g in grupos.values() for f in g), key=lambda f: (f["rechazos"], -f["calidad"]))
         return [f["id"] for f in todas[:n]] if len(todas) >= MINIMO[formato] else []
+    if not aptos and formato == "historia":      # sin fotos, un clip sirve; los hablados se guardan para reels
+        clips = [v for v in _libres(con, "video", carpeta) if not v["habla"]]
+        return [clips[-1]["id"]] if len(clips) > 3 else []
     if not aptos:
         return []
     menos = min(g[0]["rechazos"] for g in aptos.values())   # lo ya rechazado queda para el final
@@ -86,6 +107,47 @@ def _elegir(cuenta, con, formato):
     grupo = aptos[aprendizaje.elegir_tema(con, list(aptos))]
     # Las historias usan lo más modesto: lo mejor se guarda para el feed.
     return [grupo[-1]["id"]] if formato == "historia" else [f["id"] for f in grupo[:n]]
+
+
+def _turno_de_carpetas(con):
+    """Primero la carpeta que lleva más tiempo sin una propuesta, así ninguna acapara la semana."""
+    ultima = dict(con.execute("SELECT carpeta, max(id) FROM posts GROUP BY carpeta").fetchall())
+    return sorted([0] + [r[0] for r in con.execute("SELECT id FROM carpetas WHERE archivada=0 AND auto=1")], key=lambda c: ultima.get(c, 0))
+
+
+def crear(cuenta, con, formato, medios, carpeta):
+    m = con.execute("SELECT tipo,habla FROM medios WHERE id=?", (medios[0],)).fetchone()
+    pid = con.execute("INSERT INTO posts(formato,estado,carpeta,angulo,receta) VALUES(?,'propuesto',?,?,?)",
+                      (formato, carpeta, "" if formato == "historia" else aprendizaje.elegir_angulo(con),
+                       variar.elegir(cuenta, con, formato, m["tipo"], m["habla"], carpeta))).lastrowid
+    con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, x, i) for i, x in enumerate(medios)])
+    return pid
+
+
+def a_mano(cuenta, formato, medios):
+    """Tú eliges el material y el orden; la app edita y escribe."""
+    if formato not in MINIMO:
+        raise ValueError("Formato no válido")
+    if not medios or len(set(medios)) != len(medios):
+        raise ValueError("Elige al menos una foto o video")
+    with cuenta.db() as con:
+        filas = {r["id"]: r for r in con.execute(
+            f"SELECT id,tipo,carpeta,segundos FROM medios m WHERE id IN ({','.join('?' * len(medios))}) AND estado<>'error'"
+            " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", medios)}
+        if len(filas) != len(medios):
+            raise ValueError("Algo de lo elegido ya está en otra propuesta")
+        tipos = {r["tipo"] for r in filas.values()}
+        if len(tipos) > 1:
+            raise ValueError("Elige solo videos o solo fotos")
+        if formato == "carrusel" and (tipos != {"foto"} or len(medios) > 10):
+            raise ValueError("Un post lleva entre 1 y 10 fotos")
+        if formato == "historia" and len(medios) > 1:
+            raise ValueError("Una historia lleva una sola foto o video")
+        if formato == "reel" and (len(medios) > 12 or tipos == {"foto"} and len(medios) < 2 or
+                                  tipos == {"video"} and sum(r["segundos"] or 3 for r in filas.values()) < 3):
+            raise ValueError("Un reel lleva hasta 12 videos, o entre 2 y 12 fotos, y dura al menos 3 segundos")
+        con.execute(f"UPDATE medios SET estado='disponible' WHERE id IN ({','.join('?' * len(medios))})", medios)
+        return crear(cuenta, con, formato, medios, filas[medios[0]]["carpeta"] or 0)
 
 
 def proponer(cuenta):
@@ -104,15 +166,15 @@ def proponer(cuenta):
             for formato in por_semana:
                 if falta[formato] <= 0:
                     continue
-                medios = _elegir(cuenta, con, formato)
+                medios = carpeta = None
+                for carpeta in _turno_de_carpetas(con):
+                    medios = _elegir(cuenta, con, formato, carpeta)
+                    if medios:
+                        break
                 if not medios:
                     falta[formato] = 0
                     continue
-                tipo = con.execute("SELECT tipo FROM medios WHERE id=?", (medios[0],)).fetchone()[0]
-                pid = con.execute("INSERT INTO posts(formato,estado,angulo,receta) VALUES(?,'propuesto',?,?)",
-                                  (formato, "" if formato == "historia" else aprendizaje.elegir_angulo(con),
-                                   variar.elegir(cuenta, con, formato, tipo))).lastrowid
-                con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, m, i) for i, m in enumerate(medios)])
+                pid = crear(cuenta, con, formato, medios, carpeta)
                 creados.append(pid)
                 falta[formato] -= 1
                 avance = True
@@ -145,9 +207,11 @@ def vencidos(cuenta):
 
 
 def material(cuenta):
-    """Cuántos días alcanzan las fotos libres al ritmo actual."""
-    gasto = sum(n * tamano(cuenta, f) for f, n in semanal(cuenta).items())
+    """Para cuántos días alcanza lo libre al ritmo actual."""
+    s = semanal(cuenta)
     with cuenta.db() as con:
-        libres = len(_libres(con, "foto"))
-        videos = len(_libres(con, "video"))
-    return dict(fotos=libres, videos=videos, gasto_semanal=gasto, dias=round(7 * libres / gasto, 1) if gasto else 0)
+        libres, videos = len(_libres(con, "foto", None)), len(_libres(con, "video", None))
+    con_video = min(s["reel"], videos) if videos else 0
+    gasto = s["carrusel"] * tamano(cuenta, "carrusel") + s["historia"] + (0 if con_video else s["reel"] * tamano(cuenta, "reel"))
+    dias = ([7 * libres / gasto] if gasto else []) + ([7 * videos / s["reel"]] if con_video else [])
+    return dict(fotos=libres, videos=videos, gasto_semanal=gasto or s["reel"], dias=round(min(dias), 1) if dias else 0)
