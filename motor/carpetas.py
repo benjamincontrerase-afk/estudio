@@ -2,7 +2,7 @@
 
 La carpeta 0 es la general y siempre existe; su estilo es el de toda la cuenta y sirve de respaldo a las demás.
 """
-from . import estilo, muestras
+from . import estilo, instagram, muestras
 
 TIPOS = dict(personal="Personal", marca="Marca", instructivo="Instructivo", otro="Otro")
 
@@ -28,9 +28,13 @@ def estilos(cuenta, carpeta):
     return muestras.leer(a) or muestras.leer(cuenta), estilo.leer(a) or estilo.leer(cuenta)
 
 
+def general(cuenta):
+    return dict(id=0, nombre="General", tipo="otro", nota="", auto=int(instagram.ajustes(cuenta).get("general_auto", True)))
+
+
 def ver(cuenta, id_):
     if not id_:
-        return dict(id=0, nombre="General", tipo="otro", nota="", auto=1)
+        return general(cuenta)
     with cuenta.db() as con:
         r = con.execute("SELECT * FROM carpetas WHERE id=? AND archivada=0", (id_,)).fetchone()
     if not r:
@@ -45,7 +49,7 @@ def ids(cuenta):
 
 def lista(cuenta):
     with cuenta.db() as con:
-        todas = [dict(id=0, nombre="General", tipo="otro", nota="", auto=1)] + [
+        todas = [general(cuenta)] + [
             dict(r) for r in con.execute("SELECT id,nombre,tipo,nota,auto FROM carpetas WHERE archivada=0 ORDER BY id DESC")]
         for c in todas:
             c["libres"] = con.execute("SELECT count(*) FROM medios m WHERE carpeta=? AND estado='disponible'"
@@ -70,6 +74,8 @@ def crear(cuenta, nombre, tipo):
 def cambiar(cuenta, id_, d):
     ver(cuenta, id_)
     if not id_:
+        if "auto" in d:
+            return instagram.guardar_ajustes(cuenta, general_auto=d["auto"] is True)
         raise ValueError("La carpeta General no se cambia")
     with cuenta.db() as con:
         for campo, largo in (("nombre", 50), ("nota", 1500)):

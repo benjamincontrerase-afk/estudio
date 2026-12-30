@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS ya_publicadas(huella TEXT PRIMARY KEY);   -- lo que y
 CREATE TABLE IF NOT EXISTS carpetas(
   id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, tipo TEXT DEFAULT 'otro', nota TEXT DEFAULT '',
   auto INTEGER DEFAULT 1, archivada INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS subidas(
+  clave TEXT PRIMARY KEY, nombre TEXT, tam INTEGER, carpeta INTEGER DEFAULT 0, referencia INTEGER DEFAULT 0,
+  estado TEXT, sha TEXT DEFAULT '', creada REAL, movida REAL);
 CREATE TABLE IF NOT EXISTS metricas(post_id INTEGER, medida REAL, datos TEXT);  -- post_id NULL = seguidores
 """
 

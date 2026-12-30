@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from . import color, estilo, video
+from . import color, estilo, subidas, video
 
 MINIMO = 3
 MAXIMO = 30
@@ -87,6 +87,7 @@ def procesar(cuenta):
             if time.time() - ruta.stat().st_mtime > 3600:
                 ruta.unlink(missing_ok=True)
             continue
+        subidas.marcar(cuenta, ruta.stem, "revisando")
         try:
             foto = ruta.suffix not in VIDEOS
             m = estilo.medir(np.asarray(color.normal(Image.open(ruta)))) if foto else medir(ruta)
@@ -104,6 +105,7 @@ def procesar(cuenta):
                     d["malos"] += 1
                 _guardar(cuenta, d)
                 ruta.unlink(missing_ok=True)
+                subidas.marcar(cuenta, ruta.stem, "aprendido" if m else "error")
                 hubo = True
     if hubo:
         f = _leer(cuenta)["fotos"]
@@ -122,6 +124,8 @@ def olvidar(cuenta):
         for r in carpeta(cuenta).iterdir():
             r.unlink(missing_ok=True)
         (cuenta.dir / "estilo_video.json").unlink(missing_ok=True)
+    with cuenta.db() as con:      # así puedes volver a subir las mismas
+        con.execute("DELETE FROM subidas WHERE referencia=1 AND carpeta=?", (getattr(cuenta, "carpeta", 0),))
     rehacer(cuenta)
 
 

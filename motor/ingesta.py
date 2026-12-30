@@ -5,14 +5,13 @@ import os
 import re
 import shutil
 import time
-from collections import Counter, defaultdict
 from datetime import datetime
 
 import cv2
 import numpy as np
 from PIL import Image
 
-from . import color, lugar, video, voz
+from . import color, lugar, subidas, video, voz
 
 try:
     from pillow_heif import register_heif_opener
@@ -25,7 +24,6 @@ VIDEOS = {".mp4", ".mov", ".m4v"}
 RAFAGA = 10 * 60      # segundos: dentro de este lapso somos más estrictos con las parecidas
 SALIDA = 3 * 3600     # más de 3 h sin fotos = otra salida
 MIN_NITIDEZ = 25.0
-LOTES = defaultdict(Counter)   # qué pasó con cada tanda subida desde el celular
 
 
 def en_cola(cuenta):
@@ -49,11 +47,14 @@ def revisar(cuenta):
             v = con.execute("SELECT tam, mtime FROM vistos WHERE ruta=?", (str(ruta),)).fetchone()
         if v and v["tam"] == st.st_size and v["mtime"] == st.st_mtime:
             continue
-        destino = re.match(r"subida-\w+-c(\d+)-", ruta.name) if propia else None
-        estado = _agregar(cuenta, ruta, ext, int(destino[1]) if destino else 0)
+        destino = re.match(r"subida-(\w+)-c(\d+)-", ruta.name) if propia else None
+        clave = destino[1] if destino else ""
+        if clave:
+            subidas.marcar(cuenta, clave, "revisando")
+        estado, sha = _agregar(cuenta, ruta, ext, int(destino[2]) if destino else 0, subidas.nombre_de(cuenta, clave))
         nuevos += estado != "repetida"
-        if propia:
-            LOTES[ruta.name.split("-")[1]][estado] += 1
+        if clave:
+            subidas.marcar(cuenta, clave, estado, sha)
         with cuenta.db() as con:
             con.execute("INSERT OR REPLACE INTO vistos VALUES(?,?,?)", (str(ruta), st.st_size, st.st_mtime))
         if propia:
@@ -63,7 +64,7 @@ def revisar(cuenta):
     return nuevos
 
 
-def _agregar(cuenta, ruta, ext, carpeta=0):
+def _agregar(cuenta, ruta, ext, carpeta=0, nombre=""):
     with open(ruta, "rb") as f:
         sha = hashlib.file_digest(f, "sha256").hexdigest()
     with cuenta.db() as con:
@@ -71,7 +72,7 @@ def _agregar(cuenta, ruta, ext, carpeta=0):
         if ya and ya["estado"] != "error":
             if carpeta:      # la volviste a subir en otra carpeta: si está libre, se muda
                 con.execute("UPDATE medios SET carpeta=? WHERE id=? AND NOT EXISTS(SELECT 1 FROM post_medios WHERE medio_id=medios.id)", (carpeta, ya["id"]))
-            return "repetida"  # mismo archivo, aunque venga con otro nombre
+            return "repetida", sha  # mismo archivo, aunque venga con otro nombre
         if ya:
             con.execute("DELETE FROM medios WHERE id=?", (ya["id"],))   # antes no se pudo leer: otra oportunidad
     destino = cuenta.originales / f"{sha}{ext}"
@@ -102,11 +103,11 @@ def _agregar(cuenta, ruta, ext, carpeta=0):
         cur = con.execute(
             "INSERT INTO medios(sha,tipo,archivo,nombre,tomada,ancho,alto,huella,calidad,foco_x,foco_y,estado,parecida_a,carpeta,segundos,habla,gps,lat,lon)"
             " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
-            (sha, tipo, destino.name, ruta.name, d["tomada"], d["ancho"], d["alto"], d["huella"], d["calidad"],
+            (sha, tipo, destino.name, nombre or ruta.name, d["tomada"], d["ancho"], d["alto"], d["huella"], d["calidad"],
              d["fx"], d["fy"], estado, ref, carpeta, d.get("segundos"), d.get("habla"), *(d.get("zona") or (None, None))))
         if gana_nueva:
             con.execute("UPDATE medios SET estado='parecida', parecida_a=? WHERE id=?", (cur.lastrowid, parecida["id"]))
-    return estado
+    return estado, sha
 
 
 def _buscar_parecida(con, d):

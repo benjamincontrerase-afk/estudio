@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, estilo, ingesta, instagram, kit, lugar, muestras, tailscale, variar, version, video
+from motor import acceso, agenda, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, estilo, ingesta, instagram, kit, lugar, muestras, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -72,6 +72,7 @@ def ciclo(cuenta):
             con.execute("UPDATE posts SET render=?, aviso=CASE WHEN ?='' AND estado<>'propuesto' THEN aviso ELSE ? END WHERE id=? AND version=?",
                         (estado, aviso, aviso, p["id"], p["version"]))
     agenda.vencidos(cuenta)
+    subidas.limpiar(cuenta)
     instagram.renovar(cuenta)
     if buffer.acceso(cuenta):
         instagram.turno(cuenta, buffer.publicar)
@@ -429,6 +430,14 @@ def cambiar_elegidos(c):
     campo, valor = ("carpeta", carpetas.ver(cuenta, int(d.get("carpeta", 0)))["id"]) if que == "mover" else \
         ("estado", "descartada" if que == "apartar" else "disponible")
     with cuenta.db() as con:
+        if que != "recuperar":      # lo que está en una propuesta sin tocar se suelta; lo que ya trabajaste se respeta
+            usados = con.execute(f"SELECT DISTINCT p.id,p.estado,p.tocado,p.nota FROM posts p JOIN post_medios x ON x.post_id=p.id"
+                                 f" WHERE x.medio_id IN ({','.join('?' * len(ids))})", ids).fetchall()
+            if any(p["estado"] != "propuesto" or p["tocado"] or p["nota"] for p in usados):
+                raise ValueError("Algo de lo elegido está en una publicación aprobada o que ya editaste. Rechaza esa propuesta primero.")
+            for p in usados:
+                con.execute("DELETE FROM post_medios WHERE post_id=?", (p["id"],))
+                con.execute("DELETE FROM posts WHERE id=?", (p["id"],))
         con.execute(f"UPDATE medios SET {campo}=? WHERE id IN ({','.join('?' * len(ids))}) AND estado<>'error'"
                     " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=medios.id)", (valor, *ids))
     LLEGARON.set()
@@ -508,16 +517,17 @@ def subir(c):
         raise ValueError("No llegó ningún archivo")
     if not cuenta.entrada.is_dir():
         raise ValueError("No encuentro la carpeta de entrada")
-    lote = "".join(x for x in request.headers.get("X-Lote", "") if x.isalnum())[:20] or "suelto"
     carpeta = carpetas.ver(cuenta, request.args.get("carpeta", 0, int))["id"]
     n = 0
     for f in archivos:
         ext = Path(f.filename or "").suffix.lower() or TIPOS.get(f.mimetype, "")      # algunos atajos mandan el nombre sin extensión
         if ext not in ingesta.FOTOS | ingesta.VIDEOS:
             continue
-        final = cuenta.entrada / f"subida-{lote}-c{carpeta}-{uuid.uuid4().hex}{ext}"
+        clave = uuid.uuid4().hex
+        final = cuenta.entrada / f"subida-{clave}-c{carpeta}-{clave}{ext}"
         parcial = final.with_suffix(".parcial")
         f.save(parcial)
+        subidas.anotar(cuenta, clave, f.filename or "Desde el atajo", parcial.stat().st_size, carpeta, estado="recibido")
         parcial.rename(final)
         n += 1
     ULTIMA_SUBIDA[cuenta.id] = time.time()
@@ -528,10 +538,34 @@ def subir(c):
     return jsonify(recibidos=n, ignorados=len(archivos) - n)
 
 
-@app.get("/api/<c>/lote/<lote>")
-def ver_lote(c, lote):
-    cuenta_de(c)
-    return jsonify(dict(ingesta.LOTES.get(lote, {})))
+@app.post("/api/<c>/trozo")
+def subir_trozo(c):
+    """Un pedazo de un archivo. Si se corta la conexión o cambias de app, sigue donde quedó."""
+    cuenta, q = cuenta_de(c), request.args
+    ext, ref = Path(q.get("nombre", "")).suffix.lower() or TIPOS.get(q.get("tipo", ""), ""), q.get("ref") == "1"
+    if ext not in ingesta.FOTOS | ingesta.VIDEOS:
+        raise ValueError("Ese tipo de archivo no sirve")
+    if (request.content_length or 0) > 16 * 1024 ** 2:
+        raise ValueError("Trozo demasiado grande")
+    carpeta, clave, tam = carpetas.ver(cuenta, q.get("carpeta", 0, int))["id"], q.get("clave", ""), q.get("tam", 0, int)
+    destino = muestras.carpeta(carpetas.ambito(cuenta, carpeta)) / f"{clave}{ext}" if ref else cuenta.entrada / f"subida-{clave}-c{carpeta}-{clave}{ext}"
+    hay = subidas.trozo(cuenta, clave, q.get("nombre", ""), ext, tam, carpeta, ref, q.get("desde", 0, int), request.get_data(), destino)
+    if not ref:
+        ULTIMA_SUBIDA[cuenta.id] = time.time()
+    if hay == tam:
+        (DESPERTAR if ref else LLEGARON).set()
+    return jsonify(hay=hay)
+
+
+@app.get("/api/<c>/subidas")
+def ver_subidas(c):
+    return jsonify(subidas.lista(cuenta_de(c)))
+
+
+@app.post("/api/<c>/subidas/limpiar")
+def limpiar_subidas(c):
+    subidas.limpiar(cuenta_de(c), True)
+    return jsonify(ok=True)
 
 
 @app.post("/api/<c>/posts/<int:pid>/<accion>")

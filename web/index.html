@@ -15,8 +15,8 @@
 @media(prefers-color-scheme:dark){:root{--fondo:#0d1411;--panel:#17201c;--relleno:#222d28;--tinta:#edf2ee;--suave:#9caaa2;--linea:#2a3630;--acento:#a5d3bb;--sobre:#0f211a;--elegido:#3d4c45;--alerta:#ffa583;--vidrio:rgba(24,33,29,.93)}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%;interpolate-size:allow-keywords}
-body{margin:0;background:var(--fondo);color:var(--tinta);font:17px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;padding:env(safe-area-inset-top) 0 calc(116px + env(safe-area-inset-bottom))}
-body.varias{padding-bottom:calc(172px + env(safe-area-inset-bottom))}
+body{margin:0;background:var(--fondo);color:var(--tinta);font:17px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;padding:calc(env(safe-area-inset-top)/var(--z,1)) 0 calc(116px + calc(env(safe-area-inset-bottom)/var(--z,1)))}
+body.varias{padding-bottom:calc(172px + calc(env(safe-area-inset-bottom)/var(--z,1)))}
 main{max-width:560px;margin:0 auto;padding:0 20px}
 header{max-width:560px;margin:0 auto;padding:22px 20px 20px;display:flex;align-items:center;gap:10px;view-transition-name:cabeza}
 h1{font-size:40px;font-weight:300;letter-spacing:-.035em;margin:0;line-height:1.05}
@@ -66,8 +66,8 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.5;stroke
 .post{margin-bottom:26px}
 .cinta{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;background:var(--relleno);scrollbar-width:none;border-radius:26px}
 .cinta::-webkit-scrollbar{display:none}
-.cuadro{flex:0 0 100%;scroll-snap-align:center;position:relative;display:flex;justify-content:center;max-height:66vh}
-.cuadro img,.cuadro video{width:100%;max-height:66vh;object-fit:contain;display:block}
+.cuadro{flex:0 0 100%;scroll-snap-align:center;position:relative;display:flex;justify-content:center;max-height:calc(66vh/var(--z,1))}
+.cuadro img,.cuadro video{width:100%;max-height:calc(66vh/var(--z,1));object-fit:contain;display:block}
 .cuadro button{position:absolute;right:12px;bottom:12px;min-height:44px;font-size:15px;background:rgba(14,26,20,.62);color:#fff;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .cuadro .num{position:absolute;right:14px;top:14px;font-size:13px;color:#fff;background:rgba(14,26,20,.55);border-radius:99px;padding:3px 10px;font-variant-numeric:tabular-nums}
 .espera{padding:120px 20px;color:var(--suave);text-align:center;flex:1}
@@ -75,7 +75,7 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.5;stroke
 .titulo{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:22px;letter-spacing:-.02em}
 .junto{display:flex;align-items:center;justify-content:space-between;margin:22px 0 8px}.junto label{margin:0}.junto button{min-height:44px;margin:-10px 0;padding:0;background:none;color:var(--acento);font-weight:400;font-size:15px}
 .fila{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}.fila>*{flex:1}
-.acciones{position:fixed;inset:auto 0 0;z-index:5;padding:28px 20px calc(16px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--fondo) 34%);view-transition-name:barra}
+.acciones{position:fixed;inset:auto 0 0;z-index:5;padding:28px 20px calc(16px + calc(env(safe-area-inset-bottom)/var(--z,1)));background:linear-gradient(transparent,var(--fondo) 34%);view-transition-name:barra}
 .acciones div{max-width:520px;margin:0 auto;display:flex;gap:10px}.acciones button{min-height:56px;flex:1}.acciones .fuerte{flex:2}
 .opciones{display:flex;gap:2px;margin-bottom:8px;background:var(--relleno);border-radius:14px;padding:3px}
 .opciones button{min-height:44px;font-size:15px;font-weight:400;flex:1;padding:0 8px;background:none;border-radius:11px}
@@ -97,9 +97,9 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.5;stroke
 .carpetas{align-items:start;display:grid;grid-template-columns:1fr 1fr;gap:22px 14px}.carpeta{display:block;height:auto;padding:0;background:none;border-radius:0;text-align:left;white-space:normal;font-weight:400;min-width:0}
 .carpeta i{display:flex;align-items:center;justify-content:center;aspect-ratio:1;border-radius:24px;background:var(--relleno);overflow:hidden;color:var(--suave);margin-bottom:10px}.carpeta img{width:100%;height:100%;object-fit:cover}.carpeta b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.carpeta .nueva{background:none;border:1.5px dashed var(--suave);color:var(--acento)}
 .grilla .elegido img{opacity:.55}.grilla em{position:absolute;right:7px;top:7px;font-style:normal;font-size:14px;font-weight:600;line-height:26px;min-width:26px;text-align:center;border-radius:13px;background:var(--acento);color:var(--sobre)}
-dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:560px;max-height:86vh;background:var(--fondo);color:var(--tinta);border-radius:32px 32px 0 0;overflow:auto;overscroll-behavior:contain;transform:translateY(100%);transition:transform .45s var(--curva),overlay .45s allow-discrete,display .45s allow-discrete}
+dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:560px;max-height:calc(86vh/var(--z,1));background:var(--fondo);color:var(--tinta);border-radius:32px 32px 0 0;overflow:auto;overscroll-behavior:contain;transform:translateY(100%);transition:transform .45s var(--curva),overlay .45s allow-discrete,display .45s allow-discrete}
 dialog[open]{transform:none}@starting-style{dialog[open]{transform:translateY(100%)}}dialog::backdrop{background:rgba(12,24,18,.38)}
-.hoja{padding:26px 20px calc(26px + env(safe-area-inset-bottom))}.hoja h2{margin:0 0 4px}.hoja .destino{padding:16px 0;border-bottom:1px solid var(--linea)}.hoja .destino:last-of-type{border:0}.hoja .fila{margin-top:10px}.hoja .fila button{padding:0 10px}
+.hoja{padding:26px 20px calc(26px + calc(env(safe-area-inset-bottom)/var(--z,1)))}.hoja h2{margin:0 0 4px}.hoja .destino{padding:16px 0;border-bottom:1px solid var(--linea)}.hoja .destino:last-of-type{border:0}.hoja .fila{margin-top:10px}.hoja .fila button{padding:0 10px}
 /* Ajustes */
 .grupo{background:var(--panel);border-radius:24px;overflow:hidden;margin-bottom:8px}
 .paso{border-bottom:1px solid var(--linea)}.paso:last-child{border:0}
@@ -122,25 +122,27 @@ input[type=checkbox]{appearance:none;-webkit-appearance:none;width:52px;height:3
 input[type=checkbox]::after{content:"";position:absolute;width:28px;height:28px;border-radius:50%;background:#fff;top:2px;left:2px;box-shadow:0 2px 5px rgba(0,0,0,.2);transition:transform .35s var(--curva)}
 input[type=checkbox]:checked{background:var(--acento)}input[type=checkbox]:checked::after{transform:translateX(20px)}
 /* Barra de abajo */
-nav{position:fixed;z-index:4;left:12px;right:12px;bottom:calc(8px + max(6px,env(safe-area-inset-bottom) - 14px));max-width:520px;margin:0 auto;background:var(--vidrio);-webkit-backdrop-filter:blur(28px) saturate(1.7);backdrop-filter:blur(28px) saturate(1.7);border-radius:30px;padding:6px;box-shadow:0 10px 34px rgba(18,40,30,.15),inset 0 0 0 .5px rgba(130,150,138,.3);view-transition-name:barra}
-nav>div{display:grid;grid-template-columns:repeat(5,1fr)}
-nav button{background:none;border-radius:24px;min-height:56px;padding:0;color:var(--suave);font-size:12px;font-weight:500;flex-direction:column;gap:2px;position:relative}
+nav{position:fixed;z-index:4;left:12px;right:12px;bottom:calc(8px + max(6px,calc(env(safe-area-inset-bottom)/var(--z,1)) - 14px));max-width:520px;margin:0 auto;background:var(--vidrio);-webkit-backdrop-filter:blur(28px) saturate(1.7);backdrop-filter:blur(28px) saturate(1.7);border-radius:30px;padding:6px;box-shadow:0 10px 34px rgba(18,40,30,.15),inset 0 0 0 .5px rgba(130,150,138,.3);view-transition-name:barra}
+nav>div{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}nav>div [hidden]{display:none}
+nav button{background:none;border-radius:24px;min-height:56px;padding:0;color:var(--suave);font-size:min(12px,calc(12.5px/var(--t,1)));font-weight:500;flex-direction:column;gap:2px;position:relative}
 nav [aria-current=page]{color:var(--acento)}
 nav em{position:absolute;top:3px;left:calc(50% + 7px);font-style:normal;font-size:12px;font-weight:600;line-height:18px;min-width:18px;padding:0 5px;border-radius:9px;background:var(--flor);color:#1c2a24}
 #cuentas{margin:0 0 4px;display:flex;gap:2px;overflow-x:auto;background:var(--relleno);border-radius:24px;padding:3px;scrollbar-width:none}#cuentas[hidden]{display:none}#cuentas::-webkit-scrollbar{display:none}
 nav #cuentas button{flex:1 0 auto;max-width:62vw;min-height:44px;padding:0 16px;font-size:15px;font-weight:400;border-radius:21px}nav #cuentas span{overflow:hidden;text-overflow:ellipsis;max-width:100%}
 nav #cuentas [aria-pressed=true]{background:var(--elegido);color:var(--tinta);font-weight:600;box-shadow:0 1px 5px rgba(20,40,30,.14)}
 body.fuera nav,body.detalle nav,body.eligiendo nav,body.fuera header .redondo,body.detalle header .redondo,body.config header .redondo{display:none}
-#mensaje{position:fixed;z-index:9;left:20px;right:20px;bottom:calc(96px + env(safe-area-inset-bottom));margin:auto;width:fit-content;max-width:calc(100% - 40px);background:var(--tinta);color:var(--fondo);padding:12px 20px;border-radius:24px;font-size:15px;text-align:center;opacity:0;visibility:hidden;transform:translateY(14px) scale(.97);transition:opacity .25s,transform .45s var(--curva),visibility .25s}
-#mensaje.ver{opacity:1;visibility:visible;transform:none}body.varias #mensaje{bottom:calc(152px + env(safe-area-inset-bottom))}body.detalle #mensaje{bottom:calc(100px + env(safe-area-inset-bottom))}
-#panel,#conexion,#nueva{max-width:520px;width:calc(100% - 40px);margin:0 auto 20px;background:var(--panel);border-radius:24px;padding:18px 20px;box-shadow:0 8px 28px rgba(18,40,30,.09)}
-#panel{position:sticky;top:calc(8px + env(safe-area-inset-top));z-index:3}#conexion b{color:var(--alerta)}#conexion p{margin:4px 0 0}#nueva p{margin:4px 0 14px}#panel p{margin:8px 0 0}
-#panel[hidden],#conexion[hidden],#nueva[hidden]{display:none}
+#mensaje{position:fixed;z-index:9;left:20px;right:20px;bottom:calc(96px + calc(env(safe-area-inset-bottom)/var(--z,1)));margin:auto;width:fit-content;max-width:calc(100% - 40px);background:var(--tinta);color:var(--fondo);padding:12px 20px;border-radius:24px;font-size:15px;text-align:center;opacity:0;visibility:hidden;transform:translateY(14px) scale(.97);transition:opacity .25s,transform .45s var(--curva),visibility .25s}
+#mensaje.ver{opacity:1;visibility:visible;transform:none}body.varias #mensaje{bottom:calc(152px + calc(env(safe-area-inset-bottom)/var(--z,1)))}body.detalle #mensaje{bottom:calc(100px + calc(env(safe-area-inset-bottom)/var(--z,1)))}
+#conexion,#nueva{max-width:520px;width:calc(100% - 40px);margin:0 auto 20px;background:var(--panel);border-radius:24px;padding:18px 20px;box-shadow:0 8px 28px rgba(18,40,30,.09)}
+#conexion b{color:var(--alerta)}#conexion p{margin:4px 0 0}#nueva p{margin:4px 0 14px}
+#conexion[hidden],#nueva[hidden]{display:none}
 progress{appearance:none;-webkit-appearance:none;width:100%;height:4px;margin-top:12px;border:0;border-radius:2px;overflow:hidden;background:var(--relleno);display:block}progress::-webkit-progress-bar{background:var(--relleno)}progress::-webkit-progress-value{background:var(--acento);transition:width .4s}progress::-moz-progress-bar{background:var(--acento)}
 ::view-transition-group(*){animation-duration:.42s;animation-timing-function:cubic-bezier(.32,.72,0,1)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}
 ::view-transition-old(foto),::view-transition-new(foto){height:100%;width:100%;object-fit:cover;border-radius:24px;overflow:clip}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
+.sube{display:flex;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--linea)}.sube i{flex:none;width:52px;height:52px;border-radius:14px;background:var(--relleno);overflow:hidden;display:flex;align-items:center;justify-content:center;color:var(--suave)}.sube img{width:100%;height:100%;object-fit:cover}.sube>div{flex:1;min-width:0}.sube b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sube progress{margin-top:7px}.sube button{min-height:44px;padding:0 14px;font-size:15px}.sube .lista{color:var(--acento)}.sube .aviso{margin:0}
+.total{font-size:44px;font-weight:200;letter-spacing:-.05em;line-height:1.1;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -152,16 +154,15 @@ progress{appearance:none;-webkit-appearance:none;width:100%;height:4px;margin-to
 <input id="zip" type="file" accept=".zip,application/zip" aria-label="Archivo de actualización" tabindex="-1" style="position:absolute;opacity:0;width:1px;height:1px;padding:0"></header>
 <section id="conexion" role="alert" hidden><b>El PC no está respondiendo</b><p class="chico">Lo sigo intentando. Revisa que esté prendido, sin suspender, con la ventana negra abierta, y Tailscale activo en ambos.</p></section>
 <section id="nueva" hidden></section>
-<section id="panel" aria-live="polite" hidden></section>
 <main id="vista"></main>
 <div id="mensaje" role="status"></div>
 <dialog id="hoja" aria-label="Opciones"></dialog>
 <nav aria-label="Secciones"><p id="cuentas" role="group" aria-label="Cuenta" hidden></p><div>
-<button data-v="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6L7 7m10 10l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg><span>Hoy</span></button><button data-v="revisar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="4" width="13" height="15" rx="3"/><path d="M4 8v9a4 4 0 004 4h8"/></svg><span>Revisar</span></button><button data-v="agenda"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3.5"/><path d="M4 10.5h16M8.5 3.5v4m7-4v4"/></svg><span>Agenda</span></button><button data-v="fotos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3.5"/><path d="M4 16l4.5-4.5 4 4 2.5-2.5 5 5"/><circle cx="15.5" cy="9.3" r="1.2"/></svg><span>Contenido</span></button><button data-v="kpis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c4 0 4.500-6 8-6s3.500-8 8-8"/><path d="M15.500 4.500H20.500V9.500"/></svg><span>KPIs</span></button>
+<button data-v="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6L7 7m10 10l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg><span>Hoy</span></button><button data-v="revisar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="4" width="13" height="15" rx="3"/><path d="M4 8v9a4 4 0 004 4h8"/></svg><span>Revisar</span></button><button data-v="agenda"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3.5"/><path d="M4 10.5h16M8.5 3.5v4m7-4v4"/></svg><span>Agenda</span></button><button data-v="fotos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3.5"/><path d="M4 16l4.5-4.5 4 4 2.5-2.5 5 5"/><circle cx="15.5" cy="9.3" r="1.2"/></svg><span>Contenido</span></button><button data-v="carga" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V5m-4.500 4.500L12 5l4.500 4.500M5 19h14"/></svg><span>Carga</span></button><button data-v="kpis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c4 0 4.500-6 8-6s3.500-8 8-8"/><path d="M15.500 4.500H20.500V9.500"/></svg><span>KPIs</span></button>
 </div></nav>
 <script>
 const $=s=>document.querySelector(s), vista=$('#vista'), NOMBRE={carrusel:'Carrusel',reel:'Reel',historia:'Historia'};
-const TITULO={inicio:'Hoy',ajustes:'Ajustes',revisar:'Revisar',agenda:'Agenda',fotos:'Contenido',kpis:'KPIs'};
+const TITULO={inicio:'Hoy',ajustes:'Ajustes',revisar:'Revisar',agenda:'Agenda',fotos:'Contenido',kpis:'KPIs',carga:'Carga'};
 let dueno=true, gente=[], abierto=null, semana=null, relojSemana;
 let cuenta, est, inf, ini, version, nueva=null, medios=[], v='inicio', filtro='libres', firma='';
 const ENFOQUE={pregunta:'una pregunta para responder',reto:'un reto visual',comportamiento:'qué está pasando en la foto',detalle:'un detalle que nadie nota',humor:'humor ligero',contemplativo:'pocas palabras'};
@@ -238,24 +239,28 @@ function misVideos(n){const w=n.videos,falta=w.minimo-w.n;
   <label class="boton ${w.listo?'':'fuerte'}" style="margin:0;font-size:16px" for="refv">${w.n?'Agregar más videos':'Elegir videos editados'}</label>${w.n||w.midiendo?' <button data-olvidarv>Olvidar todo</button>':''}`)}
 const leido=w=>w.una_toma?`Una sola toma, de unos ${seg(w.segundos)} segundos.`:`Cambia de toma cada ${seg(w.toma)} segundos, con ${w.union==='corte'?'corte seco':'fundido'}, y dura unos ${seg(w.segundos)} segundos.`;
 const TIPOK={personal:'Personal',marca:'Marca',instructivo:'Instructivo',otro:'Otro'}, tipos=(x,a)=>`<div class="opciones">${Object.entries(TIPOK).map(([k,n])=>`<button type="button" ${a}="${k}" aria-pressed="${k===x}">${n}</button>`).join('')}</div>`;
+const elegibles=()=>medios.filter(m=>(m.carpeta||0)===carp&&(filtro==='libres'?m.estado==='disponible'&&!m.uso:filtro==='usadas'?m.uso==='propuesto':!m.uso&&m.estado!=='disponible'));
 function barraSel(){const ms=sel.map(i=>medios.find(m=>m.id===i)).filter(Boolean),vid=ms.every(m=>m.tipo==='video'),fot=ms.every(m=>m.tipo==='foto'),n=ms.length;
-  const b=filtro==='apartadas'?'<button class="fuerte" data-que="recuperar">Recuperar</button>':vid?`<button class="fuerte" data-crea="reel">${n>1?`Crear reel con ${n} videos`:'Crear reel'}</button>`:fot?`<button class="fuerte" data-crea="carrusel">${n>1?`Crear carrusel de ${n}`:'Crear post'}</button>${n>1?'<button data-crea="reel" style="flex:1">Reel</button>':''}`:'<button class="fuerte" disabled>Elige solo videos o solo fotos</button>';
-  return `<div class="acciones"><div>${b}<button data-otras aria-label="Más opciones" style="flex:0 0 56px;padding:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></svg></button></div></div>`}
+  const b=filtro==='apartadas'?'<button class="fuerte" data-que="recuperar">Recuperar</button>':vid?`<button class="fuerte" data-crea="reel">${n>1?`Crear reel con ${n} videos`:'Crear reel'}</button>`:fot?`<button class="fuerte" data-crea="carrusel">${n>1?`Crear carrusel de ${n}`:'Crear post'}</button>`:'<button class="fuerte" disabled>Elige solo videos o solo fotos</button>';
+  if(filtro==='usadas')return '<div class="acciones"><div><button class="fuerte" data-mover>Mover a otra carpeta</button></div></div>';
+  return `<div class="acciones"><div>${b}<button data-mover style="flex:0 0 auto">Mover</button><button data-otras aria-label="Más opciones" style="flex:0 0 56px;padding:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></svg></button></div></div>`}
 function abrirHoja(x){const h=$('#hoja');h.innerHTML=`<div class="hoja">${x}</div>`;if(!h.open)h.showModal()}
 const cerrarHoja=()=>$('#hoja').close();
 async function hojaSubir(){try{carps=await api(`${cuenta}/carpetas`)}catch(x){return decir(x.message)}
   const xs=[...carps].sort((a,b)=>(b.id===carp)-(a.id===carp));
-  abrirHoja(`<h2>¿Dónde lo subes?</h2><p class="suave chico">Para editar: material sin editar. Referencia: ejemplos de cómo te gusta.</p>${xs.map(k=>`<div class="destino"><b>${esc(k.nombre)}</b><div class="fila"><button class="fuerte" data-va="${k.id}">Para editar</button><button data-va="${k.id}" data-ref>Referencia</button></div></div>`).join('')}<button data-nuevacarp style="width:100%;margin-top:8px">Nueva carpeta</button>`)}
+  abrirHoja(`<h2>¿Dónde lo subes?</h2><p class="suave chico">Para editar: material sin editar. Referencia: ejemplos de cómo te gusta. Si no sabes, usa General y ordena después.</p>${xs.map(k=>`<div class="destino"><b>${esc(k.nombre)}</b><div class="fila"><button class="fuerte" data-va="${k.id}">Para editar</button><button data-va="${k.id}" data-ref>Referencia</button></div></div>`).join('')}<button data-nuevacarp style="width:100%;margin-top:8px">Nueva carpeta</button><p class="suave chico" style="margin-top:18px"><b>Al tocar el check, tu iPhone parece pegado:</b> está bajando los videos de iCloud. Elige de a 5 o 10. Para que sea más rápido, en la pantalla de fotos toca los tres puntos y en Opciones elige el formato <b>Actual</b> (Current).</p>`)}
+const hojaMover=()=>abrirHoja(`<h2>Mover ${cuantas(sel.length,'archivo','archivos')}</h2>${filtro==='usadas'?'<p class="suave chico">Las propuestas que los usan se deshacen y la app arma otras.</p>':''}<div class="sueltas" style="margin-top:16px">${carps.filter(k=>k.id!==carp).map(k=>`<button data-mueve="${k.id}">${esc(k.nombre)}</button>`).join('')}<button class="fuerte" data-nuevacarp>Nueva carpeta</button></div>`);
 const hojaNueva=()=>abrirHoja(`<h2>Nueva carpeta</h2><form id="fcarp"><label for="cn">Nombre</label><input id="cn" maxlength="50" autocomplete="off" placeholder="Marca, proyecto o tema" required><label>Tipo</label>${tipos('personal','data-tipo')}<div class="fila"><button type="button" data-cierra>Cancelar</button><button class="fuerte">Crear</button></div></form>`);
 $('#mas').onclick=hojaSubir;
-function elegirArchivos(k,ref){destino={k:+k,ref};$('#subir').click()}
+function elegirArchivos(k,ref){destino={k:+k,ref};esperando=true;$('#subir').click();v='carga';abierto=null;carp=null;sel=[];if(est)pintar()}
 $('#hoja').addEventListener('click',async e=>{if(e.target===$('#hoja'))return cerrarHoja();const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   try{if(d.va!==undefined){cerrarHoja();return elegirArchivos(d.va,'ref' in d)}
     if('cierra' in d)return cerrarHoja();if('nuevacarp' in d)return hojaNueva();
     if(d.tipo)return b.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));
     if(d.mueve!==undefined||d.que){await api(`${cuenta}/elegidos`,{que:d.que||'mover',carpeta:+(d.mueve||0),medios:sel});cerrarHoja();sel=[];decir(d.que?'Apartado':'Movido');return await cargar(true)}
+    if('todo' in d){cerrarHoja();sel=elegibles().map(m=>m.id);return pintar()}
     if(d.crea){cerrarHoja();return await crear(d.crea)}}catch(x){decir(x.message)}});
-$('#hoja').addEventListener('submit',async e=>{e.preventDefault();try{const r=await api(`${cuenta}/carpetas`,{nombre:$('#cn').value,tipo:$('#fcarp [aria-pressed=true]').dataset.tipo});cerrarHoja();v='fotos';carp=r.id;lado='editar';filtro='libres';sel=[];abierto=null;await cargar(true);scrollTo(0,0)}catch(x){decir(x.message)}});
+$('#hoja').addEventListener('submit',async e=>{e.preventDefault();try{const r=await api(`${cuenta}/carpetas`,{nombre:$('#cn').value,tipo:$('#fcarp [aria-pressed=true]').dataset.tipo});if(sel.length&&v==='fotos'){await api(`${cuenta}/elegidos`,{que:'mover',carpeta:r.id,medios:sel});decir('Carpeta creada')}cerrarHoja();v='fotos';carp=r.id;lado='editar';filtro='libres';sel=[];abierto=null;await cargar(true);scrollTo(0,0)}catch(x){decir(x.message)}});
 async function crear(f){const r=await api(`${cuenta}/crear`,{formato:f,medios:sel});sel=[];decir('Editando…');v='revisar';clip=libresV=null;abierto=r.id;await cargar(true);scrollTo(0,0)}
 function pruebas(n){const si=n.variar.filter(x=>x.si).length;return paso('p-pruebas',si,'Probar variaciones',si?`Varía ${cuantas(si,'cosa','cosas')}, de a una por vez`:'Apagado',`
   <p>La mitad de las propuestas usa tu estilo tal cual. La otra mitad cambia <b>una sola cosa</b>. Con 4 publicaciones medidas de cada lado compara, y solo adopta el cambio si rinde claramente más.</p>
@@ -334,6 +339,7 @@ const V={
    <ol><li>Entra a <a href="https://platform.claude.com" target="_blank" rel="noopener">la consola de Claude</a> y crea una cuenta. Es aparte de tu plan de Claude.</li><li>Agrega saldo. Con US$5 alcanza para empezar.</li><li>Crea una clave (API key), cópiala y pégala aquí.</li></ol><p class="suave chico">Se paga por uso. Se envían copias reducidas de tus fotos, con la zona aproximada y la fecha.</p><label for="cla">Clave</label><input id="cla" type="password" autocomplete="off"><div class="fila"><button class="fuerte" data-claude="guardar">Guardar</button></div>`)}
   </div>
   <h2>Tu app</h2><div class="grupo">
+  ${paso('p-tam',1,'Tamaño',TAM[tam()][0],`<p>Cambia solo en este dispositivo.</p><div class="opciones">${Object.entries(TAM).map(([k,x])=>`<button data-tam="${k}" aria-pressed="${k===tam()}">${x[0]}</button>`).join('')}</div>`)}
   ${paso('p-celu',n.privado,'En tu celular',n.privado?'Enlace activo':'Activa el enlace para abrirla fuera del PC',n.privado?`<p>Ábrelo en Safari con Tailscale activo y toca Compartir, Agregar a inicio. Este enlace no cambia con las actualizaciones.</p>${copia(n.privado)}`:`<p>Crea un enlace privado: solo entran tus dispositivos con Tailscale.</p><button class="fuerte" data-enlace="privado">Activar</button>`)}
   ${n.dueno?personas(n):''}
   ${!n.dueno||n.arranque===null?'':paso('p-arr',n.arranque,'Abrir sola',n.arranque?'Se abre al prender el PC':'Que se abra al prender el PC',`<p>Se abre minimizada cuando el PC prende y entras a tu sesión de Windows.</p><button class="${n.arranque?'':'fuerte'}" data-arranque="${n.arranque?'':'1'}">${n.arranque?'Desactivar':'Activar'}</button>`)}
@@ -359,11 +365,12 @@ const V={
   if(carp===null)return `<p class="suave" style="margin-bottom:24px">Una carpeta por marca, proyecto o tipo de contenido. O usa solo General.</p><div class="carpetas">${carps.map(k=>`<button class="carpeta" data-carpeta="${k.id}"><i>${k.tapas[0]?`<img src="${mini(k.tapas[0])}" alt="">`:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 7.500a2 2 0 012-2h4l2 2.500h7a2 2 0 012 2v7a2 2 0 01-2 2h-13a2 2 0 01-2-2z"/></svg>'}</i><b>${esc(k.nombre)}</b><span class="suave chico">${k.id?`${k.tipo_nombre}, `:''}${k.libres} ${k.id?'':'por usar'}${k.id?'por usar':''}</span></button>`).join('')}<button class="carpeta" data-nuevacarp><i class="nueva"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></i><b>Nueva carpeta</b></button></div>`;
   const k=carps.find(x=>x.id===carp);if(!k)return cargandoYa();const w=k.videos_ref,f=k.fotos_ref,midiendo=w.midiendo;
   const cab=`<div class="filtros"><button data-lado="editar" aria-pressed="${lado==='editar'}">Para editar</button><button data-lado="ref" aria-pressed="${lado==='ref'}">Referencia</button></div>`;
-  const conf=k.id?`<h2>Sobre esta carpeta</h2><label for="kn" style="margin-top:0">Indicaciones</label><textarea id="kn" data-kcampo="nota" maxlength="1500" placeholder="${k.tipo==='marca'?'Qué pidió la marca, qué mencionar y qué evitar':'De qué trata, para quién es y qué tono quieres'}">${esc(k.nota)}</textarea>
-   <label class="interruptor" style="margin-top:14px"><span>La app propone sola<span class="suave chico" style="display:block">Apágalo si prefieres crear tú cada publicación</span></span><input type="checkbox" data-kauto ${k.auto?'checked':''}></label>
+  const autom=`<label class="interruptor" style="margin-top:14px"><span>La app propone sola<span class="suave chico" style="display:block">${k.id?'Apágalo si prefieres crear tú cada publicación':'Apágalo si vas a subir todo aquí y ordenar después'}</span></span><input type="checkbox" data-kauto ${k.auto?'checked':''}></label>`;
+  const conf=!k.id?`<h2>Sobre General</h2>${autom}`:`<h2>Sobre esta carpeta</h2><label for="kn" style="margin-top:0">Indicaciones</label><textarea id="kn" data-kcampo="nota" maxlength="1500" placeholder="${k.tipo==='marca'?'Qué pidió la marca, qué mencionar y qué evitar':'De qué trata, para quién es y qué tono quieres'}">${esc(k.nota)}</textarea>
+   ${autom}
    <details class="guia" id="g-carp"><summary><b>Más opciones</b></summary><label for="kt" style="margin-top:0">Nombre</label><input id="kt" data-kcampo="nombre" maxlength="50" value="${esc(k.nombre)}"><label>Tipo</label>${tipos(k.tipo,'data-ktipo')}
    <label>Dirección para un atajo de iPhone</label>${copia(`${location.origin}/api/${cuenta}/subir?carpeta=${k.id}`)}<p class="suave chico">Con esta dirección, un álbum de tu iPhone llega directo a esta carpeta. El resto del atajo es igual al de Ajustes, Tu álbum.</p>
-   <button data-archivar>Archivar carpeta</button></details>`:'';
+   <button data-archivar>Archivar carpeta</button></details>`;
   if(lado==='ref')return `${cab}<p>Sube videos y fotos <b>ya editados</b> que te gusten: tuyos o del estilo que buscas. Lo de esta carpeta se edita parecido.</p><button class="fuerte" data-aqui="ref" style="width:100%">Subir referencia</button>
    <h2>Lo que aprendí</h2>${midiendo?`<p>Midiendo ${cuantas(midiendo,'archivo','archivos')}…</p>`:''}
    <div class="turno"><div><b>Videos</b><div class="suave chico">${w.listo?leido(w):`Llevas ${w.n} de ${w.minimo}${k.id?'. Mientras tanto uso el estilo general':''}`}</div></div></div>
@@ -374,9 +381,10 @@ const V={
   const mios=medios.filter(m=>(m.carpeta||0)===carp),ms=mios.filter(F[filtro]);
   return `${cab}<button class="fuerte" data-aqui="editar" style="width:100%;margin-bottom:22px">Subir para editar</button>
   ${mios.length?`<div class="filtros">${Object.keys(F).map(x=>`<button data-f="${x}" aria-pressed="${x===filtro}">${x[0].toUpperCase()+x.slice(1)} ${mios.filter(F[x]).length}</button>`).join('')}</div>
-  <p class="suave chico">${{libres:'Toca en el orden que quieras para crear algo tú, o deja que la app proponga.',usadas:'Estas no se vuelven a proponer.',apartadas:'Tócalas si quieres recuperarlas.'}[filtro]}</p>
-  <div class="grilla">${ms.map(m=>{const i=sel.indexOf(m.id);return `<button data-medio="${m.id}" class="${filtro==='apartadas'?'apagada ':''}${i>=0?'elegido':''}" aria-pressed="${i>=0}" aria-label="${m.tipo==='video'?'Video':'Foto'} ${esc(m.nombre)}">${m.estado==='error'?'':`<img src="${mini(m.sha)}" alt="" loading="lazy">`}${filtro!=='libres'||m.tipo==='video'?`<span>${m.uso?U[m.uso]:T[m.estado]||mmss(m.segundos||0)}</span>`:''}${i>=0?`<em>${i+1}</em>`:''}</button>`}).join('')}</div>${ms.length?'':'<p class="suave">No hay ninguna.</p>'}`:'<p class="suave" style="text-align:center;padding:22px 0">Aquí va el material sin editar: videos y fotos.</p>'}${conf}
+  <p class="suave chico">${{libres:'Toca en el orden que quieras para crear algo tú, o deja que la app proponga.',usadas:'Toca las que están en propuestas si quieres moverlas.',apartadas:'Tócalas si quieres recuperarlas.'}[filtro]}</p>
+  ${elegibles().length>1&&!sel.length?'<button data-todo style="margin-bottom:14px">Elegir todo</button>':''}<div class="grilla">${ms.map(m=>{const i=sel.indexOf(m.id);return `<button data-medio="${m.id}" class="${filtro==='apartadas'?'apagada ':''}${i>=0?'elegido':''}" aria-pressed="${i>=0}" aria-label="${m.tipo==='video'?'Video':'Foto'} ${esc(m.nombre)}">${m.estado==='error'?'':`<img src="${mini(m.sha)}" alt="" loading="lazy">`}${filtro!=='libres'||m.tipo==='video'?`<span>${m.uso?U[m.uso]:T[m.estado]||mmss(m.segundos||0)}</span>`:''}${i>=0?`<em>${i+1}</em>`:''}</button>`}).join('')}</div>${ms.length?'':'<p class="suave">No hay ninguna.</p>'}`:'<p class="suave" style="text-align:center;padding:22px 0">Aquí va el material sin editar: videos y fotos.</p>'}${conf}
   ${sel.length?barraSel():''}`},
+ carga(){return pantallaCarga()},
  kpis(){const m=est.material;return `<div class="datos"><div><b>${est.semana}</b>publicadas en 7 días</div><div><b>${m.fotos+m.videos}</b>fotos y videos libres</div><div><b>${String(m.dias).replace('.',',')}</b>días de material</div></div>
   ${aprendido()}
   ${enPrueba()}
@@ -395,9 +403,16 @@ function aprendido(){
   ${inf.faltan.length?`<h2>Anotar resultados</h2><p class="suave">Cópialos de Estadísticas en Instagram. Lo que publique la app se mide solo.</p>${inf.faltan.slice(0,5).map(p=>`<div class="post" data-id="${p.id}"><div class="cuerpo"><div class="turno" style="padding-top:0"><img src="${mini(p.sha)}" alt=""><div><b>${NOMBRE[p.formato]}</b><div class="cap suave chico">${esc(p.caption||'Sin texto')}</div></div></div>
   <div class="cifras">${Object.entries(CIFRA).map(([k,t])=>`<div><label for="${k}${p.id}">${t}</label><input id="${k}${p.id}" data-c="${k}" type="number" inputmode="numeric" min="0"></div>`).join('')}</div><div class="fila"><button class="fuerte" data-a="metricas">Guardar resultados</button></div></div></div>`).join('')}`:''}`}
 
+const TAM={chico:['Chico',.88],normal:['Normal',1],grande:['Grande',1.15],enorme:['Muy grande',1.3]};let zoom=1;
+const tam=()=>{try{return TAM[localStorage.tam]?localStorage.tam:'normal'}catch{return 'normal'}};
+function ajustarTam(){      // si Safari tiene el zoom de página achicado, se compensa solo
+  const lado=innerWidth>innerHeight?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height),x=matchMedia('(pointer:coarse)').matches&&lado?innerWidth/lado:1;
+  zoom=TAM[tam()][1]*(x>1.1?x:1);document.documentElement.style.zoom=zoom===1?'':zoom;document.documentElement.style.setProperty('--z',zoom);document.documentElement.style.setProperty('--t',TAM[tam()][1])}
+ajustarTam();addEventListener('resize',ajustarTam);
 const suave_=matchMedia('(prefers-reduced-motion:reduce)');
 function mover(fn,desde,hasta){      // transición nativa; la foto tocada crece hasta su lugar
-  if(!document.startViewTransition||suave_.matches||document.hidden)return fn();
+  if(suave_.matches||document.hidden)return fn();
+  if(!document.startViewTransition||zoom!==1){fn();vista.animate([{opacity:.3},{opacity:1}],{duration:220,easing:'ease-out'});return}
   if(desde)desde.style.viewTransitionName='foto';
   const tr=document.startViewTransition(()=>{if(desde)desde.style.viewTransitionName='';fn();const h=hasta&&hasta();if(h)h.style.viewTransitionName='foto'});
   tr.ready.catch(()=>{});tr.finished.finally(()=>{const h=hasta&&hasta();if(h)h.style.viewTransitionName=''})}
@@ -405,13 +420,14 @@ let bajada=0;
 const placa=id=>vista.querySelector(`[data-abrir="${id}"] img`);
 function abrirPost(id){clip=libresV=null;const x=placa(id);bajada=scrollY;mover(()=>{abierto=id;pintar();scrollTo(0,0)},x,()=>$('.cinta'))}
 function volver(){if(v==='ajustes')return ir_('inicio');if(v==='fotos')return mover(()=>{if(sel.length)sel=[];else{carp=null;scrollTo(0,0)}pintar()});const id=abierto;mover(()=>{abierto=null;pintar();scrollTo(0,bajada)},$('.cinta'),()=>placa(id))}
-function ir_(a){v=a;abierto=null;sel=[];carp=null;mover(()=>{if(est)pintar();scrollTo(0,0)});cargar(true).catch(x=>decir(x.message))}
+function ir_(a){if(a==='carga')verSubs().catch(()=>{});v=a;abierto=null;sel=[];carp=null;mover(()=>{if(est)pintar();scrollTo(0,0)});cargar(true).catch(x=>decir(x.message))}
 $('#volver').onclick=volver;$('#ajustes').onclick=()=>ir_('ajustes');
 function pintar(){const uno=v==='revisar'&&est.posts.some(p=>p.id===abierto&&p.estado==='propuesto');document.body.classList.toggle('detalle',uno);document.body.classList.toggle('config',v==='ajustes');
   const den=v==='fotos'&&carp!==null;document.body.classList.toggle('eligiendo',den&&sel.length>0);
   $('#titulo').textContent=den?carps.find(k=>k.id===carp)?.nombre||'':TITULO[v];$('#titulo').hidden=uno;$('#ver').textContent=v==='inicio'?new Date().toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long'}):v==='ajustes'?'Versión '+version:'';
   $('#ajustes').hidden=v!=='inicio';$('#volver').hidden=!(uno||den||v==='ajustes');$('#volver span').textContent=uno?'Propuestas':den?(sel.length?'Cancelar selección':'Contenido'):'Hoy';
   document.querySelectorAll('nav [data-v]').forEach(b=>b.dataset.v===(v==='ajustes'?'inicio':v)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  pestana();
   const n=est.posts.filter(p=>p.estado==='propuesto').length;let q=$('nav [data-v=revisar] em');if(n){q||$('nav [data-v=revisar]').append(q=document.createElement('em'));q.textContent=n}else q?.remove();
   if((v==='ajustes'&&!ini)||(v==='kpis'&&!inf)){vista.innerHTML=cargandoYa();return}const abiertos=[...vista.querySelectorAll('.paso[open],.guia[open]')].map(x=>x.id);vista.innerHTML=V[v]();abiertos.forEach(i=>document.getElementById(i)?.setAttribute('open',''))}
 let ocupada=false;
@@ -452,6 +468,7 @@ vista.addEventListener('click',async e=>{
       if('auto' in d){if(d.auto&&!confirm('Lo que apruebes se publicará solo a su hora. ¿Activar?')){b.disabled=false;return}await api(`${cuenta}/auto`,{auto:!!d.auto})}
       if(d.claude)await api('claude',{clave:d.claude==='guardar'?$('#cla').value:''});
       return await cargar(true)}
+    if(d.tam){try{localStorage.tam=d.tam}catch{}ajustarTam();return pintar()}
     if('subir' in d)return hojaSubir();
     if('nuevacarp' in d)return hojaNueva();
     if(d.carpeta){b.blur();return mover(()=>{carp=+d.carpeta;lado='editar';filtro='libres';sel=[];pintar();scrollTo(0,0)})}
@@ -462,9 +479,15 @@ vista.addEventListener('click',async e=>{
     if(d.ktipo){await api(`${cuenta}/carpetas/${carp}`,{tipo:d.ktipo});return await cargar(true)}
     if(d.crea){b.disabled=true;return await crear(d.crea)}
     if(d.que){await api(`${cuenta}/elegidos`,{que:d.que,medios:sel});sel=[];decir('Recuperado');return await cargar(true)}
-    if('otras' in d)return abrirHoja(`<h2>${cuantas(sel.length,'elegido','elegidos')}</h2>${filtro==='libres'?`<div class="fila">${sel.length===1?'<button data-crea="historia">Crear historia</button>':''}<button data-que="apartar">Apartar</button></div>`:''}${carps.length>1?`<label>Mover a</label><div class="sueltas">${carps.filter(k=>k.id!==carp).map(k=>`<button data-mueve="${k.id}">${esc(k.nombre)}</button>`).join('')}</div>`:''}`);
+    if('otras' in d){const ms=sel.map(i=>medios.find(m=>m.id===i));return abrirHoja(`<h2>${cuantas(sel.length,'elegido','elegidos')}</h2><div class="sueltas" style="margin-top:16px">${filtro==='libres'?`${sel.length===1?'<button data-crea="historia">Crear historia</button>':ms.every(m=>m.tipo==='foto')?'<button data-crea="reel">Crear reel de fotos</button>':''}<button data-que="apartar">Apartar</button>`:''}<button data-todo>Elegir todo</button></div>`)}
+    if('mover' in d)return hojaMover();
+    if('todo' in d){sel=elegibles().map(m=>m.id);return pintar()}
+    if('otravez' in d){cola.forEach(x=>{if(x.estado==='falla')x.estado='espera'});while(andando<2&&cola.some(x=>x.estado==='espera'))obrero();return cambio()}
+    if(d.saca){cola=cola.filter(x=>x.clave!==d.saca||x.estado!=='espera');return cambio()}
+    if('limpiar' in d){await api(`${cuenta}/subidas/limpiar`,{});cola=cola.filter(x=>x.cuenta!==cuenta||!['falla','enviado'].includes(x.estado));await verSubs();return subs.length||cola.length?pintar():ir_('fotos')}
+    if('organizar' in d){const ks=new Set(subs.map(x=>x.carpeta));v='fotos';carp=ks.size===1?[...ks][0]:0;lado='editar';filtro='libres';sel=[];await cargar(true);if(!elegibles().length){filtro='usadas';pintar()}scrollTo(0,0);return decir('Toca lo que va junto y luego Mover')}
     if(b.dataset.f){filtro=b.dataset.f;sel=[];return pintar()}
-    if(d.medio){if(filtro==='usadas')return;const i=+d.medio;sel=sel.includes(i)?sel.filter(x=>x!==i):[...sel,i];return pintar()}
+    if(d.medio){const i=+d.medio;if(filtro==='usadas'&&!elegibles().some(m=>m.id===i))return decir('Esa ya está aprobada o publicada');sel=sel.includes(i)?sel.filter(x=>x!==i):[...sel,i];return pintar()}
     if('seg' in b.dataset){await api(`${cuenta}/seguidores`,{seguidores:$('#seg').value});decir('Seguidores guardados');b.blur();return await cargar(true)}
     const caja=b.closest('[data-id]'), id=+caja.dataset.id, a=b.dataset.a, p=est.posts.find(x=>x.id===id), ir=(x,d={})=>api(`${cuenta}/posts/${id}/${x}`,d);
     if(b.dataset.otra){const x=b.closest('.animal').querySelector('[data-animal]');x.value=b.dataset.otra;return x.nextElementSibling.focus()}
@@ -497,40 +520,56 @@ async function compartir(p){
   if(navigator.canShare?.({files:cache[p.id]}))await navigator.share({files:cache[p.id]}).catch(e=>{if(e.name!=='AbortError')decir('Toca otra vez para compartir')});
   else for(const f of cache[p.id]){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}}
 
-// Subida: el panel queda fijo hasta que tú lo cierras, en cualquier pantalla.
-let sub=null, luz=null;
 const cuantas=(n,u,p)=>`${n} ${n===1?u:p}`;
-function panel(){const q=$('#panel');q.hidden=!sub;if(!sub)return;const s=sub,hechas=s.ok+s.malas.length;
-  let t,d='';
-  if(s.fase==='subiendo'){t=`Subiendo ${Math.min(hechas+1,s.total)} de ${s.total}`;d='Deja esta pantalla abierta hasta que termine.'}
-  else if(s.fase==='revisando'){t=`${cuantas(s.ok,'archivo llegó','archivos llegaron')} al PC`;d=`Revisando ${s.vistas} de ${s.ok}. Ya puedes salir.`}
-  else{const r=s.res,n=k=>r[k]||0;t=s.ok?`${cuantas(s.ok,'archivo recibido','archivos recibidos')}`:'No se subió nada';
-    d=[n('disponible')&&cuantas(n('disponible'),'lista para usar','listas para usar'),n('repetida')&&cuantas(n('repetida'),'ya la tenías','ya las tenías'),n('parecida')&&cuantas(n('parecida'),'muy parecida a otra','muy parecidas a otras'),n('en_instagram')&&cuantas(n('en_instagram'),'ya está en tu Instagram','ya están en tu Instagram'),n('borrosa')&&cuantas(n('borrosa'),'borrosa','borrosas'),n('error')&&cuantas(n('error'),'no se pudo leer','no se pudieron leer')].filter(Boolean).join(', ');
-    if(d)d+='.';if(!s.a.startsWith('subir')&&s.ok)d='El PC los está midiendo. Ya puedes salir.';if(n('disponible'))d+=' En unos minutos aparecen propuestas en Revisar.'}
-  q.innerHTML=`<b>${t}</b><progress max="100" value="${s.fase==='subiendo'?s.pct:s.fase==='revisando'?100*s.vistas/(s.ok||1):100}"></progress>${d?`<p class="chico">${d}</p>`:''}${s.malas.length&&s.fase!=='subiendo'?`<p class="aviso">${cuantas(s.malas.length,'no subió','no subieron')}: ${esc(s.error)}</p>`:''}
-  ${s.fase==='fin'?`<div class="fila" style="margin-top:10px">${s.malas.length?'<button class="fuerte" data-p="otra">Reintentar</button>':s.a.startsWith('subir')?'<button data-p="fotos">Ver contenido</button>':''}<button data-p="cerrar">Cerrar</button></div>`:''}`}
-function mandar(f,avance){return new Promise((si,no)=>{const x=new XMLHttpRequest,d=new FormData;d.append('archivo',f);
-  x.open('POST',`/api/${sub.cuenta}/${sub.a}`);x.setRequestHeader('X-Estudio','1');x.setRequestHeader('X-Lote',sub.id);x.timeout=15*6e4;
-  let vivo=Date.now();const vigila=setInterval(()=>{if(Date.now()-vivo>45e3)x.abort()},3e3);x.onloadend=()=>clearInterval(vigila);x.onabort=()=>{conexion(false);no(Error('el PC no respondió'))};
-  x.upload.onprogress=e=>{vivo=Date.now();e.lengthComputable&&avance(e.loaded/e.total)};
-  x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch{}
-    if(x.status===200)return j.recibidos?si():no(Object.assign(Error('ese tipo de archivo no sirve'),{fijo:1}));
-    if(j.entrar)pedirCodigo();no(Object.assign(Error(j.error||`el PC respondió ${x.status}`),{fijo:x.status<500}))};
-  x.onerror=()=>no(Error('se perdió la conexión con el PC'));x.ontimeout=()=>no(Error('tardó demasiado'));x.send(d)})}
-async function subir(fs,en=cuenta,a='subir?carpeta=0'){
-  if(!fs.length)return;if(sub&&sub.fase!=='fin')return decir('Espera a que termine la subida actual');
-  sub={cuenta:en,a,id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),fase:'subiendo',total:fs.length,ok:0,malas:[],pct:0,vistas:0,res:{},error:''};panel();
-  try{luz=await navigator.wakeLock?.request('screen')}catch{}
-  for(const f of fs){for(let i=0;;i++){try{
-      await mandar(f,p=>{sub.pct=100*(sub.ok+sub.malas.length+p)/sub.total;const g=$('#panel progress');if(g)g.value=sub.pct});sub.ok++;break}
-    catch(e){sub.error=e.message;if(e.fijo||i>=2){sub.malas.push(f);break}await new Promise(r=>setTimeout(r,2000*(i+1)))}}panel()}
-  luz?.release?.();if(!a.startsWith('subir')){sub.fase='fin';panel();return cargar(true).catch(()=>{})}sub.fase='revisando';panel();
-  for(let i=0;sub.ok&&i<450;i++){try{sub.res=await api(`${sub.cuenta}/lote/${sub.id}`);sub.vistas=Object.values(sub.res).reduce((a,b)=>a+b,0);panel();if(sub.vistas>=sub.ok)break}catch{}await new Promise(r=>setTimeout(r,2000))}
-  sub.fase='fin';panel();cargar().catch(()=>{})}
-$('#subir').addEventListener('change',e=>{const fs=[...e.target.files],{k,ref}=destino;destino={k:0,ref:false};e.target.value='';subir(fs,cuenta,ref?`carpetas/${k}/referencia`:`subir?carpeta=${k}`)});
-$('#refv').addEventListener('change',e=>{const fs=[...e.target.files].slice(0,20);e.target.value='';subir(fs,cuenta,'estilo_video')});
-$('#panel').addEventListener('click',e=>{const p=e.target.dataset.p;if(!p)return;const m=sub.malas,en=sub.cuenta,a=sub.a;sub=null;panel();if(p==='otra')subir(m,en,a);if(p==='fotos'){v='fotos';carp=+a.split('=')[1]||0;lado='editar';filtro='libres';sel=[];abierto=null;cargar(true)}});
-addEventListener('beforeunload',e=>{if(sub?.fase==='subiendo')e.preventDefault()});
+// Subida: en trozos, dos a la vez. Si se corta o cambias de app, sigue donde quedó.
+let cola=[], subs=[], esperando=false, luz=null, andando=0, ritmoRed=[];
+const PARTE=4*1024*1024, vivos=()=>cola.filter(x=>['espera','subiendo','sinred'].includes(x.estado));
+const peso=n=>n>=1e9?`${(n/1e9).toFixed(1).replace('.',',')} GB`:n>=1e6?`${Math.round(n/1e6)} MB`:`${Math.max(1,Math.round(n/1e3))} KB`;
+function claveDe(f,k,ref){let a=0xdeadbeef,b=0x41c6ce57;for(const ch of `${f.name}|${f.size}|${k}|${ref}`){const n=ch.codePointAt(0);a=Math.imul(a^n,2654435761);b=Math.imul(b^n,1597334677)}return (a>>>0).toString(36).padStart(7,'0')+(b>>>0).toString(36).padStart(7,'0')+f.size.toString(36)}
+function encolar(fs,en,k,ref){let n=0;for(const f of fs){const clave=claveDe(f,k,ref),ya=cola.find(x=>x.clave===clave&&x.cuenta===en);if(ya){if(ya.estado==='falla'){ya.estado='espera';ya.f=f}continue}
+    cola.push({clave,f,nombre:f.name,tam:f.size,cuenta:en,carpeta:k,ref,estado:'espera',hay:0,nace:Date.now()+n++})}while(andando<2&&cola.some(x=>x.estado==='espera'))obrero()}
+function enviar(x,desde){return new Promise((si,no)=>{const r=new XMLHttpRequest,trozo=x.f.slice(desde,desde+PARTE);
+  r.open('POST',`/api/${x.cuenta}/trozo?`+new URLSearchParams({clave:x.clave,nombre:x.nombre,tipo:x.f.type,tam:x.tam,carpeta:x.carpeta,ref:x.ref?1:0,desde}));r.setRequestHeader('X-Estudio','1');r.setRequestHeader('Content-Type','application/octet-stream');
+  let ult=Date.now();const vigila=setInterval(()=>{if(Date.now()-ult>45e3)r.abort()},3e3);r.onloadend=()=>clearInterval(vigila);
+  r.upload.onprogress=e=>{ult=Date.now();x.hay=desde+Math.min(e.loaded,trozo.size);avance(x)};
+  r.onload=()=>{let j={};try{j=JSON.parse(r.responseText)}catch{}if(r.status===200)return si(j.hay);if(j.entrar)pedirCodigo();no(Object.assign(Error(j.error||'El PC no pudo recibirlo'),{fijo:r.status<500}))};
+  r.onerror=r.onabort=()=>no(Error('sin conexión'));r.send(trozo)})}
+async function obrero(){andando++;try{luz??=await navigator.wakeLock?.request('screen').catch(()=>null)}catch{}
+  for(let x;x=cola.find(y=>y.estado==='espera');){x.estado='subiendo';cambio();let fallas=0,hay=0;
+    for(;;){try{const antes=hay;hay=x.hay=await enviar(x,hay);x.estado='subiendo';fallas=0;ritmoRed.push([Date.now(),Math.max(0,hay-antes)]);if(hay>=x.tam){x.estado='enviado';break}}
+      catch(e){if(e.fijo||!x.f){x.estado='falla';x.error=e.message;break}try{await x.f.slice(hay,hay+1).arrayBuffer()}catch{x.estado='falla';x.error='El iPhone ya no lo tiene a mano. Elígelo de nuevo y sigue donde iba';break}x.estado='sinred';cambio();fallas++;await new Promise(r=>setTimeout(r,Math.min(15e3,1500*fallas)))}}
+    x.f=x.estado==='falla'?x.f:null;cambio()}
+  andando--;if(!andando){luz?.release?.();luz=null;cambio();cargar().catch(()=>{})}}
+function totales(){const xs=cola.filter(x=>x.estado!=='falla'),t=xs.reduce((a,x)=>a+x.tam,0),h=xs.reduce((a,x)=>a+(x.estado==='enviado'?x.tam:x.hay),0);
+  ritmoRed=ritmoRed.filter(r=>Date.now()-r[0]<3e4);const vel=ritmoRed.length>2?ritmoRed.reduce((a,r)=>a+r[1],0)/Math.max(2e3,Date.now()-ritmoRed[0][0]):0;return {t,h,pct:t?Math.floor(100*h/t):100,falta:vel?(t-h)/vel:0}}
+const minutos=ms=>ms<6e4?'menos de 1 minuto':`unos ${cuantas(Math.round(ms/6e4),'minuto','minutos')}`;
+function pestana(){const b=$('nav [data-v=carga]'),a=vivos().length;b.hidden=!(a||subs.length||cola.length||esperando||v==='carga');b.querySelector('span').textContent=a?totales().pct+'%':'Carga'}
+let tic=0;function avance(x){if(Date.now()-tic<150)return;tic=Date.now();pestana();if(v!=='carga')return;const f=vista.querySelector(`[data-sube="${x.clave}"]`);if(f){const g=f.querySelector('progress');if(g)g.value=100*x.hay/x.tam;const s=f.querySelector('span');if(s)s.textContent=estadoDe(x)[0]}resumenCarga()}
+function resumenCarga(){const r=vista.querySelector('#resumen');if(r)r.innerHTML=resumen()}
+function cambio(){pestana();if(v==='carga'&&!$('#hoja').open)pintar()}
+const DICE={espera:'En espera',sinred:'Sin conexión con el PC. Sigue solo cuando vuelva',enviado:'En el PC, en cola',recibido:'En el PC, en cola',revisando:'El PC lo está revisando…',disponible:'Listo para usar',repetida:'Ya lo tenías',parecida:'Muy parecida a otra, apartada',borrosa:'Borrosa, apartada',en_instagram:'Ya está en tu Instagram',error:'No se pudo leer',aprendido:'Referencia aprendida'};
+function estadoDe(x){if(x.estado==='subiendo')return x.f?[`Subiendo ${Math.floor(100*x.hay/x.tam)}% de ${peso(x.tam)}`,'sube']:Date.now()/1000-x.movida<90?['Subiendo desde otro dispositivo','sube']:['Quedó a medias. Elígelo de nuevo y sigue donde iba','mal'];
+  if(x.estado==='falla')return [x.error,'mal'];return [DICE[x.estado]||x.estado,['disponible','aprendido'].includes(x.estado)?'bien':x.estado==='error'?'mal':'']}
+function filasCarga(){const s=new Map(subs.map(x=>[x.clave,x])),mios=cola.filter(x=>x.cuenta===cuenta).map(x=>x.estado==='enviado'&&s.has(x.clave)?s.get(x.clave):x),ids=new Set(mios.map(x=>x.clave));
+  const peso_={subiendo:0,sinred:0,falla:1,revisando:2,espera:3,enviado:4,recibido:4};return [...mios,...subs.filter(x=>!ids.has(x.clave))].sort((a,b)=>(peso_[a.estado]??5)-(peso_[b.estado]??5))}
+function resumen(){const xs=filasCarga(),sub_=vivos().length,pc=xs.filter(x=>['enviado','recibido','revisando'].includes(x.estado)).length,ok=xs.filter(x=>['disponible','aprendido'].includes(x.estado)).length,mal=xs.filter(x=>['falla','error'].includes(x.estado)).length;
+  if(sub_){const q=totales();return `<div class="total">${q.pct}%</div><progress max="100" value="${q.pct}"></progress><p class="suave" style="margin-top:10px">${sub_===1?'Falta 1 archivo':`Faltan ${sub_} archivos`} por subir, ${peso(q.t-q.h)}${q.falta>0?`. Quedan ${minutos(q.falta)}`:''}.</p><p class="suave chico">Deja Estudio abierta. Si sales, sigue donde quedó cuando vuelvas.</p>`}
+  if(pc)return `<div class="total">${xs.length-pc} de ${xs.length}</div><p class="suave" style="margin-top:6px">Ya llegó todo al PC y los está revisando. Puedes cerrar la app.</p>`;
+  return `<div class="total">${ok} ${ok===1?'listo':'listos'}</div><p class="suave" style="margin-top:6px">${mal?`${cuantas(mal,'archivo no se pudo usar','archivos no se pudieron usar')}. `:''}Todo terminó.</p>`}
+function pantallaCarga(){const xs=filasCarga();
+  if(esperando&&!vivos().length)return `<div class="cargando">${FLOR}<p style="color:var(--tinta)">Tu iPhone está preparando los archivos</p><p class="chico" style="max-width:300px;margin:0 auto">Los baja de iCloud y los convierte antes de entregarlos. Con videos puede tardar varios minutos. Deja la pantalla abierta.</p></div>`;
+  if(!xs.length)return vacio('Nada en camino','Aquí ves el avance de cada archivo que subas.','<button class="fuerte" data-subir>Subir</button>');
+  const caidas=cola.some(x=>x.estado==='falla'),listos=xs.some(x=>!x.referencia&&!x.ref&&['disponible','repetida'].includes(x.estado));
+  return `<div id="resumen">${resumen()}</div><div class="fila" style="margin:14px 0 18px">${caidas?'<button class="fuerte" data-otravez>Reintentar</button>':''}${listos?`<button class="${caidas||vivos().length?'':'fuerte'}" data-organizar>Organizar en carpetas</button>`:''}${vivos().length?'':'<button data-limpiar>Limpiar lista</button>'}</div>
+  ${xs.slice(0,200).map(x=>{const [d,c]=estadoDe(x),vid=/\.(mov|mp4|m4v)$/i.test(x.nombre);return `<div class="sube" data-sube="${x.clave}"><i>${x.sha?`<img src="${mini(x.sha)}" alt="" loading="lazy">`:vid?'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="6" width="12" height="12" rx="3"/><path d="M15.500 11l5-3v8l-5-3z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="14" rx="3.500"/><path d="M4 16l4.500-4.500 4 4 2.500-2.500 5 5"/></svg>'}</i><div><b>${esc(x.nombre)}</b><span class="chico ${c==='mal'?'aviso':c==='bien'?'lista':'suave'}">${esc(d)}</span>${c==='sube'&&x.f?`<progress max="100" value="${100*x.hay/x.tam}"></progress>`:''}</div>${x.estado==='espera'?`<button data-saca="${x.clave}">Quitar</button>`:''}</div>`}).join('')}`}
+async function verSubs(){if(!cuenta)return;const en=cuenta,x=await api(`${en}/subidas`);if(en!==cuenta)return;const igual=JSON.stringify(x)===JSON.stringify(subs);subs=x;
+  const s=new Map(x.map(y=>[y.clave,y]));cola=cola.filter(y=>!(y.cuenta===en&&y.estado==='enviado'&&s.has(y.clave)&&!['recibido','revisando','subiendo'].includes(s.get(y.clave).estado)));pestana();if(!igual&&v==='carga'&&!$('#hoja').open&&!vivos().length)pintar()}
+setInterval(()=>{if(!document.hidden&&(v==='carga'||cola.length||subs.some(x=>['recibido','revisando'].includes(x.estado))))verSubs().catch(()=>{})},2500);
+$('#subir').addEventListener('change',e=>{const fs=[...e.target.files],{k,ref}=destino;esperando=false;e.target.value='';if(fs.length){encolar(fs,cuenta,k,ref);if(v!=='carga')ir_('carga');else cambio()}else if(v==='carga')pintar()});
+$('#subir').addEventListener('cancel',()=>{esperando=false;pestana();if(v==='carga')subs.length||cola.length?pintar():ir_('inicio')});
+$('#refv').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';if(fs.length){encolar(fs,cuenta,0,true);ir_('carga')}});
+document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&andando&&(!luz||luz.released))luz=await navigator.wakeLock?.request('screen').catch(()=>null)});
+addEventListener('beforeunload',e=>{if(vivos().length)e.preventDefault()});
 async function chica(f){      // basta una copia pequeña para medir el estilo
   try{const b=await createImageBitmap(f),e=Math.min(1,900/Math.max(b.width,b.height)),k=document.createElement('canvas');k.width=b.width*e;k.height=b.height*e;k.getContext('2d').drawImage(b,0,0,k.width,k.height);return await new Promise(r=>k.toBlob(r,'image/jpeg',.9))||f}catch{return f}}
 $('#ref').addEventListener('change',async e=>{const fs=[...e.target.files].slice(0,40);e.target.value='';if(!fs.length)return;
@@ -541,7 +580,7 @@ $('#zip').addEventListener('change',async e=>{const f=e.target.files[0];e.target
 async function buscar(ya){nueva=(await api('novedad'+(ya?'?ya=1':''))).nueva;const n=$('#nueva');n.hidden=!nueva;
   if(nueva)n.innerHTML=`<b>Hay una versión nueva: ${nueva.version}</b><p class="suave chico">${esc(nueva.novedades)}</p><button class="fuerte" data-nueva="instalar">Actualizar</button>`}
 document.addEventListener('click',async e=>{const q=e.target.dataset?.nueva;if(!q)return;e.stopPropagation();
-  if(q==='instalar'){if(sub?.fase==='subiendo')return decir('Espera a que terminen de subir tus fotos');return instalar({})}
+  if(q==='instalar'){if(vivos().length)return decir('Espera a que terminen de subir tus archivos');return instalar({})}
   try{decir('Buscando…');await buscar(true);decir(nueva?`Hay una versión ${nueva.version}`:'Ya tienes la última versión');pintar()}catch(x){decir(x.message)}},true);
 async function instalar(d){
   try{decir('Descargando y revisando la versión…');await api('actualizar',d);$('#nueva').hidden=true;
@@ -553,11 +592,11 @@ function pedirCodigo(){if($('#cod'))return;document.body.classList.add('fuera');
   $('#puerta').onsubmit=async e=>{e.preventDefault();try{await api('entrar',{codigo:$('#cod').value});location.reload()}catch(x){decir(x.message)}}}
 $('nav').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;b.blur();if(b.dataset.v===v&&!abierto&&carp===null)return scrollTo({top:0,behavior:'smooth'});ir_(b.dataset.v)});
 $('#cuentas').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.dataset.id===cuenta)return;cuenta=b.dataset.id;try{localStorage.cuenta=cuenta}catch{}marcar();
-  medios=[];est=ini=inf=undefined;abierto=null;semana=null;scrollTo(0,0);carps=[];carp=null;sel=[];vista.innerHTML=cargandoYa();document.body.classList.remove('detalle','eligiendo');cargar(true).catch(x=>decir(x.message))});
+  medios=[];est=ini=inf=undefined;abierto=null;semana=null;scrollTo(0,0);carps=[];carp=null;sel=[];subs=[];verSubs().catch(()=>{});vista.innerHTML=cargandoYa();document.body.classList.remove('detalle','eligiendo');cargar(true).catch(x=>decir(x.message))});
 const marcar=()=>document.querySelectorAll('#cuentas button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===cuenta));
 async function listar(){const cs=await api('cuentas');if(!cs.length)throw Error('No tienes cuentas en esta app');let g;try{g=localStorage.cuenta}catch{}cuenta=(cs.find(c=>c.id===(cuenta||g))||cs[0]).id;
   const s=$('#cuentas');s.innerHTML=cs.map(c=>`<button data-id="${c.id}"><span>${esc(c.nombre)}</span></button>`).join('');s.hidden=cs.length<2;document.body.classList.toggle('varias',cs.length>1);marcar()}
-(async()=>{for(;;){try{dueno=(await api('yo')).dueno;await listar();await cargar(true);try{if(sessionStorage.actualizada){delete sessionStorage.actualizada;decir('Listo: ahora tienes la versión '+version)}}catch{}break}
+(async()=>{for(;;){try{dueno=(await api('yo')).dueno;await listar();await cargar(true);verSubs().catch(()=>{});try{if(sessionStorage.actualizada){delete sessionStorage.actualizada;decir('Listo: ahora tienes la versión '+version)}}catch{}break}
   catch(e){if($('#cod'))return;vista.innerHTML=cargandoYa('Conectando con el PC…');await new Promise(r=>setTimeout(r,3000))}}
   setInterval(()=>document.hidden||cargar().catch(()=>{}),6000);buscar().catch(()=>{});setInterval(()=>document.hidden||buscar().catch(()=>{}),6e5);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){cargar().catch(()=>{});buscar().catch(()=>{})}})})();

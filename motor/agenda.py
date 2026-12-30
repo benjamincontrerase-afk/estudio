@@ -109,10 +109,10 @@ def _elegir(cuenta, con, formato, carpeta=0):
     return [grupo[-1]["id"]] if formato == "historia" else [f["id"] for f in grupo[:n]]
 
 
-def _turno_de_carpetas(con):
+def _turno_de_carpetas(cuenta, con):
     """Primero la carpeta que lleva más tiempo sin una propuesta, así ninguna acapara la semana."""
     ultima = dict(con.execute("SELECT carpeta, max(id) FROM posts GROUP BY carpeta").fetchall())
-    return sorted([0] + [r[0] for r in con.execute("SELECT id FROM carpetas WHERE archivada=0 AND auto=1")], key=lambda c: ultima.get(c, 0))
+    return sorted([0] * bool(instagram.ajustes(cuenta).get("general_auto", True)) + [r[0] for r in con.execute("SELECT id FROM carpetas WHERE archivada=0 AND auto=1")], key=lambda c: ultima.get(c, 0))
 
 
 def crear(cuenta, con, formato, medios, carpeta):
@@ -167,7 +167,7 @@ def proponer(cuenta):
                 if falta[formato] <= 0:
                     continue
                 medios = carpeta = None
-                for carpeta in _turno_de_carpetas(con):
+                for carpeta in _turno_de_carpetas(cuenta, con):
                     medios = _elegir(cuenta, con, formato, carpeta)
                     if medios:
                         break
