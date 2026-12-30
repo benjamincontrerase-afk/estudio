@@ -7,11 +7,12 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
 from motor import acceso, agenda, aprendizaje, arranque, base, buffer, captions, edicion, estilo, ingesta, instagram, kit, lugar, tailscale, version, video
@@ -129,18 +130,31 @@ def recepcion():
 
 
 # ---------- API ----------
+SOLO_DUENO = {"actualizar", "activar_enlace", "cambiar_arranque", "clave_claude", "ver_personas", "agregar_persona", "quitar_persona"}
+
+
 @app.before_request
 def proteger():
     if not request.path.startswith("/api/") or request.path == "/api/version":
         return None
     # El Atajo del iPhone solo puede subir archivos, con su propia llave.
-    if request.method == "POST" and request.path.endswith("/subir") and acceso.igual(request.headers.get("X-Llave"), acceso.llave_subida()):
-        return None
+    cuenta = (request.view_args or {}).get("c")
+    if request.endpoint == "subir" and request.headers.get("X-Llave"):
+        g.persona = acceso.quien("llave", request.headers["X-Llave"])
+        return None if g.persona and acceso.puede(g.persona, cuenta) else (jsonify(error="Esa llave no sirve para esta cuenta"), 401)
     # Una página ajena no puede mandar este encabezado: evita que otro sitio dé órdenes a la app.
     if request.method != "GET" and request.headers.get("X-Estudio") != "1":
         abort(403)
-    if request.path != "/api/entrar" and not acceso.igual(request.cookies.get("estudio"), acceso.sesion()):
+    if request.endpoint == "entrar":
+        return None
+    g.persona = acceso.quien("sesion", request.cookies.get("estudio"))
+    if not g.persona:
         return jsonify(error="Falta el código", entrar=True), 401
+    if cuenta is not None and not acceso.puede(g.persona, cuenta):
+        return jsonify(error="No existe"), 404
+    if request.endpoint in SOLO_DUENO and not g.persona["dueno"]:
+        return jsonify(error="Eso lo maneja quien tiene la app en su PC"), 403
+    return None
 
 
 @app.errorhandler(KeyError)
@@ -191,6 +205,8 @@ def publicando(cuenta):
 @app.get("/api/novedad")
 def novedad():
     """Consulta GitHub. Va aparte para que una conexión lenta no frene las pantallas."""
+    if not g.persona["dueno"]:
+        return jsonify(nueva=None)
     return jsonify(nueva=version.disponible(30 if request.args.get("ya") else 600))
 
 
@@ -205,6 +221,42 @@ def activar_enlace(cual):
 def cambiar_arranque():
     arranque.cambiar((request.get_json(silent=True) or {}).get("activo") is True)
     return jsonify(activo=arranque.estado())
+
+
+@app.get("/api/yo")
+def yo():
+    return jsonify(nombre=g.persona["nombre"], dueno=g.persona["dueno"])
+
+
+@app.get("/api/personas")
+def ver_personas():
+    nombres = {i: base.Cuenta(i).perfil["nombre"] for i in base.ids()}
+    return jsonify([dict(id=p["id"], nombre=p["nombre"], codigo=p["codigo"], todas=p.get("todas", False), cuentas=[nombres[c] for c in p["cuentas"] if c in nombres])
+                    for p in acceso.personas() if not p["dueno"]])
+
+
+@app.post("/api/personas")
+def agregar_persona():
+    d = request.get_json(silent=True) or {}
+    nombre, titulo, tema = (str(d.get(k, "")).strip()[:n] for k, n in (("nombre", 40), ("cuenta", 40), ("tema", 200)))
+    molde = {"nutricion": "nutricion.toml", "animales": "pajaros.toml", "otro": "perfil.toml"}.get(d.get("tipo"))
+    if not nombre or not titulo or not molde:
+        raise ValueError("Falta el nombre de la persona o el de la cuenta")
+    raiz = re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", titulo).encode("ascii", "ignore").decode().lower()).strip("-")[:30] or "cuenta"
+    id_, n = raiz, 2
+    while (base.CUENTAS / id_).exists():
+        id_, n = f"{raiz}-{n}", n + 1
+    if len(acceso.personas()) >= 6:
+        raise ValueError("Ya hay 6 personas en la app")
+    nueva_cuenta(id_, molde, nombre=titulo, **({"tema": tema} if tema else {}))
+    persona = acceso.agregar(nombre, [id_], d.get("compartir") is True)
+    return jsonify(codigo=persona["codigo"], cuenta=id_)
+
+
+@app.post("/api/personas/<pid>/quitar")
+def quitar_persona(pid):
+    acceso.quitar(pid)
+    return jsonify(ok=True)
 
 
 @app.post("/api/claude")
@@ -226,7 +278,7 @@ def pantalla_inicio(c):
     return jsonify(puede=puede, buffer=bool(buffer.acceso(cuenta)), ejemplos=instagram.ajustes(cuenta).get("ejemplos", []),
                    instagram=dict(usuario=usuario, aviso=ig.get("aviso", "")), auto=instagram.ajustes(cuenta)["auto"],
                    privado=t["privado"], publico=t["publico"], tailscale=t["instalado"], ia=captions.disponible(), medios=total,
-                   llave=acceso.llave_subida(), arranque=arranque.estado(), version=version.actual(), video=VIDEO[0], elegida=bool(instagram.ajustes(cuenta).get("semanal")),
+                   llave=g.persona["llave"], dueno=g.persona["dueno"], arranque=arranque.estado(), version=version.actual(), video=VIDEO[0], elegida=bool(instagram.ajustes(cuenta).get("semanal")),
                    estilo={k: (estilo.leer(cuenta) or {}).get(k) for k in ("n", "origen")},
                    aviso=aviso.read_text("utf-8") if aviso.is_file() else "")
 
@@ -307,7 +359,9 @@ def ver_post(cuenta, con, p):
 
 @app.get("/api/cuentas")
 def cuentas():
-    return jsonify([dict(id=i, nombre=base.Cuenta(i).perfil["nombre"]) for i in base.ids()])
+    ajenas = {c for p in acceso.personas() if p["id"] != g.persona["id"] for c in p["cuentas"]}
+    mias = sorted((i for i in base.ids() if acceso.puede(g.persona, i)), key=lambda i: (i not in g.persona["cuentas"], i in ajenas, i))
+    return jsonify([dict(id=i, nombre=base.Cuenta(i).perfil["nombre"]) for i in mias])   # la propia primero
 
 
 @app.get("/api/<c>/estado")
@@ -323,7 +377,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   ia=captions.disponible(), entrada=cuenta.entrada.is_dir(),
+                   ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
 
@@ -543,12 +597,17 @@ def registrar():
     print(time.strftime("--- %Y-%m-%d %H:%M:%S inicio, versión"), version.actual())
 
 
-def nueva_cuenta(id_, molde="perfil.toml"):
+def nueva_cuenta(id_, molde="perfil.toml", **cambios):
     destino = base.CUENTAS / id_
     if destino.exists():
         sys.exit("Esa cuenta ya existe")
     destino.mkdir()
     shutil.copy(base.CUENTAS / "_molde" / molde, destino / "perfil.toml")
+    ruta = destino / "perfil.toml"
+    texto = ruta.read_text("utf-8")
+    for campo, valor in cambios.items():      # las comillas y escapes de JSON son válidos en TOML
+        texto = re.sub(rf"(?m)^{campo} = .*$", lambda _: f"{campo} = {json.dumps(valor, ensure_ascii=False)}", texto, count=1)
+    ruta.write_text(texto, "utf-8")
     base.Cuenta(id_).preparar()
     print(f"Lista. Edita cuentas/{id_}/perfil.toml")
 

@@ -2,6 +2,7 @@
 nombre = "Pájaros"
 idioma = "español"
 tema = "Fotografía de aves"
+animales = true
 
 # Cómo suena la cuenta. Por ahora es un punto de partida: lo afinamos con tus captions.
 voz = "Cercana y curiosa, de alguien que sale a mirar aves. Frases cortas. Sin sonar a enciclopedia."

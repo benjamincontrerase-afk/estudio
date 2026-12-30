@@ -8,3 +8,4 @@ respaldo/
 cuentas/*
 !cuentas/_molde/
 lugares.json
+personas.*

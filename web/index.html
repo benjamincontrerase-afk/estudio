@@ -76,6 +76,10 @@ code{font-size:14px;background:var(--fondo);border-radius:6px;padding:2px 6px;ov
 .filtros{display:flex;gap:8px;overflow-x:auto;padding-bottom:12px}.filtros button{min-height:40px;font-size:14px}
 nav{position:fixed;inset:auto 0 0;background:var(--panel);border-top:1px solid var(--linea);padding-bottom:env(safe-area-inset-bottom)}
 nav div{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
+#cuentas{max-width:560px;margin:0 auto;padding:8px 16px 4px;display:flex;gap:8px;overflow-x:auto}#cuentas[hidden]{display:none}
+nav #cuentas button{flex:1 0 auto;max-width:70vw;min-height:44px;padding:0 14px;border-radius:12px;background:var(--fondo)}nav #cuentas span{overflow:hidden;text-overflow:ellipsis}
+nav #cuentas [aria-pressed=true]{background:var(--acento);color:var(--sobre)}
+body.varias{padding-bottom:calc(140px + env(safe-area-inset-bottom))}body.varias #mensaje{bottom:calc(132px + env(safe-area-inset-bottom))}
 nav button{background:none;border:0;border-radius:0;min-height:60px;padding:0;color:var(--suave);font-size:14px}
 nav [aria-current=page]{color:var(--acento);box-shadow:inset 0 3px var(--acento)}
 body.fuera nav,body.fuera header label{display:none}
@@ -88,7 +92,7 @@ body.fuera nav,body.fuera header label{display:none}
 </style>
 </head>
 <body>
-<header><div style="flex:1"><h1 id="titulo">Estudio</h1><span id="ver" class="suave chico"></span></div><select id="cuenta" aria-label="Cuenta" style="width:auto" hidden></select>
+<header><div style="flex:1"><h1 id="titulo">Estudio</h1><span id="ver" class="suave chico"></span></div>
 <label class="boton fuerte" style="margin:0;font-size:16px" for="subir">Subir</label>
 <input id="subir" type="file" multiple accept="image/jpeg,image/png,image/webp,video/*" style="position:absolute;opacity:0;width:1px;height:1px;padding:0">
 <input id="ref" type="file" multiple accept="image/jpeg,image/png,image/webp" aria-label="Fotos ya editadas" tabindex="-1" style="position:absolute;opacity:0;width:1px;height:1px;padding:0">
@@ -98,15 +102,15 @@ body.fuera nav,body.fuera header label{display:none}
 <section id="panel" aria-live="polite" hidden></section>
 <main id="vista"></main>
 <div id="mensaje" role="status"></div>
-<nav aria-label="Secciones"><div>
+<nav aria-label="Secciones"><p id="cuentas" role="group" aria-label="Cuenta" hidden></p><div>
 <button data-v="inicio">Inicio</button><button data-v="revisar">Revisar</button><button data-v="agenda">Agenda</button><button data-v="fotos">Fotos</button><button data-v="kpis">KPIs</button>
 </div></nav>
 <script>
 const $=s=>document.querySelector(s), vista=$('#vista'), NOMBRE={carrusel:'Carrusel',reel:'Reel',historia:'Historia'};
 const TITULO={inicio:'Inicio',revisar:'Revisar',agenda:'Agenda',fotos:'Fotos',kpis:'KPIs'};
-let abierto=null, semana=null, relojSemana;
+let dueno=true, gente=[], abierto=null, semana=null, relojSemana;
 let cuenta, est, inf, ini, version, nueva=null, medios=[], v='inicio', filtro='libres', firma='';
-const ENFOQUE={pregunta:'una pregunta para responder',reto:'un reto visual',comportamiento:'qué está haciendo el ave',detalle:'un detalle que nadie nota',humor:'humor ligero',contemplativo:'pocas palabras'};
+const ENFOQUE={pregunta:'una pregunta para responder',reto:'un reto visual',comportamiento:'qué está pasando en la foto',detalle:'un detalle que nadie nota',humor:'humor ligero',contemplativo:'pocas palabras'};
 const CIFRA={alcance:'Alcance',envios:'Envíos',guardados:'Guardados',me_gusta:'Me gusta',comentarios:'Comentarios'};
 const esc=t=>String(t??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const cuando=t=>new Date(t*1000).toLocaleString('es',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
@@ -146,7 +150,7 @@ function tarjeta(p){
   return `<article class="post" data-id="${p.id}">${cinta(p,true)}<div class="cuerpo">
   <div class="titulo"><span>${NOMBRE[p.formato]}</span><span class="suave chico">${p.medios.length>1?p.medios.length+' fotos':p.medios[0]?.tipo==='video'?'video':'1 foto'}</span></div>
   ${p.angulo?`<p class="suave chico" style="margin:4px 0 0">Enfoque: ${esc(ENFOQUE[p.angulo])}</p>`:''}
-  ${animales(p)}${lugares(p)}
+  ${est.animales?animales(p):''}${lugares(p)}
   ${historia?'':`${p.formato==='reel'?`<label for="g${p.id}">Texto en pantalla</label><input id="g${p.id}" data-c="gancho" maxlength="80" value="${esc(p.gancho)}">`:''}
   <label for="c${p.id}">Caption</label>${p.opciones.length>1?`<div class="opciones">${p.opciones.map((o,i)=>`<button data-a="opcion" data-i="${i}" aria-pressed="${o===p.caption}">Opción ${i+1}</button>`).join('')}</div>`:''}
   <textarea id="c${p.id}" data-c="caption" maxlength="2200">${esc(p.caption)}</textarea>
@@ -159,11 +163,22 @@ function tarjeta(p){
 
 const copia=t=>`<div class="copiar"><code>${esc(t)}</code><button data-copia="${esc(t)}">Copiar</button></div>`;
 const paso=(id,ok,t,s,d)=>`<details class="paso ${ok?'ok':''}" id="${id}"><summary><i></i><span><b>${t}</b><span class="suave chico">${s}</span></span></summary><div class="dentro">${d}</div></details>`;
+const invitacion=(p,n)=>`Entra a Estudio desde Safari, con Tailscale prendido: ${n.privado||'(activa primero el enlace en Inicio)'}\nTu código: ${p.codigo.slice(0,4)} ${p.codigo.slice(4)}`;
+function personas(n){return paso('p-gente',gente.length,'Personas',gente.length?`${gente.map(p=>esc(p.nombre)).join(', ')} también ${gente.length>1?'usan':'usa'} la app`:'Dale acceso a alguien más, con su propia cuenta',`
+  ${gente.map(p=>`<div style="margin-bottom:16px"><b>${esc(p.nombre)}</b><div class="suave chico">${p.todas?'Ve todas las cuentas':`Solo ve ${p.cuentas.map(esc).join(', ')}`}. Código ${p.codigo.slice(0,4)} ${p.codigo.slice(4)}</div><div class="fila" style="margin-top:8px"><button data-copia="${esc(invitacion(p,n))}">Copiar invitación</button><button data-quitar="${p.id}" data-nombre="${esc(p.nombre)}">Quitar</button></div></div>`).join('')}
+  <p>Con más de una cuenta aparece un selector abajo. La clave de Claude es una sola y su consumo lo pagas tú.</p>
+  <label for="gn">Nombre de la persona</label><input id="gn" maxlength="40" autocomplete="off">
+  <label for="gc">Nombre de su cuenta</label><input id="gc" maxlength="40" autocomplete="off">
+  <label for="gt">De qué trata</label><select id="gt"><option value="nutricion">Nutrición</option><option value="animales">Animales y naturaleza</option><option value="otro">Otro tema</option></select>
+  <label for="gd">Detalle del tema (opcional)</label><input id="gd" maxlength="200" autocomplete="off">
+  <label style="display:flex;gap:10px;align-items:center;font-weight:400;min-height:44px"><input type="checkbox" id="gs" checked style="width:22px;height:22px;flex:none;min-height:0">Puede ver y publicar en todas las cuentas</label>
+  <div class="fila"><button class="fuerte" data-agregar>Dar acceso</button></div>
+  <p class="suave chico" style="margin-top:12px">Su celular también necesita Tailscale. En <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">tu panel de Tailscale</a>, busca este PC, toca los tres puntos y luego Share, y mándale ese enlace.</p>`)}
 const V={
  inicio(){const n=ini,ig=n.instagram,faltan=[n.privado,ig.usuario,n.puede,n.medios].filter(x=>!x).length;
   return `<p class="suave">${faltan?`${faltan===1?'Falta 1 paso':`Faltan ${faltan} pasos`} para que publique sola. No son obligatorios: con tus fotos ya puedes revisar y compartir a mano.`:'Todo lo necesario está conectado.'}</p><button class="${n.medios?'fuerte':''}" data-ir="revisar" style="width:100%;margin-bottom:14px">${est.posts.filter(p=>p.estado==='propuesto').length?'Revisar propuestas':'Ir a Revisar'}</button>${n.aviso?`<p class="aviso">${esc(n.aviso)}</p>`:''}${ig.aviso?`<p class="aviso">${esc(ig.aviso)}</p>`:''}
   ${paso('p-celu',n.privado,'En tu celular',n.privado?'Enlace activo':'Activa el enlace para abrirla fuera del PC',n.privado?`<p>Ábrelo en Safari con Tailscale activo y toca Compartir, Agregar a inicio. Este enlace no cambia con las actualizaciones.</p>${copia(n.privado)}`:`<p>Crea un enlace privado: solo entran tus dispositivos con Tailscale.</p><button class="fuerte" data-enlace="privado">Activar</button>`)}
-  ${n.arranque===null?'':paso('p-arr',n.arranque,'Abrir sola',n.arranque?'Se abre al prender el PC':'Que se abra al prender el PC',`<p>Se abre minimizada cuando el PC prende y entras a tu sesión de Windows.</p><button class="${n.arranque?'':'fuerte'}" data-arranque="${n.arranque?'':'1'}">${n.arranque?'Desactivar':'Activar'}</button>`)}
+  ${!n.dueno||n.arranque===null?'':paso('p-arr',n.arranque,'Abrir sola',n.arranque?'Se abre al prender el PC':'Que se abra al prender el PC',`<p>Se abre minimizada cuando el PC prende y entras a tu sesión de Windows.</p><button class="${n.arranque?'':'fuerte'}" data-arranque="${n.arranque?'':'1'}">${n.arranque?'Desactivar':'Activar'}</button>`)}
   ${paso('p-ig',ig.usuario,'Instagram',ig.usuario?'Conectado como @'+esc(ig.usuario):'Conecta tu cuenta sin dar tu contraseña',ig.usuario?`<button data-ig="salir">Desconectar</button>`:`
    <p>Se conecta con <b>Buffer</b>, un servicio gratuito que publica en Instagram por ti. No necesita Facebook. Más cómodo en el computador.</p>
    <ol><li>En Instagram, cambia tu cuenta a creador o empresa si aún es personal.</li>
@@ -184,7 +199,8 @@ const V={
    <ol><li><b>Buscar fotos</b>: Álbum es <i>Para Instagram</i>, y Fecha de creación en los últimos 7 días.</li><li><b>Repetir con cada una</b> y dentro <b>Obtener contenido de URL</b>, con método POST y esta dirección:</li></ol>${copia((n.privado||location.origin)+`/api/${cuenta}/subir`)}
    <ol start="3"><li>Agrega un encabezado <code>X-Llave</code> con este valor:</li></ol>${copia(n.llave)}
    <ol start="4"><li>Cuerpo: Formulario, campo <code>archivo</code> de tipo Archivo, con <i>Ítem de repetición</i>.</li><li>En Automatización, haz que corra al conectar el cargador.</li></ol><p class="suave chico">Para fotos más antiguas usa el botón de arriba.</p>`)}
-  ${paso('p-ia',n.ia,'Claude como editor',n.ia?'Ordena, escribe y busca tendencias':'Que ordene, escriba y busque tendencias',n.ia?`<button data-claude="quitar">Quitar la clave</button>`:`
+  ${n.dueno?personas(n):''}
+  ${!n.dueno?'':paso('p-ia',n.ia,'Claude como editor',n.ia?'Ordena, escribe y busca tendencias':'Que ordene, escriba y busque tendencias',n.ia?`<button data-claude="quitar">Quitar la clave</button>`:`
    <ol><li>Entra a <a href="https://platform.claude.com" target="_blank" rel="noopener">la consola de Claude</a> y crea una cuenta. Es aparte de tu plan de Claude.</li><li>Agrega saldo. Con US$5 alcanza para empezar.</li><li>Crea una clave (API key), cópiala y pégala aquí.</li></ol><p class="suave chico">Se paga por uso. Se envían copias reducidas de tus fotos, con la zona aproximada y la fecha.</p><label for="cla">Clave</label><input id="cla" type="password" autocomplete="off"><div class="fila"><button class="fuerte" data-claude="guardar">Guardar</button></div>`)}
   ${paso('p-voz',n.ejemplos.length,'Mi voz',n.ejemplos.length?`${n.ejemplos.length} captions tuyos de ejemplo`:'Que los captions suenen a ti',`<p>Pega entre 3 y 10 captions tuyos que te gusten, separados por una línea en blanco.</p><textarea id="voz" aria-label="Captions de ejemplo" style="min-height:180px">${esc(n.ejemplos.join('\n\n'))}</textarea><div class="fila"><button class="fuerte" data-voz>Guardar</button></div>`)}
   ${paso('p-semana',n.elegida,'Tu semana',`${est.semanal.carrusel} posts, ${est.semanal.reel} reels y ${est.semanal.historia} historias`,`<p>Elige cuántas quieres por semana. La app las reparte en distintos días y horas.</p>${ritmo()}`)}
@@ -192,8 +208,8 @@ const V={
    <p>${n.estilo.n?'Las fotos nuevas se acercan a tu luz, contraste y color.':'Elige entre 9 y 20 fotos que ya editaste y te representen. Puedes usar fotos guardadas de tu propio Instagram.'} Solo se miden: no se guardan ni se publican.</p><label class="boton ${n.estilo.n?'':'fuerte'}" style="margin:0;font-size:16px" for="ref">${n.estilo.n?'Elegir otras fotos':'Elegir fotos editadas'}</label>${n.estilo.n?` <button data-olvidar>Dejar de usarla</button>`:''}`)}
   ${n.video?'':`<p class="aviso">El programa de video no abrió. Cierra y vuelve a abrir iniciar.bat; mientras tanto no hay reels.</p>`}
   <p class="suave chico">Lugares: © colaboradores de OpenStreetMap.</p>
-  <h2>Versión ${n.version}</h2>${nueva?`<p>${esc(nueva.novedades)}</p><button class="fuerte" data-nueva="instalar">Actualizar a la versión ${nueva.version}</button>`:`<p class="suave">Las versiones nuevas aparecen solas arriba, en cualquier pantalla.</p><button data-nueva="buscar">Buscar actualización</button>`}
-  <details style="margin-top:14px"><summary class="suave chico">Actualizar con un archivo</summary><label class="boton" style="margin:10px 0 0;font-size:16px" for="zip">Elegir estudio.zip</label></details>`},
+  <h2>Versión ${n.version}</h2>${!n.dueno?'<p class="suave">La actualiza quien tiene la app en su PC.</p>':`${nueva?`<p>${esc(nueva.novedades)}</p><button class="fuerte" data-nueva="instalar">Actualizar a la versión ${nueva.version}</button>`:`<p class="suave">Las versiones nuevas aparecen solas arriba, en cualquier pantalla.</p><button data-nueva="buscar">Buscar actualización</button>`}
+  <details style="margin-top:14px"><summary class="suave chico">Actualizar con un archivo</summary><label class="boton" style="margin:10px 0 0;font-size:16px" for="zip">Elegir estudio.zip</label></details>`}`},
  revisar(){const ps=est.posts.filter(p=>p.estado==='propuesto'), m=est.material;
   const bajo=m.gasto_semanal&&m.dias<4?`<p class="aviso">Quedan ${m.fotos} fotos libres y tu semana usa unas ${m.gasto_semanal}. Conviene subir más o bajar el ritmo en Agenda.</p>`:'';
   if(!ps.length&&est.cola)return `<h2>Preparando tus fotos</h2><p class="suave">El PC está revisando ${est.cola} ${est.cola===1?'archivo':'archivos'}. Las propuestas aparecen aquí solas.</p>`;
@@ -229,18 +245,18 @@ function aprendido(){
   ${inf.faltan.length?`<h2>Anotar resultados</h2><p class="suave">Cópialos de Estadísticas en Instagram. Lo que publique la app se mide solo.</p>${inf.faltan.slice(0,5).map(p=>`<div class="post" data-id="${p.id}"><div class="cuerpo"><div class="turno" style="padding-top:0"><img src="${mini(p.sha)}" alt=""><div><b>${NOMBRE[p.formato]}</b><div class="cap suave chico">${esc(p.caption||'Sin texto')}</div></div></div>
   <div class="cifras">${Object.entries(CIFRA).map(([k,t])=>`<div><label for="${k}${p.id}">${t}</label><input id="${k}${p.id}" data-c="${k}" type="number" inputmode="numeric" min="0"></div>`).join('')}</div><div class="fila"><button class="fuerte" data-a="metricas">Guardar resultados</button></div></div></div>`).join('')}`:''}`}
 
-function pintar(){$('#ver').textContent='Versión '+version;$('#titulo').textContent=TITULO[v];document.querySelectorAll('nav button').forEach(b=>b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+function pintar(){$('#ver').textContent='Versión '+version;$('#titulo').textContent=TITULO[v];document.querySelectorAll('nav [data-v]').forEach(b=>b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   const n=est.posts.filter(p=>p.estado==='propuesto').length;$('nav [data-v=revisar]').textContent=n?`Revisar ${n}`:'Revisar';if((v==='inicio'&&!ini)||(v==='kpis'&&!inf)){vista.innerHTML='<p class="suave">Cargando…</p>';return}const abiertos=[...vista.querySelectorAll('.paso[open]')].map(x=>x.id);vista.innerHTML=V[v]();abiertos.forEach(i=>document.getElementById(i)?.setAttribute('open',''))}
 let ocupada=false;
 async function cargar(forzar){if(ocupada&&!forzar)return;ocupada=true;try{await traer(forzar)}finally{ocupada=false}}
 async function traer(forzar){
-  const pide=v,[e,m,i,n]=await Promise.all([api(`${cuenta}/estado`),v==='fotos'?api(`${cuenta}/medios`):medios,v==='kpis'?api(`${cuenta}/informe`):inf,v==='inicio'?api(`${cuenta}/inicio`):ini]);
+  const pide=v+cuenta,[e,m,i,n,ge]=await Promise.all([api(`${cuenta}/estado`),v==='fotos'?api(`${cuenta}/medios`):medios,v==='kpis'?api(`${cuenta}/informe`):inf,v==='inicio'?api(`${cuenta}/inicio`):ini,v==='inicio'&&dueno?api('personas'):gente]);
   if(version&&e.version!==version)return location.reload();version=e.version;
-  if(pide!==v)return;
-  const f=JSON.stringify([e,m,i,n]);if(!forzar&&f===firma)return;
+  if(pide!==v+cuenta)return;
+  const f=JSON.stringify([e,m,i,n,ge]);if(!forzar&&f===firma)return;
   // No repintar encima de lo que estás escribiendo o viendo.
-  if(!forzar&&(semana||vista.querySelector('[data-sucio]')||(vista.contains(document.activeElement)&&document.activeElement.matches('input,textarea'))||[...vista.querySelectorAll('.paso input')].some(x=>x.value)||vista.querySelector('[data-escrito]')||[...vista.querySelectorAll('video')].some(x=>!x.paused)))return;
-  est=e;medios=m;inf=i;ini=n;firma=f;pintar()}
+  if(!forzar&&(semana||vista.querySelector('[data-sucio]')||(vista.contains(document.activeElement)&&document.activeElement.matches('input,textarea'))||[...vista.querySelectorAll('.paso input:not([type=checkbox])')].some(x=>x.value)||vista.querySelector('[data-escrito]')||[...vista.querySelectorAll('video')].some(x=>!x.paused)))return;
+  est=e;medios=m;inf=i;ini=n;gente=ge;firma=f;pintar()}
 const campos=a=>Object.fromEntries([...a.querySelectorAll('[data-c]')].map(x=>[x.dataset.c,x.value]));
 
 vista.addEventListener('input',e=>{if(e.target.id==='voz')e.target.dataset.escrito='';if(!('animal' in e.target.dataset))e.target.closest('.post')?.setAttribute('data-sucio','')});
@@ -253,9 +269,11 @@ vista.addEventListener('click',async e=>{
     if('arranque' in d){b.disabled=true;const r=await api('arranque',{activo:!!d.arranque});decir(r.activo?'Listo: se abrirá sola':'Ya no se abre sola');return await cargar(true)}
     if('volver' in d){abierto=null;b.blur();scrollTo(0,0);return pintar()}
     if('voz' in d){const r=await api(`${cuenta}/voz`,{texto:$('#voz').value});b.blur();$('#voz').removeAttribute('data-escrito');decir(r.n?`Guardados ${r.n} ejemplos`:'Sin ejemplos');return await cargar(true)}
+    if('agregar' in d){b.disabled=true;await api('personas',{nombre:$('#gn').value,cuenta:$('#gc').value,tipo:$('#gt').value,tema:$('#gd').value,compartir:$('#gs').checked});b.blur();decir('Listo. Copia la invitación y mándasela.');await listar();return await cargar(true)}
+    if(d.quitar){if(!confirm(`¿Quitar el acceso a ${d.nombre}? Su cuenta y sus fotos no se borran.`))return;await api(`personas/${d.quitar}/quitar`,{});decir('Acceso quitado');return await cargar(true)}
     if('olvidar' in d){await api(`${cuenta}/estilo`,{});decir('Listo: vuelve la edición suave');return await cargar(true)}
     if(d.r){semana={...(semana||est.semanal)};semana[d.r]=Math.max(0,Math.min(est.topes[d.r],semana[d.r]+ +d.d));pintar();clearTimeout(relojSemana);
-      relojSemana=setTimeout(async()=>{const m=semana;try{const r=await api(`${cuenta}/ritmo`,m);if(m===semana){semana=null;est.semanal=r.semanal;est.material=r.material;pintar()}}catch(x){semana=null;decir(x.message);pintar()}},900);return}
+      const m=semana,en=cuenta;relojSemana=setTimeout(async()=>{try{const r=await api(`${en}/ritmo`,m);if(m===semana){semana=null;est.semanal=r.semanal;est.material=r.material;pintar()}}catch(x){decir(x.message);if(m===semana){semana=null;pintar()}}},900);return}
     if(d.ir){return $(`nav [data-v=${d.ir}]`).click()}
     if(d.enlace||d.ig||d.claude||'auto' in d){b.disabled=true;
       if(d.enlace){decir('Activando…');await api(`enlace/${d.enlace}`,{});decir('Enlace activo')}
@@ -307,25 +325,25 @@ function panel(){const q=$('#panel');q.hidden=!sub;if(!sub)return;const s=sub,he
   q.innerHTML=`<b>${t}</b><progress max="100" value="${s.fase==='subiendo'?s.pct:s.fase==='revisando'?100*s.vistas/(s.ok||1):100}"></progress>${d?`<p class="chico">${d}</p>`:''}${s.malas.length&&s.fase!=='subiendo'?`<p class="aviso">${cuantas(s.malas.length,'no subió','no subieron')}: ${esc(s.error)}</p>`:''}
   ${s.fase==='fin'?`<div class="fila" style="margin-top:10px">${s.malas.length?'<button class="fuerte" data-p="otra">Reintentar</button>':'<button data-p="fotos">Ver fotos</button>'}<button data-p="cerrar">Cerrar</button></div>`:''}`}
 function mandar(f,avance){return new Promise((si,no)=>{const x=new XMLHttpRequest,d=new FormData;d.append('archivo',f);
-  x.open('POST',`/api/${cuenta}/subir`);x.setRequestHeader('X-Estudio','1');x.setRequestHeader('X-Lote',sub.id);x.timeout=15*6e4;
+  x.open('POST',`/api/${sub.cuenta}/subir`);x.setRequestHeader('X-Estudio','1');x.setRequestHeader('X-Lote',sub.id);x.timeout=15*6e4;
   let vivo=Date.now();const vigila=setInterval(()=>{if(Date.now()-vivo>45e3)x.abort()},3e3);x.onloadend=()=>clearInterval(vigila);x.onabort=()=>{conexion(false);no(Error('el PC no respondió'))};
   x.upload.onprogress=e=>{vivo=Date.now();e.lengthComputable&&avance(e.loaded/e.total)};
   x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch{}
     if(x.status===200)return j.recibidos?si():no(Object.assign(Error('ese tipo de archivo no sirve'),{fijo:1}));
     if(j.entrar)pedirCodigo();no(Object.assign(Error(j.error||`el PC respondió ${x.status}`),{fijo:x.status<500}))};
   x.onerror=()=>no(Error('se perdió la conexión con el PC'));x.ontimeout=()=>no(Error('tardó demasiado'));x.send(d)})}
-async function subir(fs){
+async function subir(fs,en=cuenta){
   if(!fs.length)return;if(sub&&sub.fase!=='fin')return decir('Espera a que termine la subida actual');
-  sub={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),fase:'subiendo',total:fs.length,ok:0,malas:[],pct:0,vistas:0,res:{},error:''};panel();
+  sub={cuenta:en,id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),fase:'subiendo',total:fs.length,ok:0,malas:[],pct:0,vistas:0,res:{},error:''};panel();
   try{luz=await navigator.wakeLock?.request('screen')}catch{}
   for(const f of fs){for(let i=0;;i++){try{
       await mandar(f,p=>{sub.pct=100*(sub.ok+sub.malas.length+p)/sub.total;const g=$('#panel progress');if(g)g.value=sub.pct});sub.ok++;break}
     catch(e){sub.error=e.message;if(e.fijo||i>=2){sub.malas.push(f);break}await new Promise(r=>setTimeout(r,2000*(i+1)))}}panel()}
   luz?.release?.();sub.fase='revisando';panel();
-  for(let i=0;sub.ok&&i<450;i++){try{sub.res=await api(`${cuenta}/lote/${sub.id}`);sub.vistas=Object.values(sub.res).reduce((a,b)=>a+b,0);panel();if(sub.vistas>=sub.ok)break}catch{}await new Promise(r=>setTimeout(r,2000))}
+  for(let i=0;sub.ok&&i<450;i++){try{sub.res=await api(`${sub.cuenta}/lote/${sub.id}`);sub.vistas=Object.values(sub.res).reduce((a,b)=>a+b,0);panel();if(sub.vistas>=sub.ok)break}catch{}await new Promise(r=>setTimeout(r,2000))}
   sub.fase='fin';panel();cargar().catch(()=>{})}
 $('#subir').addEventListener('change',e=>{const fs=[...e.target.files];e.target.value='';subir(fs)});
-$('#panel').addEventListener('click',e=>{const p=e.target.dataset.p;if(!p)return;const m=sub.malas;sub=null;panel();if(p==='otra')subir(m);if(p==='fotos'){v='fotos';filtro='libres';cargar(true)}});
+$('#panel').addEventListener('click',e=>{const p=e.target.dataset.p;if(!p)return;const m=sub.malas,en=sub.cuenta;sub=null;panel();if(p==='otra')subir(m,en);if(p==='fotos'){v='fotos';filtro='libres';cargar(true)}});
 addEventListener('beforeunload',e=>{if(sub?.fase==='subiendo')e.preventDefault()});
 async function chica(f){      // basta una copia pequeña para medir el estilo
   try{const b=await createImageBitmap(f),e=Math.min(1,900/Math.max(b.width,b.height)),k=document.createElement('canvas');k.width=b.width*e;k.height=b.height*e;k.getContext('2d').drawImage(b,0,0,k.width,k.height);return await new Promise(r=>k.toBlob(r,'image/jpeg',.9))||f}catch{return f}}
@@ -345,11 +363,15 @@ async function instalar(d){
     await new Promise(r=>setTimeout(r,5000));for(;;){try{await(await fetch('/api/version')).json();return location.reload()}catch{await new Promise(r=>setTimeout(r,2000))}}
   }catch(x){decir(x.message)}}
 function pedirCodigo(){if($('#cod'))return;document.body.classList.add('fuera');$('#titulo').textContent='Estudio';
-  vista.innerHTML=`<h2>Entra una vez en este dispositivo</h2><p class="suave">El código de 8 números está en la ventana de la app, en el PC.</p><form id="puerta"><label for="cod">Código</label><input id="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="9"><div class="fila"><button class="fuerte">Entrar</button></div></form>`;
+  vista.innerHTML=`<h2>Entra una vez en este dispositivo</h2><p class="suave">Escribe tu código de 8 números. Si la app está en tu PC, sale en su ventana; si te invitaron, viene en la invitación.</p><form id="puerta"><label for="cod">Código</label><input id="cod" inputmode="numeric" autocomplete="one-time-code" maxlength="9"><div class="fila"><button class="fuerte">Entrar</button></div></form>`;
   $('#puerta').onsubmit=async e=>{e.preventDefault();try{await api('entrar',{codigo:$('#cod').value});location.reload()}catch(x){decir(x.message)}}}
-$('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;v=b.dataset.v;abierto=null;scrollTo(0,0);b.blur();if(est)pintar();cargar(true).catch(x=>decir(x.message))});
-$('#cuenta').addEventListener('change',e=>{cuenta=e.target.value;medios=[];cargar(true)});
-(async()=>{for(;;){try{const cs=await api('cuentas');cuenta=cs[0].id;const s=$('#cuenta');s.innerHTML=cs.map(c=>`<option value="${c.id}">${esc(c.nombre)}</option>`).join('');s.hidden=cs.length<2;await cargar(true);try{if(sessionStorage.actualizada){delete sessionStorage.actualizada;decir('Listo: ahora tienes la versión '+version)}}catch{}break}
+$('nav').addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;v=b.dataset.v;abierto=null;scrollTo(0,0);b.blur();if(est)pintar();cargar(true).catch(x=>decir(x.message))});
+$('#cuentas').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.dataset.id===cuenta)return;cuenta=b.dataset.id;try{localStorage.cuenta=cuenta}catch{}marcar();
+  medios=[];est=ini=inf=undefined;abierto=null;semana=null;scrollTo(0,0);vista.innerHTML='<p class="suave">Cargando…</p>';cargar(true).catch(x=>decir(x.message))});
+const marcar=()=>document.querySelectorAll('#cuentas button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===cuenta));
+async function listar(){const cs=await api('cuentas');if(!cs.length)throw Error('No tienes cuentas en esta app');let g;try{g=localStorage.cuenta}catch{}cuenta=(cs.find(c=>c.id===(cuenta||g))||cs[0]).id;
+  const s=$('#cuentas');s.innerHTML=cs.map(c=>`<button data-id="${c.id}"><span>${esc(c.nombre)}</span></button>`).join('');s.hidden=cs.length<2;document.body.classList.toggle('varias',cs.length>1);marcar()}
+(async()=>{for(;;){try{dueno=(await api('yo')).dueno;await listar();await cargar(true);try{if(sessionStorage.actualizada){delete sessionStorage.actualizada;decir('Listo: ahora tienes la versión '+version)}}catch{}break}
   catch(e){if($('#cod'))return;vista.innerHTML='<p class="suave">Conectando con el PC…</p>';await new Promise(r=>setTimeout(r,3000))}}
   setInterval(()=>document.hidden||cargar().catch(()=>{}),6000);buscar().catch(()=>{});setInterval(()=>document.hidden||buscar().catch(()=>{}),6e5);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){cargar().catch(()=>{});buscar().catch(()=>{})}})})();

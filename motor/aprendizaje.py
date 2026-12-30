@@ -13,7 +13,7 @@ from statistics import median
 ANGULOS = {
     "pregunta": "una pregunta que dé ganas de responder",
     "reto": "un reto visual: encontrar, contar o adivinar",
-    "comportamiento": "qué está haciendo el ave en la imagen",
+    "comportamiento": "qué está pasando en la imagen",
     "detalle": "un detalle que casi nadie nota en la foto",
     "humor": "humor ligero sobre la pose o la expresión",
     "contemplativo": "muy pocas palabras, deja hablar a la foto",

@@ -21,12 +21,7 @@ Reglas:
 - Escribe con el enfoque que indica la ficha. Si trae resultados anteriores, aprende qué tienen en común los que
   rindieron mejor y evita lo de los peores, pero no repitas sus ideas, estructura ni frases.
 - No inventes datos, lugares, fechas ni anécdotas. Describe solo lo que se ve o lo que dice la ficha.
-- Animales: identifica el animal de cada foto. "comun" es el nombre que usa la gente en el país de la foto, no el
-  científico. Usa el lugar y la fecha para descartar especies que no viven ahí. Sé honesto con la confianza: "alta" solo si
-  se ven los rasgos que lo separan de sus parecidos; si dudas, da un nombre más general ("colibrí") y agrega alternativas.
-  Si no hay animal, "comun" va vacío.
-- En los captions usa solo nombres que la ficha marca como confirmados. Si no hay, NO nombres la especie en ningún texto.
-- Lugar: si la ficha lo trae, puedes mencionarlo de forma general (zona, provincia o país). Nunca des indicaciones para
+@ANIMALES@- Lugar: si la ficha lo trae, puedes mencionarlo de forma general (zona, provincia o país). Nunca des indicaciones para
   llegar ni menciones un nido, dormidero o sitio exacto.
 - Orden: pon primero la foto con más fuerza como portada y arma una secuencia variada. Deja fuera solo las casi iguales
   o claramente más débiles.
@@ -35,8 +30,22 @@ Reglas:
 Responde solo con un objeto JSON, sin nada más:
 {"orden": [2, 1, 3], "gancho": "texto corto para la pantalla, máx. 7 palabras",
  "captions": ["opción 1", "opción 2", "opción 3"],
- "hashtags": "#uno #dos", "alt": "descripción para personas ciegas",
- "animales": [{"foto": 1, "comun": "", "cientifico": "", "confianza": "alta|media|baja", "alternativas": []}]}"""
+ "hashtags": "#uno #dos", "alt": "descripción para personas ciegas"@JSON@}"""
+
+ANIMALES = """- Animales: identifica el animal de cada foto. "comun" es el nombre que usa la gente en el país de la foto, no el
+  científico. Usa el lugar y la fecha para descartar especies que no viven ahí. Sé honesto con la confianza: "alta" solo si
+  se ven los rasgos que lo separan de sus parecidos; si dudas, da un nombre más general ("colibrí") y agrega alternativas.
+  Si no hay animal, "comun" va vacío.
+- En los captions usa solo nombres que la ficha marca como confirmados. Si no hay, NO nombres la especie en ningún texto.
+"""
+JSON_ANIMALES = """,
+ "animales": [{"foto": 1, "comun": "", "cientifico": "", "confianza": "alta|media|baja", "alternativas": []}]"""
+
+
+def instrucciones(perfil):
+    si = perfil.get("animales", True)
+    return INSTRUCCIONES.replace("@ANIMALES@", ANIMALES if si else "- Las reglas del perfil mandan sobre todo lo demás.\n").replace(
+        "@JSON@", JSON_ANIMALES if si else "")
 
 PEDIDO_TENDENCIAS = """Busca en la web qué está funcionando este mes en Instagram para una cuenta de este tema: {tema}.
 Interesan formatos, ideas de carrusel y reel, formas de abrir un caption, fechas o eventos cercanos del tema y hashtags activos.
@@ -164,7 +173,7 @@ def escribir(cuenta, post_id, forzar=True):
         contenido += [dict(type="text", text=f"Foto {i}"), dict(type="image", source=dict(
             type="base64", media_type="image/jpeg", data=base64.b64encode((cuenta.minis / f"{m['sha']}.jpg").read_bytes()).decode()))]
     contenido.append(dict(type="text", text="Ficha:\n" + json.dumps(ficha, ensure_ascii=False)))
-    resp = _llamar(dict(model=p.get("modelo", "claude-sonnet-5-6"), max_tokens=6000, system=INSTRUCCIONES,
+    resp = _llamar(dict(model=p.get("modelo", "claude-sonnet-5-6"), max_tokens=6000, system=instrucciones(p),
                         messages=[dict(role="user", content=contenido)]), 120)
     guardar(cuenta, post_id, _texto(resp), [m["id"] for m in medios], forzar)
 

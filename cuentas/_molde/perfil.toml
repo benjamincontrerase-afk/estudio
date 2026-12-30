@@ -3,6 +3,7 @@ nombre = "Cuenta nueva"
 idioma = "español"
 tema = ""
 voz = ""
+animales = false      # true: identifica el animal de cada foto
 ejemplos = []
 reglas = []
 carpeta_entrada = ""
