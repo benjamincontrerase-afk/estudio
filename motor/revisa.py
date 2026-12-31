@@ -8,7 +8,7 @@ import time
 
 from PIL import Image
 
-from . import analisis, corrige, instagram, kpis, oir, video
+from . import analisis, corrige, final, instagram, kpis, muestras, oir, video
 
 POR_HOJA, DIAS = 8, 14
 
@@ -80,12 +80,29 @@ def publicados(cuenta):
         ruta = analisis._bajar(cuenta, a, m)
         ps = _escucha(cuenta, ruta) if ruta else []
         ts = oir.en_trozos(ps)
-        if len(ps) < 8 or not dichos_sirve(ts):
+        if not ruta:
             return
+        hablado = len(ps) >= 8 and dichos_sirve(ts)
+        pid = _de_quien(cuenta, ps) if hablado else None
+        with cuenta.db() as con:      # si salió desde Estudio, ya se sabe cuál es
+            q = con.execute("SELECT id FROM posts WHERE ig_id=?", (m["id"],)).fetchone()
+            pid = q["id"] if q else pid
+            p = con.execute("SELECT receta FROM posts WHERE id=?", (pid,)).fetchone() if pid else None
+        ex = json.loads(p["receta"]).get("externa") if p else None
+        cambio = final.de_publicado(cuenta, pid, ex, ruta, muestras.medir(ruta)) if ex else None
+        if not hablado and not cambio:
+            return
+        if not hablado:      # sin voz: cuadros parejos, para mirar la edición
+            s = video.info(ruta)["segundos"]
+            ts = [("", s * k / 16, s * (k + 1) / 16) for k in range(16)]
         casa = cuenta.dir / "claude" / "revisar" / f"ig{re.sub(r'[^0-9]', '', m['id'])}"
         hojas = _hojas(ruta, ts, casa)
-        pid = _de_quien(cuenta, ps)
-        (casa / "ficha.json").write_text(json.dumps(dict(id=casa.name, publicado=time.strftime("%Y-%m-%d", time.localtime(m["publicado"])), propuesta=pid, hojas=hojas), ensure_ascii=False, indent=1), "utf-8")
+        if cambio:      # la propuesta, para mirarlas lado a lado
+            mio = max((d for d in (cuenta.listos / str(pid)).iterdir() if d.name.isdigit() and (d / "1.mp4").is_file()), key=lambda d: int(d.name), default=None)
+            if mio:
+                s = video.info(mio / "1.mp4")["segundos"]
+                _hojas(mio / "1.mp4", [("", s * k / 8, s * (k + 1) / 8) for k in range(8)], casa / "propuesta")
+        (casa / "ficha.json").write_text(json.dumps(dict(id=casa.name, publicado=time.strftime("%Y-%m-%d", time.localtime(m["publicado"])), propuesta=pid, cambios={k: v for k, v in (cambio or {}).items() if k not in ("clave", "fecha")}, hojas=hojas), ensure_ascii=False, indent=1), "utf-8")
     except Exception as x:
         print(f"[{cuenta.id}] revisar {m['id']}: {type(x).__name__} {x}")
     finally:
@@ -99,7 +116,7 @@ def dichos_sirve(ts):
 
 
 def recibir(cuenta):
-    """claude/leido.json: {"<id>": {"<n>": "lo que se lee en ese cuadro"}}"""
+    """claude/leido.json: {"<id>": {"captions": {"<n>": "lo que se lee en ese cuadro"}, "edicion": ["lo que cambió"]}}"""
     r = cuenta.dir / "claude" / "leido.json"
     if not r.is_file():
         return
@@ -113,9 +130,13 @@ def recibir(cuenta):
         casa = cuenta.dir / "claude" / "revisar" / id_
         if not re.fullmatch(r"ig\d+", id_) or not isinstance(leido, dict) or not (casa / "ficha.json").is_file():
             continue
-        cs = [c for h in json.loads((casa / "ficha.json").read_text("utf-8"))["hojas"] for c in h["cuadros"]]
+        ficha = json.loads((casa / "ficha.json").read_text("utf-8"))
+        cs, notas = [c for h in ficha["hojas"] for c in h["cuadros"] if c["escuche"]], leido.get("edicion")
+        if ficha.get("propuesta") and isinstance(notas, list):
+            final.con_notas(cuenta, ficha["propuesta"], notas)
+        leido = leido.get("captions") if isinstance(leido.get("captions"), dict) else {}
         pares = [(c["escuche"], str(leido[str(c["n"])])[:200]) for c in cs if str(leido.get(str(c["n"]), "")).strip()]
-        n = corrige.comparar(cuenta, id_, " ".join(x for x, _ in pares), " ".join(y for y, _ in pares), "Instagram") if pares else 0
+        n = corrige.comparar(cuenta, id_, " ".join(x for x, _ in pares), " ".join(y for k, (_, y) in enumerate(pares) if not k or y != pares[k - 1][1]), "Instagram") if pares else 0
         print(f"[{cuenta.id}] {id_}: comparé {len(pares)} textos, {n} correcciones")
         shutil.rmtree(casa, ignore_errors=True)
     r.unlink(missing_ok=True)

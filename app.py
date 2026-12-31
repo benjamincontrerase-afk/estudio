@@ -16,7 +16,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, corrige, dichos, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, corrige, dichos, edicion, editor, espacio, estilo, final, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -1164,7 +1164,7 @@ def bajar_capcut(c, pid, cual):
 def ver_aprendido(c):
     d = corrige.leer(cuenta_de(c))
     van = corrige.activas(d)
-    return jsonify(videos=len(d["hechos"]), reglas=[dict(x, activa=van.get(x["de"]) == x["a"]) for x in sorted(d["reglas"], key=lambda x: -x["fecha"])])
+    return jsonify(videos=len(final.leer(cuenta_de(c))), costumbres=final.costumbres(cuenta_de(c)), reglas=[dict(x, activa=van.get(x["de"]) == x["a"]) for x in sorted(d["reglas"], key=lambda x: -x["fecha"])])
 
 
 @app.post("/api/<c>/aprendido")
@@ -1200,6 +1200,11 @@ def aprender_capcut(c):
         ex = propuestas.externa(p) if p else None
         if ex and corrige.oyo(ex["plan"]) and not ex.get("demo"):
             n = corrige.comparar(cuenta, f"p{pid}", corrige.oyo(ex["plan"]), corrige.de_capcut(d), "CapCut")
+        if ex and not ex.get("demo"):
+            try:
+                n += bool(final.de_capcut(cuenta_de(c), pid, ex, d))
+            except (KeyError, TypeError, ValueError, StopIteration, OSError) as e:      # CapCut cambió algo: no estorba
+                print(f"[{cuenta.id}] comparar con CapCut: {type(e).__name__} {e}")
     return jsonify(aprendi=n, textos=len(textos), captions=sum(t.get("type") == "subtitle" for t in textos), pistas=len(pistas))
 
 
