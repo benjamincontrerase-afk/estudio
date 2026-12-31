@@ -240,6 +240,7 @@ def traer(cuenta, al_llegar):
         todos = con.execute("SELECT * FROM albumes WHERE revisado<CASE WHEN sin_archivo>0 OR cambio>? OR carpeta IN (SELECT carpeta FROM medios WHERE retenido=1)"
                             " THEN ? ELSE ? END ORDER BY id", (time.time() - 1800, time.time() - 40, time.time() - CADA)).fetchall()
         vivas = {0, *carpetas.TIPO_DE} | {r[0] for r in con.execute("SELECT id FROM carpetas WHERE archivada=0")}
+    hay_en, leidos = set(), 0
     for a in todos:
         ACTIVO[cuenta.id], aviso, total, sin, cambio = a["id"], "", a["total"], a["sin_archivo"], a["cambio"]
         k = a["carpeta"] if a["carpeta"] in vivas else 0
@@ -252,10 +253,14 @@ def traer(cuenta, al_llegar):
                 print(f"[{cuenta.id}] álbum: {sin} sin archivo todavía: {dict(Counter(faltantes))}")
             with cuenta.db() as con:
                 ya = {r["clave"]: r["estado"] for r in con.execute("SELECT clave,estado FROM subidas WHERE clave LIKE 'i%'")}
-            faltan = [c | dict(clave=_clave(c)) for c in cosas if ya.get(_clave(c), "subiendo") == "subiendo"]
+            faltan = [c | dict(clave=_clave(c)) for c in cosas if ya.get(_clave(c), "subiendo") in ("subiendo", "pedido")]
             for c in faltan:
                 if c["clave"] not in ya:
                     subidas.anotar(cuenta, c["clave"], c["nombre"], c["tam"], k, a["referencia"], "subiendo")
+                elif ya[c["clave"]] == "pedido":
+                    subidas.marcar(cuenta, c["clave"], "subiendo")
+            hay_en |= {_clave(c) for c in cosas}
+            leidos += not faltantes      # si el iPhone aún sube algo, no se da nada por perdido
             if faltan:
                 print(f"[{cuenta.id}] álbum: {len(faltan)} por traer de {total}")
             with ThreadPoolExecutor(3) as grupo:
@@ -272,6 +277,11 @@ def traer(cuenta, al_llegar):
             print(f"[{cuenta.id}] álbum: {aviso}")
         with cuenta.db() as con:
             con.execute("UPDATE albumes SET revisado=?, aviso=?, total=?, sin_archivo=?, cambio=? WHERE id=?", (time.time() - (CADA - 45 if "no se pudieron bajar" in aviso else 0), aviso, total, sin, cambio, a["id"]))
+    with cuenta.db() as con:      # lo que pediste y no está en ninguno de tus álbumes: se dice, no se esconde
+        if todos and leidos == con.execute("SELECT count(*) FROM albumes").fetchone()[0]:
+            for r in con.execute("SELECT clave FROM subidas WHERE estado='pedido'").fetchall():
+                if r["clave"] not in hay_en:
+                    con.execute("UPDATE subidas SET estado='no_esta' WHERE clave=?", (r["clave"],))
 
 
 def _bajar(cuenta, c, carpeta, referencia, al_llegar):

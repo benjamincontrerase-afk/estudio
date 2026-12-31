@@ -302,6 +302,8 @@ def donde_esta(cuenta):
         filas = [dict(r) for r in con.execute("SELECT clave,nombre,carpeta,referencia,estado,sha,origen FROM subidas WHERE clave LIKE 'i%' OR origen IS NOT NULL")]
         vivos = {r[0] for r in con.execute("SELECT carpeta FROM albumes")}
         archivadas = {r[0] for r in con.execute("SELECT id FROM carpetas WHERE archivada=1")}
+        # antes de la versión 26, un ejemplo ilegible se borraba: al menos queda dicho cuál era
+        perdidos = [dict(r) for r in con.execute("SELECT clave,nombre FROM subidas WHERE referencia=1 AND estado='error' AND origen IS NULL AND clave NOT LIKE 'i%'")]
     va = lambda k, e, casa: dict(carpeta=casa, donde=TIPOS[TIPO_DE[k]] if k in TIPO_DE else "Por repartir", k=k, id=e["id"], tapa=e["tapa"], tipo=e["tipo"],
                                  segundos=e.get("segundos"), nombre=e.get("nombre", ""), falta=False)
     casa_de = {}
@@ -318,14 +320,19 @@ def donde_esta(cuenta):
     for f in filas:
         if not f["clave"].startswith("i") or f["estado"] in ("subiendo", "recibido", "revisando") or f["clave"] in en or f["sha"] in shas or f["sha"] and "t" + f["sha"][:31] in en:
             continue
-        salen.append(dict(carpeta=0 if f["carpeta"] in archivadas else max(0, f["carpeta"]), donde="No está en el PC", id=f["clave"], tapa=False, tipo="video", segundos=None,
-                          nombre=f["nombre"] or "", falta=True, se_puede=f["carpeta"] in vivos or bool(vivos)))
+        salen.append(dict(carpeta=0 if f["carpeta"] in archivadas else max(0, f["carpeta"]),
+                          donde={"pedido": "Buscándolo en el álbum", "no_esta": "Ya no está en el álbum"}.get(f["estado"], "No está en el PC"), id=f["clave"], tapa=False, tipo="video", segundos=None,
+                          nombre=f["nombre"] or "", falta=True, se_puede=bool(vivos) and f["estado"] != "pedido"))
+    del_album = {"t" + f["sha"][:31] for f in filas if f["sha"]}
+    for f in perdidos:
+        if f["clave"] not in en and f["clave"] not in del_album and not (f["clave"].startswith("t") and any(s.startswith(f["clave"][1:]) for s in shas)):
+            salen.append(dict(carpeta=0, donde="Súbelo de nuevo", id=f["clave"], tapa=False, tipo="video", segundos=None, nombre=f["nombre"] or "", falta=True, se_puede=False))
     return salen
 
 
 def recuperar(cuenta, claves):
-    """Olvida que ya se habían bajado: el álbum los trae otra vez."""
+    """Los pide otra vez al álbum. Siguen a la vista hasta que lleguen."""
     with cuenta.db() as con:
         if not con.execute("SELECT 1 FROM albumes").fetchone():
             raise ValueError("Ese álbum ya no está conectado. Conéctalo de nuevo y vuelven a bajar.")
-        con.executemany("DELETE FROM subidas WHERE clave=? AND clave LIKE 'i%'", [(str(x),) for x in claves])
+        con.executemany("UPDATE subidas SET estado='pedido', hay=0 WHERE clave=? AND clave LIKE 'i%' AND estado NOT IN ('subiendo','recibido','revisando')", [(str(x),) for x in claves])
