@@ -1,4 +1,4 @@
-"""Mide cómo editas tus videos: ritmo de cortes, transiciones, duración y color. No guarda los videos."""
+"""Mide cómo editas tus videos: ritmo de cortes, transiciones, duración y color. Guarda una copia liviana de cada ejemplo."""
 import io
 import json
 import subprocess
@@ -99,6 +99,7 @@ def procesar(cuenta):
         if m:      # nombre y miniatura, para que puedas reconocerlo y quitarlo
             m |= dict(id=ruta.stem, nombre=subidas.nombre_de(cuenta, ruta.stem) or ("Foto" if foto else "Video"))
             _miniatura(cuenta, ruta, foto)
+            m["copia"] = _copia(cuenta, ruta, foto)
         with _cerrojo:
             if ruta.exists():        # si tocaste "Olvidar" mientras tanto, no cuenta
                 d = _leer(cuenta)
@@ -121,7 +122,7 @@ def procesar(cuenta):
 
 
 def _look_de(cuenta, f):
-    estilo.guardar(cuenta, [{k: v for k, v in m.items() if k not in ("id", "nombre")} for m in f], "fotos")
+    estilo.guardar(cuenta, [{k: v for k, v in m.items() if k not in ("id", "nombre", "copia")} for m in f], "fotos")
 
 
 def _ejemplos(cuenta):
@@ -144,6 +145,26 @@ def _miniatura(cuenta, ruta, foto):
         print(f"[{cuenta.id}] ejemplo sin miniatura: {e}")
 
 
+def _copia(cuenta, ruta, foto):
+    """Copia liviana, con sonido, para poder volver a estudiar el ejemplo sin que lo subas otra vez."""
+    destino = _ejemplos(cuenta) / f"{ruta.stem}.{'g.jpg' if foto else 'mp4'}"
+    try:
+        if foto:
+            img = color.normal(Image.open(ruta)).convert("RGB")
+            img.thumbnail((1280, 1280))
+            img.save(destino, quality=85)
+        else:
+            subprocess.run([video.exe(), "-v", "error", "-y", "-t", "600", "-i", str(ruta), "-map", "0:v:0", "-map", "0:a:0?", "-vf",
+                            "scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2,fps=30" + video.a_normal(video.info(ruta)),
+                            "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
+                            "-movflags", "+faststart", str(destino)], check=True, capture_output=True, timeout=1800, creationflags=video.VENTANA)
+        return True
+    except Exception as e:
+        destino.unlink(missing_ok=True)
+        print(f"[{cuenta.id}] ejemplo sin copia: {e}")
+        return False
+
+
 def ejemplos(cuenta):
     """Lo que hay en Training, lo más nuevo primero."""
     with _cerrojo:
@@ -153,7 +174,7 @@ def ejemplos(cuenta):
             m["id"] = uuid.uuid4().hex
         if sin:
             _guardar(cuenta, d)
-    return [dict(id=m["id"], tipo=t, nombre=m.get("nombre", ""), segundos=m.get("segundos"), tapa=tapa(cuenta, m["id"]).is_file())
+    return [dict(id=m["id"], tipo=t, nombre=m.get("nombre", ""), copia=m.get("copia", False), segundos=m.get("segundos"), tapa=tapa(cuenta, m["id"]).is_file())
             for t, xs in (("video", d["lista"]), ("foto", d["fotos"])) for m in reversed(xs)]
 
 
@@ -170,10 +191,11 @@ def cambiar(cuenta, elegidos, destino=None):
             if destino:
                 otro[campo] = [*otro[campo], *van][-MAXIMO:]
             for m in van:
-                a = tapa(cuenta, m["id"])
-                if destino and a.is_file():
-                    a.replace(tapa(destino, m["id"]))
-                a.unlink(missing_ok=True)
+                for fin in ("jpg", "g.jpg", "mp4"):
+                    a = _ejemplos(cuenta) / f"{m['id']}.{fin}"
+                    if destino and a.is_file():
+                        a.replace(_ejemplos(destino) / a.name)
+                    a.unlink(missing_ok=True)
         if destino:
             _guardar(destino, otro)
         _guardar(cuenta, d)
@@ -209,7 +231,8 @@ def olvidar(cuenta):
 def rehacer(cuenta):
     with cuenta.db() as con:
         con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE estado='propuesto' AND formato='reel'"
-                    " AND (?=0 OR carpeta=?)", (getattr(cuenta, "carpeta", 0),) * 2)
+                    " AND (?1=0 OR carpeta=?1 OR carpeta IN (SELECT id FROM carpetas WHERE tipo=?2))",
+                    (getattr(cuenta, "carpeta", 0), cuenta.dir.name if getattr(cuenta, "carpeta", 0) < 0 else "-"))
 
 
 def leer(cuenta):

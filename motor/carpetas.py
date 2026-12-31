@@ -6,14 +6,16 @@ import shutil
 
 from . import estilo, instagram, muestras
 
-TIPOS = dict(personal="Personal", marca="Marca", instructivo="Instructivo", otro="Otro")
+TIPOS = dict(contenido="Contenido", educativo="Educativo", lifestyle="Lifestyle y wellness")
+DE_TIPO = dict(contenido=-1, educativo=-2, lifestyle=-3)      # los ejemplos de cada tipo viven en una carpeta aparte
+TIPO_DE = {v: k for k, v in DE_TIPO.items()}
 
 
 class Ambito:
     """Se comporta como la cuenta, pero guarda su estilo en la carpeta."""
     def __init__(self, cuenta, carpeta):
         self._cuenta, self.carpeta = cuenta, carpeta
-        self.dir = cuenta.dir / "carpetas" / str(carpeta)
+        self.dir = cuenta.dir / ("tipos" if carpeta < 0 else "carpetas") / TIPO_DE.get(carpeta, str(carpeta))
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def __getattr__(self, nombre):
@@ -25,18 +27,26 @@ def ambito(cuenta, carpeta):
 
 
 def estilos(cuenta, carpeta):
-    """(cómo edita videos, look de las fotos): los de la carpeta o, si no tiene, los generales."""
-    a = ambito(cuenta, carpeta)
-    return muestras.leer(a) or muestras.leer(cuenta), estilo.leer(a) or estilo.leer(cuenta)
+    """(cómo edita videos, look de las fotos): los de la carpeta, si no los de su tipo y si no los generales."""
+    donde = [carpeta]
+    if carpeta > 0:
+        with cuenta.db() as con:
+            r = con.execute("SELECT tipo FROM carpetas WHERE id=?", (carpeta,)).fetchone()
+        if r and r[0] in DE_TIPO:
+            donde.append(DE_TIPO[r[0]])
+    donde = [ambito(cuenta, k) for k in donde + [0] * (carpeta != 0)]
+    return next((x for x in map(muestras.leer, donde) if x), None), next((x for x in map(estilo.leer, donde) if x), None)
 
 
 def general(cuenta):
-    return dict(id=0, nombre="General", tipo="otro", nota="", auto=int(instagram.ajustes(cuenta).get("general_auto", True)))
+    return dict(id=0, nombre="General", tipo="", nota="", marca="", auto=int(instagram.ajustes(cuenta).get("general_auto", True)))
 
 
 def ver(cuenta, id_):
     if not id_:
         return general(cuenta)
+    if id_ in TIPO_DE:
+        return dict(id=id_, nombre=TIPOS[TIPO_DE[id_]], tipo=TIPO_DE[id_], nota="", marca="", auto=0)
     with cuenta.db() as con:
         r = con.execute("SELECT * FROM carpetas WHERE id=? AND archivada=0", (id_,)).fetchone()
     if not r:
@@ -52,7 +62,7 @@ def ids(cuenta):
 def lista(cuenta):
     with cuenta.db() as con:
         todas = [general(cuenta)] + [
-            dict(r) for r in con.execute("SELECT id,nombre,tipo,nota,auto FROM carpetas WHERE archivada=0 ORDER BY id DESC")]
+            dict(r) for r in con.execute("SELECT id,nombre,tipo,nota,marca,auto FROM carpetas WHERE archivada=0 ORDER BY id DESC")]
         for c in todas:
             c["libres"] = con.execute("SELECT count(*) FROM medios m WHERE carpeta=? AND estado='disponible'"
                                       " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", (c["id"],)).fetchone()[0]
@@ -66,12 +76,19 @@ def lista(cuenta):
     return todas
 
 
-def crear(cuenta, nombre, tipo):
+def tipos(cuenta):
+    """Training: los ejemplos de cada tipo de video."""
+    return [dict(id=k, tipo=t, nombre=TIPOS[t], ejemplos=muestras.ejemplos(ambito(cuenta, k)), videos_ref=muestras.resumen(ambito(cuenta, k)),
+                 fotos_ref=dict(n=(estilo.leer(ambito(cuenta, k)) or {}).get("n", 0))) for t, k in DE_TIPO.items()]
+
+
+def crear(cuenta, nombre, tipo, nota="", marca=""):
     nombre = nombre.strip()[:50]
     if not nombre:
         raise ValueError("Ponle un nombre a la carpeta")
     with cuenta.db() as con:
-        return con.execute("INSERT INTO carpetas(nombre,tipo) VALUES(?,?)", (nombre, tipo if tipo in TIPOS else "otro")).lastrowid
+        return con.execute("INSERT INTO carpetas(nombre,tipo,nota,marca) VALUES(?,?,?,?)",
+                           (nombre, tipo if tipo in TIPOS else "", nota.strip()[:1500], marca.strip()[:60])).lastrowid
 
 
 def cambiar(cuenta, id_, d):
@@ -80,8 +97,10 @@ def cambiar(cuenta, id_, d):
         if "auto" in d:
             return instagram.guardar_ajustes(cuenta, general_auto=d["auto"] is True)
         raise ValueError("La carpeta General no se cambia")
+    if id_ < 0:
+        raise ValueError("Los tipos de video no se cambian")
     with cuenta.db() as con:
-        for campo, largo in (("nombre", 50), ("nota", 1500)):
+        for campo, largo in (("nombre", 50), ("nota", 1500), ("marca", 60)):
             if campo in d:
                 v = str(d[campo]).strip()[:largo]
                 if campo == "nombre" and not v:
@@ -172,7 +191,7 @@ def entrenada(cuenta):
     """Hay al menos un ejemplo aprendido, en la cuenta o en alguna carpeta, o decidiste seguir sin ejemplos."""
     if instagram.ajustes(cuenta).get("sin_entrenar"):
         return True
-    return any(d["lista"] or d["fotos"] for d in (muestras._leer(ambito(cuenta, k)) for k in ids(cuenta)))
+    return any(d["lista"] or d["fotos"] for d in (muestras._leer(ambito(cuenta, k)) for k in [*TIPO_DE, *ids(cuenta)]))
 
 
 def esperar_ejemplos(cuenta):

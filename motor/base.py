@@ -47,6 +47,7 @@ COLUMNAS = dict(angulo="TEXT DEFAULT ''", ig_id="TEXT DEFAULT ''", enlace="TEXT 
                 prueba="TEXT DEFAULT ''")      # reel de prueba: MANUAL | SS_PERFORMANCE | compartido
 
 DE_ALBUMES = dict(sin_archivo="INTEGER DEFAULT 0", cambio="REAL DEFAULT 0", detalle="TEXT DEFAULT ''")
+DE_CARPETAS = dict(marca="TEXT DEFAULT ''")
 DE_SUBIDAS = dict(hay="INTEGER DEFAULT 0")
 DE_MEDIOS = dict(lat="REAL", lon="REAL", lugar="TEXT", gps="INTEGER DEFAULT 0", animal="TEXT DEFAULT ''", segundos="REAL", habla="INTEGER", carpeta="INTEGER DEFAULT 0", retenido="INTEGER DEFAULT 0", sin_original="INTEGER DEFAULT 0")
 
@@ -84,11 +85,14 @@ class Cuenta:
     def preparar(self):
         with self.db() as con:
             con.executescript(ESQUEMA)
-            for tabla, columnas in (("posts", COLUMNAS), ("medios", DE_MEDIOS), ("subidas", DE_SUBIDAS), ("albumes", DE_ALBUMES)):      # pone al día bases anteriores
+            for tabla, columnas in (("posts", COLUMNAS), ("medios", DE_MEDIOS), ("subidas", DE_SUBIDAS), ("albumes", DE_ALBUMES), ("carpetas", DE_CARPETAS)):      # pone al día bases anteriores
                 hay = {r["name"] for r in con.execute(f"PRAGMA table_info({tabla})")}
                 for columna, tipo in columnas.items():
                     if columna not in hay:
                         con.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
+            con.execute("UPDATE carpetas SET marca=nombre, tipo='contenido' WHERE tipo='marca'")      # tipos de antes de la 20
+            con.execute("UPDATE carpetas SET tipo=CASE tipo WHEN 'instructivo' THEN 'educativo' WHEN 'personal' THEN 'lifestyle' ELSE '' END"
+                        " WHERE tipo IN ('instructivo','personal','otro')")
         return self
 
 

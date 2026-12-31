@@ -28,7 +28,7 @@ Reglas:
 - Videos: ves cuadros sueltos, en orden, y no oyes el sonido. "de_que_habla" lo escribió la persona: es la fuente principal.
   Si "hablado" es verdadero y no viene "de_que_habla", no adivines lo que dice: invita a ver el video sin afirmar su contenido.
   El gancho aparece escrito en los primeros segundos: que se entienda sin sonido.
-- Si viene "proyecto", sigue sus indicaciones por encima del enfoque. Si es de una marca: nombra la marca solo como aparece ahí, no
+- Si viene "proyecto", sigue sus indicaciones por encima del enfoque. Si "marca" no viene vacía, es una colaboración: nombra la marca solo como aparece ahí, no
   inventes precios, beneficios ni promociones, y deja claro en el texto que es una colaboración.
 - Máximo 5 hashtags, específicos.
 
@@ -165,13 +165,13 @@ def escribir(cuenta, post_id, forzar=True):
         recientes = [r[0] for r in con.execute(
             "SELECT caption FROM posts WHERE caption<>'' AND id<>? AND estado<>'rechazado' ORDER BY id DESC LIMIT 12", (post_id,))]
         rendimiento = aprendizaje.para_redactar(con)
-        fila = con.execute("SELECT nombre,tipo,nota FROM carpetas WHERE id=?", (post["carpeta"],)).fetchone()
-    proyecto = dict(fila) if fila else dict(nombre="", tipo="", nota="")
+        fila = con.execute("SELECT nombre,tipo,nota,marca FROM carpetas WHERE id=?", (post["carpeta"],)).fetchone()
+    proyecto = dict(fila) if fila else dict(nombre="", tipo="", nota="", marca="")
     ficha = dict(perfil=dict(tema=p.get("tema"), voz=p.get("voz"), idioma=p.get("idioma"), reglas=p.get("reglas", []),
                              ejemplos=(instagram.ajustes(cuenta).get("ejemplos", []) + p.get("ejemplos", []) + ig.get("ejemplos", []))[:10]),
                  fotos=[dict(foto=i, lugar=m["lugar"] or "", tomada=time.strftime("%Y-%m-%d %H:%M", time.localtime(m["tomada"])),
                              animal_confirmado=m["especie"]) for i, m in enumerate(medios, 1)],
-                 proyecto=dict(nombre=proyecto["nombre"], tipo=proyecto["tipo"], indicaciones=proyecto["nota"]) if post["carpeta"] else None,
+                 proyecto=dict(nombre=proyecto["nombre"], tipo=proyecto["tipo"], marca=proyecto["marca"], indicaciones=proyecto["nota"]) if post["carpeta"] else None,
                  de_que_habla=post["nota"], hablado=bool(medios[0]["habla"]),
                  formato=post["formato"], enfoque=aprendizaje.ANGULOS.get(post["angulo"], ""),
                  tendencias=dict(ideas=t.get("ideas", []), hashtags=t.get("hashtags", [])),

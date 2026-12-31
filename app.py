@@ -30,7 +30,7 @@ IA = defaultdict(lambda: dict(error="", hasta=0))      # si Claude falla, se avi
 
 # ---------- trabajo de fondo ----------
 def ciclo(cuenta):
-    for k in carpetas.ids(cuenta):
+    for k in [*carpetas.TIPO_DE, *carpetas.ids(cuenta)]:
         muestras.procesar(carpetas.ambito(cuenta, k))
     ingesta.leer_gps(cuenta)
     ingesta.escuchar(cuenta)
@@ -426,20 +426,27 @@ def quitar_album(c, n):
     return jsonify(ok=True)
 
 
+@app.get("/api/<c>/training")
+def ver_training(c):
+    cuenta = cuenta_de(c)
+    fotos = albumes.lista(cuenta)
+    return jsonify([k | dict(albumes=[a for a in fotos if a["carpeta"] == k["id"]]) for k in carpetas.tipos(cuenta)])
+
+
 @app.post("/api/<c>/carpetas")
 def nueva_carpeta(c):
     d = request.get_json(silent=True) or {}
-    return jsonify(id=carpetas.crear(cuenta_de(c), str(d.get("nombre", "")), d.get("tipo")))
+    return jsonify(id=carpetas.crear(cuenta_de(c), str(d.get("nombre", "")), d.get("tipo"), str(d.get("nota", "")), str(d.get("marca", ""))))
 
 
-@app.post("/api/<c>/carpetas/<int:k>")
+@app.post("/api/<c>/carpetas/<int(signed=True):k>")
 def cambiar_carpeta(c, k):
     carpetas.cambiar(cuenta_de(c), k, request.get_json(silent=True) or {})
     LLEGARON.set()
     return jsonify(ok=True)
 
 
-@app.post("/api/<c>/carpetas/<int:k>/empezar")
+@app.post("/api/<c>/carpetas/<int(signed=True):k>/empezar")
 def empezar_a_editar(c, k):
     n = carpetas.empezar(cuenta_de(c), k)
     LLEGARON.set()
@@ -484,7 +491,7 @@ def pedir_visto(c):
     return jsonify(si=si)
 
 
-@app.post("/api/<c>/carpetas/<int:k>/referencia")
+@app.post("/api/<c>/carpetas/<int(signed=True):k>/referencia")
 def referencia(c, k):
     """Fotos y videos ya editados: se miden en segundo plano y se borran del PC."""
     cuenta = cuenta_de(c)
@@ -503,7 +510,7 @@ def referencia(c, k):
     return jsonify(recibidos=n)
 
 
-@app.post("/api/<c>/carpetas/<int:k>/ejemplos")
+@app.post("/api/<c>/carpetas/<int(signed=True):k>/ejemplos")
 def cambiar_ejemplos(c, k):
     """Quitar ejemplos de Training, o pasarlos a otra carpeta."""
     d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
@@ -517,7 +524,7 @@ def cambiar_ejemplos(c, k):
     return jsonify(n=n)
 
 
-@app.get("/api/<c>/ejemplo/<int:k>/<id_>.jpg")
+@app.get("/api/<c>/ejemplo/<int(signed=True):k>/<id_>.jpg")
 def tapa_ejemplo(c, k, id_):
     if not id_.replace("-", "").isalnum():
         raise KeyError(id_)
@@ -614,7 +621,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, entrenada=carpetas.entrenada(cuenta), aprendiendo=muestras.resumen(cuenta)["midiendo"], espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -670,6 +677,8 @@ def subir_trozo(c):
     if (request.content_length or 0) > 16 * 1024 ** 2:
         raise ValueError("Trozo demasiado grande")
     carpeta, clave, tam = carpetas.ver(cuenta, q.get("carpeta", 0, int))["id"], q.get("clave", ""), q.get("tam", 0, int)
+    if carpeta < 0 and not ref:
+        raise ValueError("Ahí solo van ejemplos")
     destino = muestras.carpeta(carpetas.ambito(cuenta, carpeta)) / f"{clave}{ext}" if ref else cuenta.entrada / f"subida-{clave}-c{carpeta}-{clave}{ext}"
     hay = subidas.trozo(cuenta, clave, q.get("nombre", ""), ext, tam, carpeta, ref, q.get("desde", 0, int), request.get_data(), destino)
     if not ref:

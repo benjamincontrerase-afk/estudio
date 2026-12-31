@@ -203,7 +203,7 @@ def conectar(cuenta, enlace, carpeta, referencia):
         if con.execute("SELECT 1 FROM albumes WHERE enlace=?", (limpio,)).fetchone():
             raise ErrorAlbum("Ese álbum ya está conectado")
     if carpeta is None:
-        carpeta = carpetas.crear(cuenta, titulo or "Álbum del iPhone", "otro")
+        carpeta = carpetas.crear(cuenta, titulo or "Álbum del iPhone", "")
     else:
         carpetas.ver(cuenta, carpeta)
     with cuenta.db() as con:
@@ -239,7 +239,7 @@ def traer(cuenta, al_llegar):
     with cuenta.db() as con:
         todos = con.execute("SELECT * FROM albumes WHERE revisado<CASE WHEN sin_archivo>0 OR cambio>? OR carpeta IN (SELECT carpeta FROM medios WHERE retenido=1)"
                             " THEN ? ELSE ? END ORDER BY id", (time.time() - 1800, time.time() - 40, time.time() - CADA)).fetchall()
-        vivas = {0} | {r[0] for r in con.execute("SELECT id FROM carpetas WHERE archivada=0")}
+        vivas = {0, *carpetas.TIPO_DE} | {r[0] for r in con.execute("SELECT id FROM carpetas WHERE archivada=0")}
     for a in todos:
         ACTIVO[cuenta.id], aviso, total, sin, cambio = a["id"], "", a["total"], a["sin_archivo"], a["cambio"]
         k = a["carpeta"] if a["carpeta"] in vivas else 0

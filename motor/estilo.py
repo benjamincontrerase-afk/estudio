@@ -89,4 +89,5 @@ def rehacer(cuenta):
     """Lo que aún no apruebas se vuelve a editar con el estilo actual."""
     with cuenta.db() as con:
         con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE estado='propuesto' AND edicion=''"
-                    " AND (?=0 OR carpeta=?)", (getattr(cuenta, "carpeta", 0),) * 2)
+                    " AND (?1=0 OR carpeta=?1 OR carpeta IN (SELECT id FROM carpetas WHERE tipo=?2))",
+                    (getattr(cuenta, "carpeta", 0), cuenta.dir.name if getattr(cuenta, "carpeta", 0) < 0 else "-"))
