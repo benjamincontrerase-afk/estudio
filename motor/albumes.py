@@ -15,7 +15,7 @@ import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from . import carpetas, espacio, ingesta, muestras, subidas
+from . import antes, carpetas, espacio, ingesta, muestras, subidas
 
 CADA = 300
 RAIZ = "https://ckdatabasews.icloud.com"
@@ -153,7 +153,10 @@ def _elementos(registros):
             except (ValueError, TypeError):
                 original = ""
             original = (original.rsplit(".", 1)[0] or ("Video" if video else "Foto")) + ext
-            salen.append(dict(id=nombre, original=p == "resOriginal" or f is a, nombre=original, ext=ext, tam=int(res.get("size") or 0),
+            mini = next((x["downloadURL"] for g, y in ((a, "resJPEGThumbRes"), (m, "resJPEGThumbRes"), (a, "resJPEGMedRes"), (m, "resJPEGMedRes")) if (x := v(g, y)) and isinstance(x, dict) and x.get("downloadURL")), "")
+            fecha, dura = v(a, "assetDate"), v(a, "duration") or v(m, "duration")
+            salen.append(dict(video=video, fecha=fecha / 1000 if isinstance(fecha, (int, float)) else None, dura=dura if isinstance(dura, (int, float)) else None, rafaga=str(v(a, "burstId") or ""), favorita=v(a, "isFavorite") == 1,
+                              mini=mini.replace("${f}", "mini.jpg"), id=nombre, original=p == "resOriginal" or f is a, nombre=original, ext=ext, tam=int(res.get("size") or 0),
                               url=res["downloadURL"].replace("${f}", urllib.parse.quote(original))))
             break
         else:
@@ -216,7 +219,7 @@ def conectar(cuenta, enlace, carpeta, referencia):
 def lista(cuenta):
     with cuenta.db() as con:
         return [dict(r) | dict(trayendo=ACTIVO.get(cuenta.id) == r["id"]) for r in con.execute(
-            "SELECT id,carpeta,referencia,titulo,total,sin_archivo,revisado,aviso FROM albumes ORDER BY id")]
+            "SELECT id,carpeta,referencia,titulo,total,sin_archivo,revisado,aviso,(SELECT count(*) FROM subidas s WHERE s.carpeta=albumes.carpeta AND s.estado='igual') AS iguales FROM albumes ORDER BY id")]
 
 
 def quitar(cuenta, id_):
@@ -253,6 +256,18 @@ def traer(cuenta, al_llegar):
                 print(f"[{cuenta.id}] álbum: {sin} sin archivo todavía: {dict(Counter(faltantes))}")
             with cuenta.db() as con:
                 ya = {r["clave"]: r["estado"] for r in con.execute("SELECT clave,estado FROM subidas WHERE clave LIKE 'i%'")}
+            iguales = {} if a["referencia"] else antes.elegir(cuenta, cosas, ya, _clave, _abrir, de_apple)
+            for c in cosas:      # lo repetido se queda en iCloud
+                q = _clave(c)
+                if q in iguales and ya.get(q) in (None, "subiendo"):
+                    if q not in ya:
+                        subidas.anotar(cuenta, q, c["nombre"], c["tam"], k, 0, "igual")
+                    else:
+                        subidas.marcar(cuenta, q, "igual")
+                    (subidas._llegando(cuenta) / f"{q}.parcial").unlink(missing_ok=True)
+                    ya[q] = "igual"
+            if any(e == "igual" for e in ya.values()):
+                print(f"[{cuenta.id}] álbum: {sum(e == 'igual' for e in ya.values())} iguales se quedan en iCloud")
             faltan = [c | dict(clave=_clave(c)) for c in cosas if ya.get(_clave(c), "subiendo") in ("subiendo", "pedido")]
             for c in faltan:
                 if c["clave"] not in ya:

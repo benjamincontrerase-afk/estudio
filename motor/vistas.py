@@ -88,9 +88,13 @@ def preparar(cuenta):
         ms = [dict(m) for m in con.execute("SELECT m.sha,m.tipo,m.archivo,m.nombre,m.segundos,m.habla,m.tomada,m.creada,m.huella,m.calidad,m.animal,m.lugar,m.carpeta,c.nombre AS donde,c.nota,c.tipo AS clase FROM medios m LEFT JOIN carpetas c ON c.id=m.carpeta"
                                            " WHERE m.estado='disponible' ORDER BY m.carpeta,m.tipo,m.tomada,m.id")]
     faltan = [m for m in ms if m["sha"] not in vistos | puestos and m["sha"] not in _error and (m["tipo"] == "foto" or m["segundos"]) and (cuenta.originales / m["archivo"]).is_file()]
-    if not faltan or time.time() - max(m["creada"] or 0 for m in faltan) < 180:      # todavía están llegando
+    # un álbum grande tarda horas en bajar: los videos se miran de a una hoja llena, y las fotos cuando ya hay bastantes para comparar
+    grupos = {}
+    for m in faltan:
+        grupos.setdefault((m["carpeta"], m["tipo"]), []).append(m)
+    grupo = next((g for (_, tipo), g in grupos.items() if time.time() - max(m["creada"] or 0 for m in g) >= 180 or len(g) >= (POR_HOJA if tipo == "video" else 120)), None)
+    if not grupo:
         return False
-    grupo = [m for m in faltan if (m["carpeta"], m["tipo"]) == (faltan[0]["carpeta"], faltan[0]["tipo"])]
     if grupo[0]["tipo"] == "foto":
         grupo = _rafagas(grupo)
     fotos_, grupo = grupo[0]["tipo"] == "foto", grupo[:POR_HOJA * POR_FILA if grupo[0]["tipo"] == "foto" else POR_HOJA]

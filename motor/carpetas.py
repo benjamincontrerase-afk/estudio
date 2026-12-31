@@ -318,7 +318,7 @@ def donde_esta(cuenta):
             salen.append(va(k, e, 0 if casa in archivadas else casa))
             hechos.add(id_)
     for f in filas:
-        if not f["clave"].startswith("i") or f["estado"] in ("subiendo", "recibido", "revisando") or f["clave"] in en or f["sha"] in shas or f["sha"] and "t" + f["sha"][:31] in en:
+        if not f["clave"].startswith("i") or f["estado"] in ("subiendo", "recibido", "revisando", "igual") or f["clave"] in en or f["sha"] in shas or f["sha"] and "t" + f["sha"][:31] in en:
             continue
         salen.append(dict(carpeta=0 if f["carpeta"] in archivadas else max(0, f["carpeta"]),
                           donde={"pedido": "Buscándolo en el álbum", "no_esta": "Ya no está en el álbum"}.get(f["estado"], "No está en el PC"), id=f["clave"], tapa=False, tipo="video", segundos=None,

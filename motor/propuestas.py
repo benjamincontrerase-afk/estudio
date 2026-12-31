@@ -59,7 +59,7 @@ def _plan(x):
 
 def recibir(cuenta):
     base = cuenta.dir / "propuestas"
-    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json")]:      # las que una versión anterior no sabría leer
+    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json")]:      # las que una versión anterior no sabría leer
         r.replace(r.with_name("propuesta.json"))
     buzon.desde_claude(cuenta)
     if not base.is_dir():
@@ -70,6 +70,10 @@ def recibir(cuenta):
             continue
         try:
             x = json.loads(ficha.read_text("utf-8"))
+            if x.get("formato") in ("carrusel", "historia"):
+                _fotos(cuenta, d.name, x)
+                ficha.replace(d / "recibida.json")
+                continue
             if "partes" not in x:
                 raise ValueError("no trae un plan")
             (_reservar if x.get("reserva") else _guardar)(cuenta, d.name, x)
@@ -223,6 +227,28 @@ def _anota(cuenta, ex, caption, tapa, vista, orden):
     tmp = d / f"{ex['nombre']}.tmp"
     tmp.write_text(json.dumps(dict(ex=ex, caption=caption, tapa=tapa, vista=vista, orden=orden), ensure_ascii=False), "utf-8")
     tmp.replace(d / f"{ex['nombre']}.json")
+
+
+def _fotos(cuenta, nombre, x):
+    """Un post, un carrusel o una historia pensados por Claude: qué fotos, en qué orden y por qué."""
+    shas = list(dict.fromkeys(x["medios"]))
+    if not 1 <= len(shas) <= (10 if x["formato"] == "carrusel" else 1):
+        raise ValueError("un post lleva entre 1 y 10 fotos")
+    with cuenta.db() as con:
+        for p in con.execute("SELECT id,receta FROM posts WHERE estado='propuesto' AND receta LIKE '%\"pensado\"%'").fetchall():      # la misma idea, corregida
+            if json.loads(p["receta"])["pensado"]["nombre"] == nombre:
+                con.execute("DELETE FROM post_medios WHERE post_id=?", (p["id"],))
+                con.execute("UPDATE posts SET estado='rechazado' WHERE id=?", (p["id"],))
+        ms = []
+        for s in shas:
+            m = con.execute("SELECT id,carpeta,tipo FROM medios m WHERE sha=? AND estado IN ('disponible','parecida') AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", (s,)).fetchone()
+            if not m or m["tipo"] != "foto":
+                raise ValueError("una foto ya se usa o no está")
+            ms.append(m)
+        r = dict(pensado=dict(nombre=nombre, titulo=_t(x, "titulo", 80) or nombre, porque=_t(x, "porque", 600), falta=_t(x, "falta", 400)))
+        pid = con.execute("INSERT INTO posts(formato,estado,carpeta,gancho,caption,hashtags,render,receta,tocado,ia) VALUES(?,'propuesto',?,?,?,?,'pendiente',?,1,1)",
+                          (x["formato"], ms[0]["carpeta"], _t(x, "titulo", 80), _t(x, "caption", 2200), _t(x, "hashtags", 200), json.dumps(r))).lastrowid
+        con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, m["id"], i) for i, m in enumerate(ms)])
 
 
 def _reservar(cuenta, nombre, x):

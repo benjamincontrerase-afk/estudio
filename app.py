@@ -16,7 +16,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video, vistas
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video, vistas
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -110,6 +110,7 @@ def ciclo(cuenta):
     if not llenas:
         revisa.publicados(cuenta)
         llenas = vistas.preparar(cuenta) or llenas
+        destino.escribir(cuenta)
         dichos.de_fondo(cuenta)
     return llenas
 
@@ -807,6 +808,11 @@ def empezar_a_editar(c, k):
     n = carpetas.empezar(cuenta_de(c), k)
     LLEGARON.set()
     return jsonify(n=n)
+
+
+@app.get("/api/<c>/carpetas/<int(signed=True):k>/destinos")
+def ver_destinos(c, k):
+    return jsonify(destino.momentos(cuenta_de(c), k))
 
 
 @app.get("/api/<c>/viejos")
