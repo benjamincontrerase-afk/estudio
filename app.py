@@ -1142,6 +1142,7 @@ def aprobar(cuenta, con, p, prueba=""):
     if cr and cr not in p["caption"]:
         con.execute("UPDATE posts SET caption=? WHERE id=?", (f"{p['caption'].rstrip()}\n\n{cr}"[:2200], p["id"]))
     con.execute("UPDATE posts SET estado='aprobado', programado=?, prueba=? WHERE id=?", (agenda.siguiente_turno(cuenta, con, p["formato"]), prueba, p["id"]))
+    agenda.en_orden(con, p["gancho"])
 
 
 @app.get("/api/<c>/posts/<int:pid>/ensayo")

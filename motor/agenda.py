@@ -1,10 +1,11 @@
 """Arma propuestas con lo disponible y las reparte en los horarios del perfil."""
 import math
+import re
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-from . import aprendizaje, instagram, variar
+from . import aprendizaje, estilo_capcut, instagram, variar
 
 MINIMO = {"carrusel": 3, "reel": 4, "historia": 1}
 
@@ -195,8 +196,47 @@ def proponer(cuenta):
     return creados
 
 
+# Interés típico por hora del PC. Los estudios de Instagram ponen la noche, de 6 a 11, por sobre el resto del día
+TIPICO = {h: .85 for h in range(7, 18)} | {12: .95, 18: 1.05, 19: 1.1, 20: 1.08, 21: 1.}
+
+
+def mejor_hora(cuenta):
+    """La hora que mejor le ha ido a esta cuenta. Con pocas publicaciones manda lo típico, y va aprendiendo sola."""
+    from . import kpis
+    ms = [m for m in kpis.leer(cuenta).get("medios", {}).values() if (m.get("alcance") or 0) >= 30 and time.time() - m["publicado"] > 2 * 86400]
+    por, horas = defaultdict(list), defaultdict(list)
+    for m in ms:
+        por[m["formato"]].append(m["alcance"])
+    for m in ms:
+        xs = sorted(por[m["formato"]])
+        horas[time.localtime(m["publicado"]).tm_hour].append(min(2, m["alcance"] / (xs[len(xs) // 2] or 1)))
+    return max(TIPICO, key=lambda h: TIPICO[h] * (sum(horas[h]) + 4) / (len(horas[h]) + 4))
+
+
+def en_orden(con, titulo):
+    """Las partes 1, 2 y 3 de una historia salen en orden, aunque se aprueben al revés."""
+    m = re.fullmatch(r"(.+), parte (\d+)", titulo or "")
+    if not m:
+        return
+    ps = []
+    for p in con.execute("SELECT id,gancho,programado FROM posts WHERE estado='aprobado' AND programado>?", (time.time() + 600,)).fetchall():
+        x = re.fullmatch(r"(.+), parte (\d+)", p["gancho"] or "")
+        if x and x[1] == m[1]:
+            ps.append((int(x[2]), p["id"], p["programado"]))
+    turnos = sorted(t for _, _, t in ps)
+    con.executemany("UPDATE posts SET programado=NULL WHERE id=?", [(i,) for _, i, _ in ps])
+    con.executemany("UPDATE posts SET programado=? WHERE id=?", [(t, i) for (_, i, _), t in zip(sorted(ps), turnos)])
+
+
 def siguiente_turno(cuenta, con, formato, ahora=None):
     ahora = datetime.fromtimestamp(ahora or time.time())
+    if formato != "historia" and estilo_capcut.sigue(cuenta):      # quien solo sube y decide: una publicación al día, a su mejor hora
+        llenos = {datetime.fromtimestamp(r[0]).date() for r in con.execute("SELECT coalesce(programado,publicado) FROM posts WHERE estado IN ('aprobado','listo','publicando','publicado') AND formato<>'historia' AND coalesce(programado,publicado) IS NOT NULL")}
+        h = mejor_hora(cuenta)
+        for d in range(366):
+            t = (ahora + timedelta(days=d)).replace(hour=h, minute=10, second=0, microsecond=0)
+            if t > ahora + timedelta(minutes=30) and t.date() not in llenos:
+                return t.timestamp()
     turnos = plan(cuenta)[formato]
     if not turnos:      # aprobaste algo de un formato que ya no está en tu semana
         turnos = [(d, HORAS[formato][0]) for d in range(7)]
