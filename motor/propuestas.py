@@ -93,6 +93,18 @@ def _ficha(cuenta, nombre, x):
     return ex
 
 
+def _armar_otra_vez(cuenta, porque):
+    """Una sola vez por mejora: lo que está por decidir se arma de nuevo con ella."""
+    marca = cuenta.dir / f"rearmado_{porque}.txt"
+    if marca.exists():
+        return
+    with cuenta.db() as con:
+        for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND render='listo' AND receta LIKE '%\"externa\"%'").fetchall():
+            if not externa(p).get("elegida") and not externa(p).get("final"):
+                con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE id=?", (p["id"],))
+    marca.write_text("listo", "utf-8")
+
+
 def quitar_musica_puesta(cuenta):
     """Una sola vez: las propuestas ya no parten con una canción. Se saca la que puso la app, nunca una que eligió la persona."""
     marca = cuenta.dir / "sin_musica_inicial.txt"
@@ -133,6 +145,7 @@ def _carpeta(con, x):
 def completar(cuenta):
     """Todas las ideas quedan armadas y a la vista. Nada se guarda aparte."""
     quitar_musica_puesta(cuenta)
+    _armar_otra_vez(cuenta, "sin_repetir")
     ideas = _ideas(cuenta)
     with cuenta.db() as con:
         for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND render='listo' AND receta LIKE '%\"externa\"%'").fetchall():

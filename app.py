@@ -9,10 +9,11 @@ import time
 import traceback
 import unicodedata
 import uuid
+import zipfile
 from collections import defaultdict
 from pathlib import Path
 
-from flask import Flask, abort, g, jsonify, redirect, request, send_from_directory
+from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
 from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, dichos, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, ritmo, subidas, tailscale, variar, version, video
@@ -188,7 +189,7 @@ def desde_icloud():
 
 # ---------- API ----------
 # en modo de prueba se trabaja en los videos; lo demás queda quieto
-EN_PRUEBA = {"accion_post", "cambiar_portada", "subir_voz_entera", "grabar_voz", "subir_final", "subir_musica", "traer_musica", "usar_de_instagram", "quitar_musica", "revisar_ahora"}
+EN_PRUEBA = {"aprender_capcut", "accion_post", "cambiar_portada", "subir_voz_entera", "grabar_voz", "subir_final", "subir_musica", "traer_musica", "usar_de_instagram", "quitar_musica", "revisar_ahora"}
 SOLO_DUENO = {"actualizar", "conectar_ahora", "activar_enlace", "cambiar_arranque", "clave_claude", "ver_personas", "agregar_persona", "quitar_persona"}
 
 
@@ -1120,6 +1121,60 @@ def aprobar(cuenta, con, p, prueba=""):
     if cr and cr not in p["caption"]:
         con.execute("UPDATE posts SET caption=? WHERE id=?", (f"{p['caption'].rstrip()}\n\n{cr}"[:2200], p["id"]))
     con.execute("UPDATE posts SET estado='aprobado', programado=?, prueba=? WHERE id=?", (agenda.siguiente_turno(cuenta, con, p["formato"]), prueba, p["id"]))
+
+
+def _zip_capcut(cuenta, pid):
+    r = cuenta.listos / str(pid) / "capcut.zip"
+    if not r.is_file():
+        raise ValueError("El proyecto de CapCut todavía no está. Espera a que termine de crearse.")
+    return r
+
+
+@app.get("/api/<c>/posts/<int:pid>/capcut")
+def ver_capcut(c, pid):
+    """Los archivos del proyecto, para que el navegador del Mac los deje en la carpeta de CapCut."""
+    with zipfile.ZipFile(_zip_capcut(cuenta_de(c), pid)) as z:
+        xs = [(i.filename, i.file_size) for i in z.infolist() if not i.is_dir()]
+        carpetas_ = [i.filename for i in z.infolist() if i.is_dir()]
+    return jsonify(carpeta=xs[0][0].split("/")[0], archivos=xs, vacias=carpetas_)
+
+
+@app.get("/api/<c>/posts/<int:pid>/capcut/<path:cual>")
+def bajar_capcut(c, pid, cual):
+    z = zipfile.ZipFile(_zip_capcut(cuenta_de(c), pid))
+    try:
+        tam, f = z.getinfo(cual).file_size, z.open(cual)
+    except KeyError:
+        z.close()
+        raise
+
+    def trozos():
+        with z, f:
+            while x := f.read(1 << 20):
+                yield x
+    return Response(trozos(), mimetype="application/octet-stream", headers={"Content-Length": str(tam)})
+
+
+@app.post("/api/<c>/capcut/estilo")
+def aprender_capcut(c):
+    """Un proyecto ajustado a mano en CapCut: de ahí salen los captions, las letras y sus medidas."""
+    cuenta = prueba.original(cuenta_de(c))
+    x = request.get_data(cache=False)
+    if len(x) > 30 * 2 ** 20:
+        raise ValueError("Ese proyecto es demasiado grande")
+    try:
+        d = json.loads(x)
+        textos, pistas = d["materials"]["texts"], d["tracks"]
+    except (ValueError, KeyError, TypeError):
+        raise ValueError("CapCut guardó ese proyecto cifrado o en otro formato. Avísame y busco otra forma.") from None
+    if not textos:
+        raise ValueError("Ese proyecto no tiene textos ni captions")
+    casa = cuenta.dir / "capcut" / "estilo"
+    casa.mkdir(parents=True, exist_ok=True)
+    (casa / f"{time.strftime('%Y%m%d-%H%M%S')}.json").write_text(json.dumps(d, ensure_ascii=False), "utf-8")
+    for viejo in sorted(casa.glob("*.json"))[:-5]:
+        viejo.unlink(missing_ok=True)
+    return jsonify(textos=len(textos), captions=sum(t.get("type") == "subtitle" for t in textos), pistas=len(pistas))
 
 
 @app.get("/api/<c>/posts/<int:pid>/dichos")

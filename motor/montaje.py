@@ -231,6 +231,83 @@ def tiempos(plan, largos, voces, golpes=None):
     return salen, partes, t
 
 
+def sin_repetir(cortes, largos, igual=None, sirve=lambda s, a, b: True):
+    """Ningún pedazo de un clip se ve dos veces. igual: {sha: clave}, para el mismo video guardado en dos calidades."""
+    igual, usado, M = igual or {}, {}, .08
+    clave = lambda q: igual.get(q["c"]["s"], q["c"]["s"])
+    dura = lambda q: q["n"] / FPS * q["v"]
+    pisa = lambda k, a, b: any(min(b, y) - max(a, x) > .04 for x, y in usado.get(k, []))
+    for q in cortes:      # donde se ve hablar no se puede mover
+        if q["c"].get("sinc"):
+            usado.setdefault(clave(q), []).append((q["ini"], q["ini"] + dura(q)))
+    i = 0
+    while i < len(cortes):
+        q, k = cortes[i], clave(cortes[i])
+        if q["c"].get("sinc"):
+            i += 1
+            continue
+        j = i + 1      # seguidos del mismo clip, y pegados: es una sola toma que continúa
+        while j < len(cortes) and clave(cortes[j]) == k and not cortes[j]["c"].get("sinc") and cortes[j - 1]["ini"] - .5 < cortes[j]["ini"] < cortes[j - 1]["ini"] + dura(cortes[j - 1]) + .4:
+            j += 1
+        grupo = cortes[i:j]
+        total, largo = sum(dura(g) for g in grupo), largos[q["c"]["s"]] - .05
+        if total > largo:
+            for g in grupo:
+                g["v"] = round(max(.35, g["v"] * largo / total), 4)
+            total = sum(dura(g) for g in grupo)
+        ini = max(0, min(q["ini"], largo - total))
+        if j > i + 1 and not pisa(k, ini, ini + total) and not sirve(q["c"]["s"], ini, ini + total):      # seguida pasaría por un pedazo malo: cada corte por su lado
+            j, grupo = i + 1, [q]
+            total = dura(q)
+            ini = max(0, min(q["ini"], largo - total))
+        if pisa(k, ini, ini + total):      # ya se vio: el lugar libre más cercano del mismo clip
+            bordes = sorted(usado[k])
+            huecos, t = [], 0.
+            for a, b in [*bordes, (largo + M, largo + M)]:
+                if a - M - t >= total:
+                    huecos += [min(max(ini, t), a - M - total), t, a - M - total]
+                t = max(t, b + M)
+            libres = sorted({round(h, 3) for h in huecos}, key=lambda h: abs(h - ini))
+            nuevo = next((h for h in libres if sirve(q["c"]["s"], h, h + total)), None)
+            if nuevo is None:      # no queda nada sin usar: la toma de al lado dura más
+                for lado in (i - 1, j):
+                    if 0 <= lado < len(cortes) and cortes[lado]["parte"] == q["parte"] and not cortes[lado]["c"].get("sinc") and clave(cortes[lado]) != k:
+                        o = cortes[lado]
+                        n = sum(g["n"] for g in grupo)
+                        fin = o["ini"] + (o["n"] + n) / FPS * o["v"]
+                        if fin <= largos[o["c"]["s"]] - .05 and not pisa(clave(o), o["ini"] + dura(o) + .05, fin):
+                            o["n"] += n
+                            o["desde"] = min(o["desde"], q["desde"])
+                            if lado < i:
+                                usado[clave(o)] = [(x, max(y, fin)) if abs(x - o["ini"]) < .01 else (x, y) for x, y in usado.get(clave(o), [])]
+                            del cortes[i:j]
+                            grupo = []
+                            break
+                if not grupo:
+                    continue
+            else:
+                ini = nuevo
+        t = ini
+        for g in grupo:
+            if abs(t - g["ini"]) > .6 and not g["c"].get("mudo"):      # otro momento: que no se cuele lo que se habla ahí
+                g["c"] = dict(g["c"], mudo=True)
+            g["ini"] = round(t, 3)
+            t += dura(g)
+        usado.setdefault(k, []).append((ini, t))
+        i = j
+    return cortes
+
+
+def _se_ve(ruta, a, b):
+    """Que en ese pedazo haya imagen: ni negro ni tapado."""
+    for t in np.linspace(a + .1, max(a + .1, b - .1), max(3, int((b - a) / .6) + 1)):
+        r = subprocess.run([video.exe(), "-v", "error", "-ss", f"{max(0, t):.2f}", "-i", str(ruta), "-frames:v", "1", "-vf", "scale=32:32,format=gray", "-f", "rawvideo", "-"], capture_output=True, timeout=60, creationflags=video.VENTANA)
+        x = np.frombuffer(r.stdout, np.uint8)
+        if len(x) < 1024 or x.mean() < 18 or x.std() < 6:
+            return False
+    return True
+
+
 # ---------- texto ----------
 def trozos(guion):
     """El guion en pedazos de 2 a 4 palabras, sin partir en las comas."""
@@ -328,6 +405,9 @@ def calcular(cuenta, pid, plan):
         # la de Instagram siempre parte del segundo cero
         empieza, golpes = (0, None if cancion.get("muda") else np.array(cancion["golpes"])) if m.get("ig") else ritmo.desde(cancion, m.get("desde", "inicio"))
     cortes, partes, total = tiempos(plan, {s: d["segundos"] for s, d in datos.items()}, voces, golpes)
+    with cuenta.db() as con:      # el mismo video en baja y en buena calidad es la misma toma
+        igual = {r["sha"]: f"{str(r['nombre']).rsplit('.', 1)[0].lower()} {round(r['segundos'] or 0)}" for r in con.execute(f"SELECT sha,nombre,segundos FROM medios WHERE nombre<>'' AND sha IN ({','.join('?' * len(rutas))})", list(rutas))}
+    cortes = sin_repetir(cortes, {s: d["segundos"] for s, d in datos.items()}, igual, lambda s, a, b: _se_ve(rutas[s], a, b))
     return dict(rutas=rutas, datos=datos, cancion=cancion, empieza=empieza, cortes=cortes, partes=partes, total=total, voces=voces)
 
 
