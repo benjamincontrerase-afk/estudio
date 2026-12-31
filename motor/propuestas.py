@@ -93,17 +93,20 @@ def _ficha(cuenta, nombre, x):
     return ex
 
 
-def _cancion(cuenta, ex, n):
-    suyas = [c for c in ritmo.lista(cuenta) if not c.get("credito") and not c.get("ig")] if gustos.leer(cuenta)["mia"] else []
-    if suyas:      # primero lo que a ustedes les gusta, por el pulso que pide el video
-        _, _, lento, rapido = musica_libre.ANIMOS[ex["animo"]]
-        suyas.sort(key=lambda c: (min(abs(p - (lento + rapido) / 2) for p in (c["pulso"], c["pulso"] * 2, c["pulso"] / 2)), c["id"]))
-        ex["plan"]["musica"] = dict(id=suyas[n % min(3, len(suyas))]["id"], desde="fuerte", vol="medio")
+def quitar_musica_puesta(cuenta):
+    """Una sola vez: las propuestas ya no parten con una canción. Se saca la que puso la app, nunca una que eligió la persona."""
+    marca = cuenta.dir / "sin_musica_inicial.txt"
+    if marca.exists():
         return
-    try:      # llega con una canción puesta: se cambia con un toque
-        ex["plan"]["musica"] = dict(id=musica_libre.traer(cuenta, musica_libre.buscar(ex["animo"], n=3)[n % 3]["archivo"])["id"], desde="inicio", vol="medio")
-    except (ValueError, IndexError, OSError) as e:
-        print(f"[{cuenta.id}] sin canción de partida: {e}")
+    with cuenta.db() as con:
+        for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%'").fetchall():
+            r = json.loads(p["receta"])
+            ex, m = r["externa"], r["externa"].get("plan", {}).get("musica") or {}
+            if ex.get("elegida") or ex.get("final") or m.get("ig") or m.get("guia") or m.get("vol") != "medio" or m.get("desde") != "inicio" or not (ritmo.leer(cuenta, m.get("id", "")) or {}).get("credito"):
+                continue
+            ex["plan"]["musica"] = {}
+            con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?", (json.dumps(r), p["id"]))
+    marca.write_text("listo", "utf-8")
 
 
 # ---------- ideas guardadas: Itera las va mostrando ----------
@@ -129,6 +132,7 @@ def _carpeta(con, x):
 
 def completar(cuenta):
     """Todas las ideas quedan armadas y a la vista. Nada se guarda aparte."""
+    quitar_musica_puesta(cuenta)
     ideas = _ideas(cuenta)
     with cuenta.db() as con:
         for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND render='listo' AND receta LIKE '%\"externa\"%'").fetchall():
@@ -139,8 +143,6 @@ def completar(cuenta):
             ex, voces = dict(x["ex"], elegida=False, alta=False), r.parent / f"voz_{x['ex']['nombre']}"
             try:
                 montaje.preparar(cuenta, ex["plan"])
-                if not x["vista"]:
-                    _cancion(cuenta, ex, len(r.stem))
                 pid = _poner(con, ex, x["caption"], x["tapa"])
             except (ValueError, KeyError) as e:
                 print(f"[{cuenta.id}] idea {r.stem}: {e}")
@@ -174,7 +176,6 @@ def _anota(cuenta, ex, caption, tapa, vista, orden):
 
 def _reservar(cuenta, nombre, x):
     ex = _ficha(cuenta, nombre, x)
-    _cancion(cuenta, ex, len(nombre))
     _anota(cuenta, ex, _t(x, "caption", 2200), x.get("tapa"), False, float(x.get("orden") or 0))
 
 
@@ -208,8 +209,6 @@ def _guardar(cuenta, nombre, x):
             ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab") if e.get(k)}
         else:
             pid, n = _poner(con, ex, _t(x, "caption", 2200), x.get("tapa")), 0
-    if not plan["musica"]:
-        _cancion(cuenta, ex, pid)
     with cuenta.db() as con:
         con.execute("UPDATE posts SET receta=?, version=?, render='pendiente', previsto='' WHERE id=?", (json.dumps(dict(externa=ex)), n, pid))
 
