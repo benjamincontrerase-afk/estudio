@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, albumes, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, espacio, estilo, ingesta, instagram, kit, kpis, lugar, muestras, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, espacio, estilo, ingesta, instagram, kit, kpis, lugar, muestras, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -85,6 +85,7 @@ def ciclo(cuenta):
         instagram.turno(cuenta, instagram.publicar)
     instagram.medir(cuenta)
     kpis.actualizar(cuenta)
+    analisis.estudiar(cuenta)
     return len(pendientes) == 3
 
 
@@ -352,6 +353,22 @@ def automatico(c):
     return jsonify(auto=si)
 
 
+@app.post("/api/<c>/fotos_post")
+def fotos_por_post(c):
+    n = int((request.get_json(silent=True) or {}).get("n", 0))
+    if n not in (1, 3, 5, 8):
+        raise ValueError("Esa cantidad no existe")
+    instagram.guardar_ajustes(cuenta_de(c), fotos_post=n)
+    return jsonify(n=n)
+
+
+@app.post("/api/<c>/ig/<id_>/analizar")
+def analizar_publicacion(c, id_):
+    analisis.pedir(cuenta_de(c), id_)
+    DESPERTAR.set()
+    return jsonify(ok=True)
+
+
 @app.post("/api/<c>/ritmo")
 def ritmo(c):
     cuenta = cuenta_de(c)
@@ -444,6 +461,22 @@ def cambiar_carpeta(c, k):
     carpetas.cambiar(cuenta_de(c), k, request.get_json(silent=True) or {})
     LLEGARON.set()
     return jsonify(ok=True)
+
+
+@app.post("/api/<c>/carpetas/<int(signed=True):k>/ordenar/<que>")
+def ordenar_carpeta(c, k, que):
+    cuenta, d = cuenta_de(c), request.get_json(silent=True) or {}
+    if que == "juntar":
+        r = dict(n=carpetas.juntar(cuenta, k, int(d.get("a", 0))))
+    elif que == "duplicar":
+        r = dict(id=carpetas.duplicar(cuenta, k))
+    elif que == "eliminar":
+        r = dict(n=carpetas.eliminar(cuenta, k, d.get("con_archivos") is True))
+    else:
+        raise KeyError(que)
+    espacio.olvidar(cuenta)
+    LLEGARON.set()
+    return jsonify(r)
 
 
 @app.post("/api/<c>/carpetas/<int(signed=True):k>/empezar")
@@ -546,7 +579,7 @@ def cambiar_elegidos(c):
     """Mover, apartar o recuperar varios de una vez."""
     d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
     ids, que = [int(x) for x in d.get("medios", [])][:600], d.get("que")
-    if que not in ("mover", "apartar", "recuperar", "borrar"):
+    if que not in ("mover", "apartar", "recuperar", "borrar", "training"):
         raise KeyError(que)
     campo, valor = ("carpeta", carpetas.ver(cuenta, int(d.get("carpeta", 0)))["id"]) if que == "mover" else \
         ("estado", "descartada" if que == "apartar" else "disponible")
@@ -557,10 +590,13 @@ def cambiar_elegidos(c):
             if any(p["estado"] != "propuesto" or p["tocado"] or p["nota"] for p in usados):
                 raise ValueError("Algo de lo elegido está en una publicación aprobada o que ya editaste. Rechaza esa propuesta primero.")
             carpetas.deshacer(cuenta, con, [p["id"] for p in usados])
-        if que != "borrar":
+        if que not in ("borrar", "training"):
             con.execute(f"UPDATE medios SET {campo}=? WHERE id IN ({','.join('?' * len(ids))}) AND estado<>'error'"
                         " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=medios.id)", (valor, *ids))
     n, fallas = carpetas.borrar(cuenta, ids) if que == "borrar" else (0, 0)
+    if que == "training":
+        n = carpetas.a_training(cuenta, ids, carpetas.ver(cuenta, int(d.get("carpeta", 0)))["id"])
+        DESPERTAR.set()
     espacio.olvidar(cuenta)
     if fallas:
         raise ValueError(f"No pude borrar {fallas}: se están usando ahora. Prueba de nuevo en un minuto.")

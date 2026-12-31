@@ -65,7 +65,7 @@ def medir(ruta):
     vistos = min(i["segundos"], 120)
     tomas = np.diff([0, *(m / CORTES_FPS for m in marcas), vistos])
     muestra = cuadros(ruta, 1 if vistos <= 16 else .25, 200, previo=video.a_normal(i))[:16]
-    return dict(segundos=round(i["segundos"], 1), tomas=len(tomas), toma=round(float(np.median(tomas)), 2),
+    return dict(primera=round(float(tomas[0]), 1), segundos=round(i["segundos"], 1), tomas=len(tomas), toma=round(float(np.median(tomas)), 2),
                 secos=len(secos), suaves=len(suaves), color=estilo.medir(np.concatenate(list(muestra))))
 
 

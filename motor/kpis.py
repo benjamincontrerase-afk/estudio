@@ -223,10 +223,12 @@ def resumen(cuenta):
     a, d = instagram.acceso(cuenta), leer(cuenta)
     todos = sorted(d.get("medios", {}).values(), key=lambda m: -m["publicado"])
     ms = [m for m in todos if m.get("alcance")]
+    from . import analisis      # aquí para no cruzar las importaciones
+    vistos = [m | dict(analisis=analisis.de(m, ms), ia_pedida=m["id"] in analisis.PEDIDOS.get(cuenta.id, ())) for m in todos[:60]]
     formas = [dict(nombre=FORMATO[k], n=len(x), alcance=round(median(m["alcance"] for m in x)),
                    interes=round(100 * sum(m.get(c, 0) for m in x for c in ("me_gusta", "comentarios", "guardados", "envios")) / sum(m["alcance"] for m in x), 1))
               for k, x in _grupos(ms, lambda m: m["formato"]).items()]
     return dict(conectado=bool(a), usuario=a.get("usuario", ""), fecha=d.get("fecha", 0), aviso=d.get("aviso", ""), seguidores=d.get("seguidores"),
-                ventanas=d.get("ventanas", {}), diario=d.get("diario", []), publico=d.get("publico", {}), frases=frases(d, ms),
+                ventanas=d.get("ventanas", {}), diario=d.get("diario", []), publico=d.get("publico", {}), frases=frases(d, ms), consejos=analisis.consejos(vistos), sin_mirar=sum(m["formato"] in ("reel", "video") and "video" not in m for m in todos),
                 formatos=sorted(formas, key=lambda x: -x["alcance"]), midiendo=sum(not m.get("medido") for m in todos),
-                medios=[m | dict(tapa=(cuenta.dir / "ig" / f"{m['id']}.jpg").is_file()) for m in todos[:60]])
+                medios=[m | dict(tapa=(cuenta.dir / "ig" / f"{m['id']}.jpg").is_file()) for m in vistos])

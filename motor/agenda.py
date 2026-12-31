@@ -40,7 +40,7 @@ def elegir_semana(cuenta, pedido):
             for (pid,) in con.execute("SELECT id FROM posts WHERE formato=? AND estado='propuesto' AND tocado=0 ORDER BY id DESC LIMIT ?",
                                       (f, max(0, hay - n[f]))).fetchall():
                 con.execute("DELETE FROM post_medios WHERE post_id=?", (pid,))
-                con.execute("DELETE FROM posts WHERE id=?", (pid,))
+                con.execute("UPDATE posts SET estado='rechazado' WHERE id=?", (pid,))      # el número no se reutiliza
     return n
 
 
@@ -60,7 +60,7 @@ def plan(cuenta):
 
 def tamano(cuenta, formato):
     p = cuenta.perfil
-    return {"carrusel": max(3, min(10, p.get("fotos_por_carrusel", 5))),
+    return {"carrusel": instagram.ajustes(cuenta).get("fotos_post", 3),
             "reel": max(4, min(10, p.get("fotos_por_reel", 5))), "historia": 1}[formato]
 
 
@@ -93,10 +93,10 @@ def _elegir(cuenta, con, formato, carpeta=0):
     for f in _libres(con, "foto", carpeta):
         grupos[aprendizaje.tema(f["especie"], f["salida"])].append(f)
     n = tamano(cuenta, formato)
-    aptos = {k: g for k, g in grupos.items() if len(g) >= MINIMO[formato]}
+    aptos = {k: g for k, g in grupos.items() if len(g) >= min(MINIMO[formato], n)}
     if not aptos and formato != "historia":     # fotos sueltas de distintos días: una selección variada
         todas = sorted((f for g in grupos.values() for f in g), key=lambda f: (f["rechazos"], -f["calidad"]))
-        return [f["id"] for f in todas[:n]] if len(todas) >= MINIMO[formato] else []
+        return [f["id"] for f in todas[:n]] if len(todas) >= min(MINIMO[formato], n) else []
     if not aptos and formato == "historia":      # sin fotos, un clip sirve; los hablados se guardan para reels
         clips = [v for v in _libres(con, "video", carpeta) if not v["habla"]]
         return [clips[-1]["id"]] if len(clips) > 3 else []
@@ -206,12 +206,32 @@ def vencidos(cuenta):
                            (time.time(),)).rowcount
 
 
+def reels_posibles(videos):
+    """Cuántos reels salen de los videos libres: los clips de un mismo momento van juntos."""
+    quedan, n = [dict(v) for v in videos], 0
+    while quedan:
+        usa = juntar(quedan)
+        n += sum(v["segundos"] or 3 for v in usa) >= 3
+        ids = {v["id"] for v in usa}
+        quedan = [v for v in quedan if v["id"] not in ids]
+    return n
+
+
 def material(cuenta):
-    """Para cuántos días alcanza lo libre al ritmo actual."""
+    """En qué está lo que subiste y para cuántos días alcanza cada formato al ritmo actual."""
     s = semanal(cuenta)
     with cuenta.db() as con:
-        libres, videos = len(_libres(con, "foto", None)), len(_libres(con, "video", None))
-    con_video = min(s["reel"], videos) if videos else 0
-    gasto = s["carrusel"] * tamano(cuenta, "carrusel") + s["historia"] + (0 if con_video else s["reel"] * tamano(cuenta, "reel"))
-    dias = ([7 * libres / gasto] if gasto else []) + ([7 * videos / s["reel"]] if con_video else [])
-    return dict(fotos=libres, videos=videos, gasto_semanal=gasto or s["reel"], dias=round(min(dias), 1) if dias else 0)
+        libres, videos = len(_libres(con, "foto", None)), _libres(con, "video", None)
+        total = con.execute("SELECT count(*) FROM medios WHERE estado<>'error'").fetchone()[0]
+        uso = dict(con.execute("SELECT CASE WHEN p.estado='publicado' THEN 'publicados' ELSE 'en_uso' END, count(*) FROM post_medios x"
+                               " JOIN posts p ON p.id=x.post_id GROUP BY 1").fetchall())
+    n_reels = reels_posibles(videos)
+    con_fotos = s["reel"] and not n_reels      # sin videos, los reels se arman con fotos
+    gasto = s["carrusel"] * tamano(cuenta, "carrusel") + s["historia"] + (s["reel"] * tamano(cuenta, "reel") if con_fotos else 0)
+    fotos_dias = round(7 * libres / gasto, 1) if gasto else None
+    por = dict(carrusel=fotos_dias if s["carrusel"] else None, historia=fotos_dias if s["historia"] else None,
+               reel=None if not s["reel"] else fotos_dias if con_fotos else round(7 * n_reels / s["reel"], 1))
+    dias = [d for d in por.values() if d is not None]
+    return dict(fotos=libres, videos=len(videos), reels=n_reels, total=total, en_uso=uso.get("en_uso", 0), publicados=uso.get("publicados", 0),
+                apartados=max(0, total - libres - len(videos) - sum(uso.values())), por=por, fotos_post=tamano(cuenta, "carrusel"),
+                gasto_semanal=gasto or s["reel"], dias=min(dias) if dias else 0)

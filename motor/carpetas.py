@@ -2,9 +2,10 @@
 
 La carpeta 0 es la general y siempre existe; su estilo es el de toda la cuenta y sirve de respaldo a las demás.
 """
+import os
 import shutil
 
-from . import estilo, instagram, muestras
+from . import estilo, instagram, muestras, subidas
 
 TIPOS = dict(contenido="Contenido", educativo="Educativo", lifestyle="Lifestyle y wellness")
 DE_TIPO = dict(contenido=-1, educativo=-2, lifestyle=-3)      # los ejemplos de cada tipo viven en una carpeta aparte
@@ -202,3 +203,70 @@ def esperar_ejemplos(cuenta):
         instagram.guardar_ajustes(cuenta, limpio_sin_entrenar=True)
         print(f"[{cuenta.id}] sin ejemplos: quité {vaciar(cuenta)} propuestas")
     return True
+
+
+def a_training(cuenta, ids, k):
+    """Pasa material ya cargado a los ejemplos: sale de lo que se edita y se estudia como un video terminado."""
+    destino = muestras.carpeta(ambito(cuenta, k))
+    with cuenta.db() as con:
+        filas = con.execute(f"SELECT id,sha,archivo,nombre FROM medios m WHERE id IN ({','.join('?' * len(ids))}) AND estado<>'error'"
+                            " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", ids).fetchall()
+    van = []
+    for m in filas:
+        origen = cuenta.originales / m["archivo"]
+        if not origen.is_file():
+            continue
+        clave = "t" + m["sha"][:31]
+        parcial = destino / f"{clave}.parcial"
+        shutil.copy2(origen, parcial)
+        os.utime(parcial)
+        subidas.anotar(cuenta, clave, m["nombre"] or "Video", origen.stat().st_size, k, True, "recibido")
+        parcial.replace(destino / f"{clave}{origen.suffix}")      # recién aquí lo ve quien aprende
+        van.append(m["id"])
+    borrar(cuenta, van)
+    return len(van)
+
+
+# ---------- ordenar carpetas ----------
+def juntar(cuenta, id_, a):
+    """Todo lo de una carpeta pasa a otra: material, propuestas, historial, álbumes y ejemplos. La que queda vacía desaparece."""
+    ver(cuenta, id_)
+    ver(cuenta, a)
+    if id_ == a or id_ < 0 or a < 0:
+        raise ValueError("Elige otra carpeta")
+    ejemplos = [m["id"] for m in muestras.ejemplos(ambito(cuenta, id_))] if id_ else []
+    if ejemplos:      # los ejemplos propios de la carpeta quedan en Training, por repartir
+        muestras.cambiar(ambito(cuenta, id_), ejemplos, ambito(cuenta, 0))
+    with cuenta.db() as con:
+        n = con.execute("SELECT count(*) FROM medios WHERE carpeta=? AND estado<>'error'", (id_,)).fetchone()[0]
+        for tabla in ("medios", "posts", "subidas", "albumes"):
+            solo = " AND referencia=0" if not id_ and tabla in ("subidas", "albumes") else ""
+            con.execute(f"UPDATE {tabla} SET carpeta=? WHERE carpeta=?{solo}", (a, id_))
+        if id_:
+            con.execute("UPDATE carpetas SET archivada=1 WHERE id=?", (id_,))
+    return n
+
+
+def duplicar(cuenta, id_):
+    """Una carpeta nueva con el mismo tipo, marca y lo que buscas. Sin los archivos, para no publicar dos veces lo mismo."""
+    k = ver(cuenta, id_)
+    if id_ <= 0:
+        raise ValueError("Esa carpeta no se duplica")
+    return crear(cuenta, f"{k['nombre'][:43]} copia", k["tipo"], k["nota"], k["marca"])
+
+
+def eliminar(cuenta, id_, con_archivos):
+    """Devuelve cuántos archivos borró. Lo aprobado o publicado nunca se borra: pasa a General."""
+    ver(cuenta, id_)
+    if id_ <= 0:
+        raise ValueError("Esa carpeta no se elimina")
+    n = 0
+    if con_archivos:
+        with cuenta.db() as con:
+            deshacer(cuenta, con, [r[0] for r in con.execute("SELECT id FROM posts WHERE carpeta=? AND estado='propuesto'", (id_,))])
+            con.execute("DELETE FROM albumes WHERE carpeta=? AND referencia=0", (id_,))
+            ids_ = [r[0] for r in con.execute("SELECT id FROM medios WHERE carpeta=?", (id_,))]
+        for i in range(0, len(ids_), 400):
+            n += borrar(cuenta, ids_[i:i + 400])[0]
+    juntar(cuenta, id_, 0)
+    return n
