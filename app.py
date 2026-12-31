@@ -99,11 +99,10 @@ def ciclo(cuenta):
     subidas.limpiar(cuenta)
     espacio.limpiar(cuenta)
     instagram.renovar(cuenta)
-    if buffer.acceso(cuenta):
-        instagram.turno(cuenta, buffer.publicar)
-        buffer.medir(cuenta)
-    elif instagram.acceso(cuenta):
+    if instagram.acceso(cuenta):      # la directa manda; la antigua solo queda para lo que ya había salido por ahí
         instagram.turno(cuenta, instagram.publicar)
+    elif buffer.acceso(cuenta):
+        buffer.medir(cuenta)
     instagram.medir(cuenta)
     kpis.actualizar(cuenta)
     analisis.estudiar(cuenta)
@@ -117,9 +116,6 @@ def ciclo(cuenta):
 def conectado(cuenta):
     """(usuario de Instagram, si ya se puede publicar)"""
     cuenta = prueba.original(cuenta)      # en la prueba se ve igual, pero publicar solo lo marca
-    b = buffer.acceso(cuenta)
-    if b:
-        return b["usuario"], True
     usuario = instagram.acceso(cuenta).get("usuario", "")
     return usuario, bool(usuario and tailscale.enlace_publico())
 
@@ -401,6 +397,8 @@ def conectar_instagram(c):
         return jsonify(ok=True)
     servicio = buffer if d.get("via") == "buffer" else instagram
     usuario = servicio.conectar(cuenta, str(d.get("token", "")), str(d.get("usuario", "")))
+    if servicio is instagram:
+        buffer.desconectar(cuenta)
     DESPERTAR.set()
     return jsonify(usuario=usuario)
 

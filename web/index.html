@@ -924,14 +924,13 @@ const V={
   </div>
   <h2>Conexiones</h2><div class="grupo">
   ${paso('p-ig',ig.usuario,'Instagram',ig.usuario?'Conectado como @'+esc(ig.usuario):'Conecta tu cuenta sin dar tu contraseña',ig.usuario?`<button data-ig="salir">Desconectar</button>`:`
-   <p>Conexión directa con Meta. Se hace una vez y es más cómodo en el computador.</p>
+${n.buffer?'<p class="aviso">Lo que había aquí era una conexión antigua, por otro servicio. Esta la reemplaza.</p>':''}
+   <p>Conexión directa con Meta, sin página de Facebook. Se hace una vez y es más cómodo en el computador.</p>
    <ol><li>En Instagram, cambia tu cuenta a <b>creador</b> o <b>empresa</b> si aún es personal.</li>
-   <li>En Facebook, entra a tu página y en <b>Configuración</b> busca <b>Cuentas vinculadas</b>. Conecta ahí tu Instagram.</li>
-   <li>En <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Meta for Developers</a>, crea una app si aún no tienes una.</li>
-   <li>Abre el <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener">Explorador de la API Graph</a>, elige tu app y agrega estos permisos:${copia('instagram_basic')}${copia('instagram_content_publish')}${copia('instagram_manage_insights')}${copia('pages_show_list')}${copia('pages_read_engagement')}${copia('business_management')}</li>
-   <li>Toca <b>Generate Access Token</b>, entra con tu Facebook y marca tu página y tu Instagram. Copia el token.</li>
-   <li>Pégalo en el <a href="https://developers.facebook.com/tools/debug/accesstoken/" target="_blank" rel="noopener">depurador de tokens</a>, toca <b>Debug</b> y, al final, <b>Extend Access Token</b>. Copia el token nuevo.</li>
-   <li>Pega aquí ese último.</li></ol>
+   <li>En <a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">Meta for Developers</a>, abre tu app, entra al caso de uso de <b>Instagram</b> y elige <b>API setup with Unified login</b>.</li>
+   <li>En <b>Genera identificadores de acceso</b>, toca <b>Añadir cuenta</b> e invita a tu Instagram como evaluador. Acepta la invitación en <a href="https://www.instagram.com/accounts/manage_access/" target="_blank" rel="noopener">Instagram, desde el navegador</a>.</li>
+   <li>En la fila de tu cuenta, toca <b>Generar identificador</b>, entra con ese Instagram y cópialo. Se muestra una sola vez.</li>
+   <li>Pégalo aquí.</li></ol>
    <label for="tok">Token de Meta</label><input id="tok" type="password" autocomplete="off" autocapitalize="off">
    <label for="usr">Tu usuario (solo si el token abre varias cuentas)</label><input id="usr" autocapitalize="off" autocomplete="off" placeholder="@tucuenta">
    <div class="fila"><button class="fuerte" data-ig="conectar">Conectar</button></div>
