@@ -43,6 +43,8 @@ def _plan(x):
 
 def recibir(cuenta):
     base = cuenta.dir / "propuestas"
+    for r in base.glob("*/propuesta_35.json"):      # las que una versión anterior no sabría leer
+        r.replace(r.with_name("propuesta.json"))
     if not base.is_dir():
         return
     for d in sorted(base.iterdir()):
