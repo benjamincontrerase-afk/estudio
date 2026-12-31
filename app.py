@@ -1128,6 +1128,29 @@ def aprobar(cuenta, con, p, prueba=""):
     con.execute("UPDATE posts SET estado='aprobado', programado=?, prueba=? WHERE id=?", (agenda.siguiente_turno(cuenta, con, p["formato"]), prueba, p["id"]))
 
 
+@app.get("/api/<c>/posts/<int:pid>/ensayo")
+def ensayar_subida(c, pid):
+    """Lo mismo que se mira antes de publicar, sin tocar el video ni hablar con Instagram. Solo lee."""
+    cuenta = cuenta_de(c)
+    real = prueba.original(cuenta)
+    with cuenta.db() as con:
+        p = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+        if not p:
+            raise KeyError(pid)
+        turno = agenda.siguiente_turno(cuenta, con, p["formato"])
+    ex, xs = propuestas.externa(p) or {}, edicion.archivos(cuenta, p) if p["render"] == "listo" else []
+    r = cuenta.listos / xs[0] if xs else None
+    usuario, texto = conectado(real)[0], "\n\n".join(t for t in (p["caption"], p["hashtags"]) if t)
+    hay = lambda ok, si, no: dict(ok=bool(ok), texto=si if ok else no)
+    revisa = [hay(r and r.is_file(), f"El video está listo y pesa {r.stat().st_size / 2 ** 20:.0f} MB" if r and r.is_file() else "", "El video todavía se está creando"),
+              hay((cuenta.listos / str(pid) / "portada.jpg").is_file(), "La portada está lista", "No hay portada: Instagram usaría el segundo 1 del video"),
+              hay(p["caption"].strip() and len(texto) <= 2200, f"El caption cabe: {len(texto)} de 2200 letras", "El caption es muy largo" if p["caption"].strip() else "Falta el caption"),
+              hay(usuario, f"Instagram está conectado a @{usuario}", "Falta conectar Instagram en Ajustes"),
+              hay(tailscale.enlace_publico(), "El enlace por donde Instagram recoge el video está activo", "Falta activar el enlace de publicación en Ajustes")]
+    return jsonify(turno=turno, auto=bool(instagram.ajustes(real)["auto"]), usuario=usuario or "", caption=texto, revisa=revisa, final=bool(ex.get("final")),
+                   etiquetas=ex.get("etiquetas") or [], colab=ex.get("colab") or [])
+
+
 def _zip_capcut(cuenta, pid):
     r = cuenta.listos / str(pid) / "capcut.zip"
     if not r.is_file():
