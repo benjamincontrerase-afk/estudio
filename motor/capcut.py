@@ -224,7 +224,7 @@ def armar(cuenta, pid, plan, x, nombre, destino):
         tl = out / "Timelines" / idt
         for r in M.rglob("*"):      # los archivos auxiliares de la muestra, sin su contenido
             rel = r.relative_to(M)
-            if r.is_dir() or rel.parts[0] == "Timelines" or r.name in ("draft_info.json", "draft_meta_info.json", "draft_settings"):
+            if r.is_dir() or rel.parts[0] in ("Timelines", "estilo") or r.name in ("draft_info.json", "draft_meta_info.json", "draft_settings"):
                 continue
             for casa in ((out, tl) if rel.parts[0] == "common_attachment" or r.name.startswith("attachment_") else (out,)):
                 (casa / rel).parent.mkdir(parents=True, exist_ok=True)

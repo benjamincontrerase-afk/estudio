@@ -16,7 +16,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, corrige, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -165,6 +165,7 @@ def recepcion():
             try:
                 cuenta = base.Cuenta(i).preparar()
                 ingesta.revisar(cuenta)
+                capcut_pc.turno(cuenta)
                 if time.time() - ULTIMA_SUBIDA[i] < 12 or i in albumes.ACTIVO or ingesta.en_cola(cuenta):
                     pronto = True      # siguen llegando: esperar para elegir entre todas
                 elif not carpetas.esperar_ejemplos(cuenta) and agenda.proponer(cuenta):
@@ -1031,7 +1032,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), pedidos=buzon.estados(cuenta), oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), nube=bool(capcut_pc.carpeta()) and not prueba.es(cuenta.id), pedidos=buzon.estados(cuenta), oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    prueba=prueba.es(cuenta.id), ia=captions.disponible() and not prueba.es(cuenta.id), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -1167,6 +1168,25 @@ def tramo_linea(c, pid, sha):
     q = request.args
     r = linea.tramo(cuenta_de(c), pid, sha, q.get("a", 0., float), q.get("d", 2., float), q.get("v", 1., float), q.get("z", ""))
     return send_from_directory(r.parent, r.name, max_age=3600)
+
+
+@app.post("/api/<c>/posts/<int:pid>/nube")
+def a_la_nube(c, pid):
+    """El proyecto va al CapCut del PC, que lo sube solo a la nube: de ahí se abre en el celular o en el Mac."""
+    cuenta = cuenta_de(c)
+    if not capcut_pc.carpeta():
+        raise ValueError("CapCut no está instalado en el PC")
+    if _zip_capcut(cuenta, pid).stat().st_size > 480 * 2 ** 20:
+        raise ValueError("Este proyecto pesa más de lo que CapCut sube solo (500 MB). Llévalo directo al Mac.")
+    with cuenta.db() as con:
+        p = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+        r = json.loads(p["receta"] or "{}")
+        if (r["externa"].get("nube") or {}).get("paso") in ("pedido", "copiado", "subiendo") and r["externa"]["nube"]["version"] == p["version"] and not r["externa"]["nube"].get("lento"):
+            raise ValueError("Ya se está subiendo")
+        r["externa"]["nube"] = dict(paso="pedido", version=p["version"], pide=r["externa"]["capcut"], fecha=time.time())
+        con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), pid))
+    LLEGARON.set()
+    return jsonify(ok=True)
 
 
 def _zip_capcut(cuenta, pid):
