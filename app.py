@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, ingesta, instagram, kit, kpis, local, lugar, muestras, previsto, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, ingesta, instagram, kit, kpis, local, lugar, muestras, previsto, propuestas, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -59,6 +59,7 @@ def ciclo(cuenta):
         except RuntimeError as e:
             print(f"[{cuenta.id}] {e}")
             IA[cuenta.id] = dict(error=str(e), hasta=time.time() + 900)
+    propuestas.recibir(cuenta)
     with cuenta.db() as con:
         pendientes = con.execute("SELECT id, version FROM posts WHERE render='pendiente'"
                                  " AND estado IN ('propuesto','aprobado','listo') ORDER BY id LIMIT 3").fetchall()
@@ -898,9 +899,12 @@ def accion_post(c, pid, accion):
             raise KeyError(pid)
         if p["estado"] == "publicando" or (p["pedido"] and accion != "publicar"):
             raise ValueError("Se está publicando ahora mismo")
+        propia = propuestas.accion(cuenta, con, p, accion, d, g.persona)
         if p["estado"] == "publicado" and accion in ("guardar", "quitar", "redactar"):
             raise ValueError("Ya está publicado")
-        if accion == "publicar":
+        if propia:
+            pass
+        elif accion == "publicar":
             if p["estado"] not in ("aprobado", "listo"):
                 raise ValueError("Primero hay que aprobarlo")
             if not conectado(cuenta)[1]:
@@ -908,7 +912,7 @@ def accion_post(c, pid, accion):
             con.execute("UPDATE posts SET pedido=1, intentos=0, reintentar=0, aviso='' WHERE id=?", (pid,))
         elif accion == "guardar":
             gancho = str(d.get("gancho", p["gancho"]))[:80].strip()
-            rehacer = p["formato"] == "reel" and gancho != p["gancho"]
+            rehacer = p["formato"] == "reel" and gancho != p["gancho"] and "externa" not in json.loads(p["receta"] or "{}")
             con.execute("UPDATE posts SET tocado=1, gancho=?, caption=?, hashtags=?, version=version+?,"
                         " render=CASE WHEN ? THEN 'pendiente' ELSE render END WHERE id=?",
                         (gancho, str(d.get("caption", p["caption"]))[:2200], str(d.get("hashtags", p["hashtags"]))[:300],

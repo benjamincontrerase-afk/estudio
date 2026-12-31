@@ -205,7 +205,7 @@ function cinta(p,editable){
 const PLURAL={carrusel:'Posts',reel:'Reels',historia:'Historias'}, EDICION={perfil:'Mi estilo',suave:'Suave',original:'Original'};
 const pensando=p=>est.ia&&!est.ia_error&&!p.ia&&!p.tocado&&!p.caption&&!p.aviso&&p.formato!=='historia';
 function renglon(p){const e=p.render==='error'?'No se pudo editar':pensando(p)?'Claude lo está preparando…':p.render!=='listo'?'Editando…':'';
-  return `<button class="placa" data-abrir="${p.id}" aria-label="${NOMBRE[p.formato]}: ${esc(p.caption||'sin texto').slice(0,80)}"><img src="${mini(p.medios[0].sha)}" alt="" loading="lazy">${p.formato==='historia'&&!e?'':`<span class="cap${e||!p.caption?' suave':''}">${esc(e||p.gancho&&p.formato==='reel'&&p.gancho||p.caption||'Falta el caption')}</span>`}</button>`}
+  return `<button class="placa" data-abrir="${p.id}" aria-label="${NOMBRE[p.formato]}: ${esc(p.caption||'sin texto').slice(0,80)}"><img src="${p.receta.externa?.tapa?url(`${p.id}/${p.receta.externa.tapa}`):mini(p.medios[0].sha)}" alt="" loading="lazy">${p.formato==='historia'&&!e?'':`<span class="cap${e||!p.caption?' suave':''}">${esc(e||p.gancho&&p.formato==='reel'&&p.gancho||p.caption||'Falta el caption')}</span>`}</button>`}
 const FLOR='<svg class="flor" viewBox="0 0 48 48" aria-hidden="true">'+[0,72,144,216,288].map(g=>`<path transform="rotate(${g} 24 24)" d="M24 24C17 18 16 8 23 4c8 1 9 12 1 20z"/>`).join('')+'</svg>';
 const cargandoYa=x=>`<div class="cargando">${FLOR}${x||''}</div>`, vacio=(t,x,b='')=>`<div class="vacio">${FLOR}<h2>${t}</h2><p class="suave">${x}</p>${b}</div>`;
 function ritmo(){const n=semana||est.semanal,m=est.material;
@@ -218,7 +218,18 @@ function animales(p){const g=new Map;p.medios.forEach((m,i)=>{const k=m.especie|
     <p class="suave chico" style="margin:6px 0 0">${ok?'Confirmado por ti':k?`Claude cree que es este, con confianza ${esc(a.confianza)}.${a.cientifico?` <i>${esc(a.cientifico)}</i>.`:''} Confírmalo para usarlo en el caption.`:est.ia?'Sin identificar':'Al activar Claude en Ajustes, lo identifica por ti'}</p>
     ${otras.length?`<div class="sueltas">${otras.map(o=>`<button data-otra="${esc(o)}">${esc(o)}</button>`).join('')}</div>`:''}</div>`}).join('')}`}
 const lugares=p=>{const l=[...new Set(p.medios.map(m=>m.lugar).filter(Boolean))];return l.length?`<label>Lugar</label><p style="margin:0">${l.map(esc).join('<br>')}</p>`:''};
-function tarjeta(p){
+const esMac=/Mac/.test(navigator.platform)&&navigator.maxTouchPoints<2;
+function externa(p){const x=p.receta.externa,q=x.pedidos||[],espera=q.filter(y=>!y.listo),dato=(t,v)=>v?`<h3>${t}</h3><p style="margin:0">${esc(v)}</p>`:'';
+  return `<article class="post" data-id="${p.id}">${cinta(p)}<div class="cuerpo">
+  ${p.proyecto?`<p class="suave chico" style="margin:0 0 2px">${esc(p.proyecto)}</p>`:''}<div class="titulo"><span>${esc(x.titulo)}</span><span class="suave chico">${Math.round(x.dura)} s, ${cuantas(x.cortes,'corte','cortes')}</span></div>
+  ${x.idea?`<p style="margin:8px 0 0">${esc(x.idea)}</p>`:''}${previsto(p)}
+  ${x.elegida?`<section class="visto" style="margin-top:18px"><h3>Sigue en CapCut</h3>${!x.capcut?'<p class="suave" style="margin:0">El proyecto de CapCut todavía no está listo.</p>':esMac?`<ol style="padding-left:20px;margin:0 0 14px"><li>Descarga el proyecto y ábrelo: queda una carpeta llamada <b>${esc(x.capcut)}</b>.</li><li>Cierra CapCut. En Finder, toca Ir, luego Ir a la carpeta, y pega esto:<br><code style="word-break:break-all;font-size:14px">~/Movies/CapCut/User Data/Projects/com.lveditor.draft</code><br><button data-copia="~/Movies/CapCut/User Data/Projects/com.lveditor.draft" style="margin:8px 0 0">Copiar</button></li><li>Mueve ahí la carpeta y abre CapCut.</li></ol><a class="boton fuerte" href="/api/${cuenta}/listo/${p.id}/capcut.zip" download="${esc(x.capcut)}.zip">Descargar para CapCut</a>`:'<p class="suave" style="margin:0">Este paso se hace en el Mac con CapCut. Abre Estudio ahí y entra a esta propuesta.</p>'}<button data-noelegir="${p.id}" style="background:none;color:var(--acento);padding:12px 0 0">Ya no la quiero en CapCut</button></section>`:''}
+  ${espera.length?`<h3>Cambios pedidos</h3>${espera.map(y=>`<p style="margin:6px 0">${esc(y.texto)} <span class="suave chico">${esc(y.de)}</span></p>`).join('')}<p class="suave chico">Están en el buzón, listos para pasárselos a Claude.</p>`:''}
+  ${dato('Por qué así',x.porque)}${dato('Qué falta',x.falta)}
+  <label for="c${p.id}">Caption</label><textarea id="c${p.id}" data-c="caption" maxlength="2200">${esc(p.caption)}</textarea>
+  </div><div class="acciones"><div><button data-a="rechazar">No va</button><button data-pedircambio="${p.id}">Cambiar</button>${x.elegida?'':`<button class="fuerte" data-elegir="${p.id}">Va a CapCut</button>`}</div></div></article>`}
+const hojaCambio=id=>abrirHoja(`<h2>¿Qué cambiarías?</h2><p class="suave">Dilo con tus palabras. Si es un momento puntual, pon el segundo.</p><form id="fcambio" data-id="${id}"><textarea id="fct" rows="4" maxlength="1000" aria-label="Qué cambiarías" placeholder="En el segundo 12, deja más rato la langosta. Y cambia el texto del inicio"></textarea><div class="fila"><button type="button" data-cierra>Cancelar</button><button class="fuerte">Pedir cambio</button></div></form>`);
+function tarjeta(p){if(p.receta.externa)return externa(p);
   const historia=p.formato==='historia';
   return `<article class="post" data-id="${p.id}">${cinta(p,true)}<div class="cuerpo">
   ${p.proyecto?`<p class="suave chico" style="margin:0 0 2px">${esc(p.proyecto)}</p>`:''}<div class="titulo"><span>${p.formato==='carrusel'&&p.medios.length===1?'Post':NOMBRE[p.formato]}</span><span class="suave chico">${p.medios[0].tipo==='video'?cuantas(p.medios.length,'clip','clips'):cuantas(p.medios.length,'foto','fotos')}</span></div>
@@ -417,6 +428,7 @@ $('#hoja').addEventListener('submit',async e=>{e.preventDefault();if(e.target.id
   if(e.target.id==='fbrief'){try{await ponBrief({},false);cerrarHoja();decir('Guardado');await cargar(true)}catch(x){decir(x.message)}return}
   if(e.target.id==='fbuzon'){try{await api('buzon',{texto:$('#bzt').value,clase:bzClase,cuenta,donde:TITULO[v]});$('#bzt').value='';decir('Gracias. Quedó en el buzón');await hojaBuzon()}catch(x){decir(x.message)}return}
   if(e.target.id==='fsello'){try{await api(`${cuenta}/sello`,{sello:$('#tsello').value});cerrarHoja();decir('Guardado')}catch(x){decir(x.message)}return}
+  if(e.target.id==='fcambio'){e.preventDefault();try{await api(`${cuenta}/posts/${e.target.dataset.id}/pedir`,{texto:$('#fct').value});cerrarHoja();decir('Pedido. Quedó en el buzón');await cargar(true)}catch(x){decir(x.message)}return}
   if(e.target.id==='fpq'){try{const m=[...document.querySelectorAll('#fpq [aria-pressed=true]')].map(x=>x.dataset.pq),x=$('#pqt').value.trim();if(x)m.push(x);if(m.length)await api(`${cuenta}/posts/${e.target.dataset.id}/motivo`,{motivo:m.join('. ')});cerrarHoja();decir(m.length?'Anotado':'')}catch(x){decir(x.message)}return}
   if(e.target.id==='fedit'){try{await api(`${cuenta}/carpetas/${e.target.dataset.k}`,{nombre:$('#en').value,nota:$('#nn').value,marca:$('#nm').value,tipo:$('#fedit [aria-pressed=true]')?.dataset.tipo});cerrarHoja();decir('Guardado');await cargar(true)}catch(x){decir(x.message)}return}
   try{const r=await api(`${cuenta}/carpetas`,{nombre:$('#cn').value,nota:$('#nn').value,marca:$('#nm').value,tipo:$('#fcarp [aria-pressed=true]').dataset.tipo});if(sel.length&&v==='fotos'){await api(`${cuenta}/elegidos`,{que:'mover',carpeta:r.id,medios:sel});decir('Carpeta creada')}cerrarHoja();v='fotos';carp=r.id;lado='editar';filtro='libres';sel=[];abierto=null;await cargar(true);scrollTo(0,0)}catch(x){decir(x.message)}});
@@ -741,6 +753,8 @@ vista.addEventListener('click',async e=>{
     if(b.dataset.f){filtro=b.dataset.f;sel=[];return pintar()}
     if(d.medio){const i=+d.medio;if(filtro==='usadas'&&!elegibles().some(m=>m.id===i))return decir('Esa ya está aprobada o publicada');sel=sel.includes(i)?sel.filter(x=>x!==i):[...sel,i];return pintar()}
     if('seg' in b.dataset){await api(`${cuenta}/seguidores`,{seguidores:$('#seg').value});decir('Seguidores guardados');b.blur();return await cargar(true)}
+    if(d.pedircambio)return hojaCambio(+d.pedircambio);
+    if(d.elegir||d.noelegir){b.disabled=true;await api(`${cuenta}/posts/${d.elegir||d.noelegir}/elegir`,{si:!!d.elegir});decir(d.elegir?'Lista para CapCut':'Vuelve a propuesta');return await cargar(true)}
     const caja=b.closest('[data-id]'), id=+caja.dataset.id, a=b.dataset.a, p=est.posts.find(x=>x.id===id), ir=(x,d={})=>api(`${cuenta}/posts/${id}/${x}`,d);
     if(b.dataset.otra){const x=b.closest('.animal').querySelector('[data-animal]');x.value=b.dataset.otra;return x.nextElementSibling.focus()}
     if('especie' in b.dataset){const w=b.closest('.animal'),n=w.querySelector('[data-animal]').value.trim();b.disabled=true;if(caja.dataset.sucio!==undefined)await ir('guardar',campos(caja));
