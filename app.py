@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, ingesta, instagram, kit, kpis, local, lugar, montaje, muestras, musica_libre, propuestas, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestras, musica_libre, propuestas, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -60,6 +60,7 @@ def ciclo(cuenta):
             print(f"[{cuenta.id}] {e}")
             IA[cuenta.id] = dict(error=str(e), hasta=time.time() + 900)
     propuestas.recibir(cuenta)
+    propuestas.completar(cuenta)
     with cuenta.db() as con:
         pendientes = con.execute("SELECT id, version FROM posts WHERE render='pendiente'"
                                  " AND estado IN ('propuesto','aprobado','listo') ORDER BY id LIMIT 3").fetchall()
@@ -705,6 +706,7 @@ def seguir_sin_ejemplos(c):
 
 @app.post("/api/<c>/vaciar")
 def vaciar_revisar(c):
+    instagram.guardar_ajustes(cuenta_de(c), propuestas=0)      # si no, volverían a salir de las ideas guardadas
     return jsonify(n=carpetas.vaciar(cuenta_de(c)))
 
 
@@ -793,6 +795,47 @@ def cambiar_elegidos(c):
         raise ValueError(f"No pude borrar {fallas}: se están usando ahora. Prueba de nuevo en un minuto.")
     LLEGARON.set()
     return jsonify(ok=True)
+
+
+@app.get("/api/<c>/gustos")
+def ver_gustos(c):
+    return jsonify(gustos.ver(cuenta_de(c)) | dict(canciones=ritmo.lista(cuenta_de(c))))
+
+
+@app.post("/api/<c>/gustos")
+def cambiar_gustos(c):
+    cuenta = cuenta_de(c)
+    if request.files.get("archivo"):
+        gustos.sumar_letra(cuenta, request.files["archivo"])
+    else:
+        gustos.cambiar(cuenta, g.persona, request.get_json(silent=True) or {})
+    return ver_gustos(c)
+
+
+@app.get("/api/<c>/letras/<archivo>")
+def ver_letra(c, archivo):
+    return send_from_directory(gustos.ruta_letra(cuenta_de(c), archivo), archivo, max_age=86400)
+
+
+@app.post("/api/<c>/letras/aplicar")
+def aplicar_letras(c):
+    """Rehace, con la tipografía nueva, las propuestas que siguen por revisar."""
+    with cuenta_de(c).db() as con:
+        n = con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE estado='propuesto' AND receta LIKE '%\"externa\"%' AND receta NOT LIKE '%\"final\": true%'").rowcount
+    return jsonify(n=n)
+
+
+@app.post("/api/<c>/cuantas")
+def cuantas_propuestas(c):
+    d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
+    if d.get("pedir"):
+        r = propuestas.reserva(cuenta)
+        faltan = r["quiere"] - r["hay"] - r["nuevas"]
+        if faltan > 0:
+            buzon.dejar(g.persona, cuenta.id, "idea", f"Quiero {r['quiere']} propuestas a la vez: faltan {faltan} ideas nuevas.", "Revisar")
+    else:
+        instagram.guardar_ajustes(cuenta, propuestas=max(0, min(20, int(d.get("n", 3)))))
+    return jsonify(propuestas.reserva(cuenta))
 
 
 @app.post("/api/<c>/variar")

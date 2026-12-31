@@ -7,7 +7,7 @@ import re
 import shutil
 import time
 
-from . import albumes, buzon, capcut, carpetas, montaje, musica_libre, previsto, ritmo, video
+from . import albumes, buzon, capcut, carpetas, gustos, instagram, montaje, musica_libre, previsto, ritmo, video
 
 SOLO_LECTURA = ("normal", "edicion", "clips", "receta", "version", "quitar", "redactar", "nota", "especie")
 
@@ -70,6 +70,12 @@ def _ficha(cuenta, nombre, x):
 
 
 def _cancion(cuenta, ex, n):
+    suyas = [c for c in ritmo.lista(cuenta) if not c.get("credito")] if gustos.leer(cuenta)["mia"] else []
+    if suyas:      # primero lo que a ustedes les gusta, por el pulso que pide el video
+        _, _, lento, rapido = musica_libre.ANIMOS[ex["animo"]]
+        suyas.sort(key=lambda c: (min(abs(p - (lento + rapido) / 2) for p in (c["pulso"], c["pulso"] * 2, c["pulso"] / 2)), c["id"]))
+        ex["plan"]["musica"] = dict(id=suyas[n % min(3, len(suyas))]["id"], desde="fuerte", vol="medio")
+        return
     try:      # llega con una canción puesta: se cambia con un toque
         ex["plan"]["musica"] = dict(id=musica_libre.traer(cuenta, musica_libre.buscar(ex["animo"], n=3)[n % 3]["archivo"])["id"], desde="inicio", vol="medio")
     except (ValueError, IndexError, OSError) as e:
@@ -88,9 +94,53 @@ def _ideas(cuenta):
     return sorted(xs, key=lambda x: (x[0]["vista"], x[0]["orden"]))
 
 
+def cuantas(cuenta):
+    return max(0, min(20, int(instagram.ajustes(cuenta).get("propuestas", 3))))
+
+
 def reserva(cuenta):
     xs = _ideas(cuenta)
-    return dict(nuevas=sum(not x["vista"] for x, _ in xs), total=len(xs))
+    with cuenta.db() as con:
+        hay = con.execute("SELECT count(*) FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%'").fetchone()[0]
+    return dict(nuevas=sum(not x["vista"] for x, _ in xs), total=len(xs), quiere=cuantas(cuenta), hay=hay)
+
+
+def completar(cuenta):
+    """Mantiene a la vista las que pediste: saca ideas nuevas de la reserva, o guarda las que sobran si nadie las tocó."""
+    n = cuantas(cuenta)
+    with cuenta.db() as con:
+        ps = [(p, externa(p)) for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%' ORDER BY id DESC").fetchall()]
+        sobra = len(ps) - n
+        for p, e in ps:
+            if sobra <= 0:
+                break
+            if e.get("elegida") or e.get("final") or e.get("pedidos") or any(montaje.ruta_voz(cuenta, p["id"], i).is_file() for i in range(30)) or montaje.paso((cuenta.id, p["id"])):
+                continue
+            m = con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=?", (p["id"],)).fetchone()
+            _anota(cuenta, {k: v for k, v in e.items() if k not in ("info", "tapa")}, p["caption"], m and m["sha"], False, 0)
+            carpetas.deshacer(cuenta, con, [p["id"]])
+            sobra -= 1
+        for x, r in [q for q in _ideas(cuenta) if not q[0]["vista"]][:max(0, n - len(ps))]:
+            try:
+                montaje.preparar(cuenta, x["ex"]["plan"])
+                _cancion(cuenta, x["ex"], len(r.stem))      # tus canciones pudieron cambiar desde que se guardó
+                _poner(con, x["ex"], x["caption"], x["tapa"])
+            except (ValueError, KeyError) as e:
+                print(f"[{cuenta.id}] idea {r.stem}: {e}")
+                continue
+            r.unlink(missing_ok=True)
+
+
+def _poner(con, ex, caption, tapa):
+    """Crea la propuesta. Un clip basta para la portada: así los demás quedan libres para otras."""
+    shas = list(dict.fromkeys([tapa, *(c["s"] for q in ex["plan"]["partes"] for c in q["cortes"])]))
+    m = next((r for s in shas if s for r in con.execute("SELECT id,carpeta FROM medios m WHERE sha=? AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", (s,))), None)
+    if not m:
+        raise ValueError("ninguno de sus clips está libre")
+    pid = con.execute("INSERT INTO posts(formato,estado,carpeta,gancho,caption,render,receta,tocado,ia) VALUES('reel','propuesto',?,?,?,'pendiente',?,1,1)",
+                      (m["carpeta"], ex["titulo"], caption, json.dumps(dict(externa=ex)))).lastrowid
+    con.execute("INSERT INTO post_medios VALUES(?,?,0)", (pid, m["id"]))
+    return pid
 
 
 def _anota(cuenta, ex, caption, tapa, vista, orden):
@@ -118,6 +168,8 @@ def _iterar(cuenta, con, p, ex, persona):
     x, r = xs[0]
     montaje.preparar(cuenta, x["ex"]["plan"])
     base, pid = r.parent, p["id"]
+    if not x["vista"]:
+        _cancion(cuenta, x["ex"], pid + len(r.stem))
     voces = lambda e: base / f"voz_{e['nombre']}"
     m = con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=?", (pid,)).fetchone()
     for i in range(30):
@@ -160,13 +212,7 @@ def _guardar(cuenta, nombre, x):
                     montaje.ruta_voz(cuenta, pid, i).unlink(missing_ok=True)
             plan["musica"] = e.get("plan", {}).get("musica", {})
         else:
-            shas = list(dict.fromkeys([x.get("tapa"), *(c["s"] for q in plan["partes"] for c in q["cortes"])]))
-            m = next((r for s in shas if s for r in con.execute("SELECT id,carpeta FROM medios m WHERE sha=? AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", (s,))), None)
-            if not m:
-                raise ValueError("ninguno de sus clips está libre")
-            # un clip basta para la portada: así los demás quedan libres para otras propuestas
-            pid, n = con.execute("INSERT INTO posts(formato,estado,carpeta,gancho,caption,render,tocado,ia) VALUES('reel','propuesto',?,?,?,'pendiente',1,1)", (m["carpeta"], ex["titulo"], _t(x, "caption", 2200))).lastrowid, 0
-            con.execute("INSERT INTO post_medios VALUES(?,?,0)", (pid, m["id"]))
+            pid, n = _poner(con, ex, _t(x, "caption", 2200), x.get("tapa")), 0
     if not plan["musica"]:
         _cancion(cuenta, ex, pid)
     with cuenta.db() as con:

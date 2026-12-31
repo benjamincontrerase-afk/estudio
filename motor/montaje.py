@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import edicion, ritmo, video
+from . import edicion, gustos, ritmo, video
 
 FPS = 30
 LETRAS = Path(__file__).parent / "letras"
@@ -151,22 +151,22 @@ def _hms(s):
     return f"{int(s // 3600)}:{int(s % 3600 // 60):02}:{s % 60:05.2f}"
 
 
-def _ass(texto, grande=False):
+def _ass(texto, grande, letra):
     """*así* sale en cursiva crema, como en sus videos."""
     limpia = lambda x: x.replace("\\", "").replace("{", "(").replace("}", ")")
-    tam = (118, 142) if grande else (64, 78)
+    tam = (118, 142) if grande else (80, 97)
     sal = []
     for i, x in enumerate(re.split(r"\*", texto)):
         if x:
-            sal.append((f"{{\\fnCrimson Text SemiBold\\b0\\i1\\fs{tam[1]}\\c&HBEEEFF&}}" if i % 2 else f"{{\\fnInter Display\\b1\\i0\\fs{tam[0]}\\c&HFFFFFF&}}") + limpia(x))
+            sal.append((f"{{{letra[1]}\\fs{tam[1]}\\c&HBEEEFF&}}" if i % 2 else f"{{{letra[0]}\\fs{tam[0]}\\c&HFFFFFF&}}") + limpia(x))
     return "".join(sal)
 
 
-def escribir_ass(plan, partes, ruta):
+def escribir_ass(plan, partes, ruta, letra):
     L = ["[Script Info]", "ScriptType: v4.00+", "PlayResX: 1080", "PlayResY: 1920", "WrapStyle: 0", "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
          "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
          "Style: S,Inter Display,76,&H00FFFFFF,&H00FFFFFF,&H78000000,&H00000000,1,0,0,0,100,100,-1,0,1,3,0,5,90,90,0,1", "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
-    linea = lambda a, b, y, x, g=False: L.append(f"Dialogue: 0,{_hms(a)},{_hms(b)},S,,0,0,0,,{{\\pos(540,{y})\\blur5}}{_ass(x, g)}")
+    linea = lambda a, b, y, x, g=False: L.append(f"Dialogue: 0,{_hms(a)},{_hms(b)},S,,0,0,0,,{{\\pos(540,{y})\\blur5}}{_ass(x, g, letra)}")
     for x, a, b in subtitulos(plan, partes):
         linea(a, b, 1330, x)
     for p, q in zip(plan["partes"], partes):
@@ -230,8 +230,11 @@ def armar(cuenta, pid, plan, destino, alta=False):
         anda("Sumando voz, música y texto", len(x["cortes"]))
         for k in "va":
             (d / f"{k}.txt").write_text("".join(f"file '{k}{i}.{'mp4' if k == 'v' else 'wav'}'\n" for i in range(len(x["cortes"]))), "ascii")
-        escribir_ass(plan, x["partes"], d / "texto.ass")
+        *letra, propias = gustos.elegidas(cuenta)
+        escribir_ass(plan, x["partes"], d / "texto.ass", letra)
         shutil.copytree(LETRAS, d / "letras")
+        for r in propias:
+            shutil.copy(r, d / "letras")
         seg = x["total"] / FPS
         ent, fil, mez, n = ["-f", "concat", "-i", "v.txt", "-f", "concat", "-i", "a.txt"], ["[0:v]ass=texto.ass:fontsdir=letras,format=yuv420p[v]", "[1:a]highpass=f=90,volume=0.22,aformat=channel_layouts=stereo[amb]"], ["[amb]"], 2
         if x["voces"]:
