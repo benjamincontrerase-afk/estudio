@@ -11,7 +11,7 @@ import time
 
 from PIL import Image
 
-from . import albumes, buzon, capcut, carpetas, dichos, gustos, instagram, montaje, musica_libre, oir, previsto, ritmo, video
+from . import albumes, buzon, capcut, carpetas, corrige, dichos, gustos, instagram, montaje, musica_libre, oir, previsto, ritmo, video
 
 SOLO_LECTURA = ("normal", "edicion", "clips", "receta", "version", "quitar", "redactar", "nota", "especie")
 
@@ -233,7 +233,7 @@ def _guardar(cuenta, nombre, x):
                     montaje.ruta_voz(cuenta, pid, i).unlink(missing_ok=True)
             for q, w, v in zip(plan["partes"], antes, viejas):      # lo que ya se dijo no se pierde
                 if q["guion"] == v:
-                    q.update({k: w[k] for k in ("guion", "borrador", "dicho", "oido") if k in w})
+                    q.update({k: w[k] for k in ("guion", "borrador", "dicho", "oido", "oyo") if k in w})
             plan["musica"] = e.get("plan", {}).get("musica", {})
             ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab") if e.get(k)}
         else:
@@ -256,6 +256,7 @@ def _del_clip(q, ps):
     q["oido"] = f"clipvoz_{h['s'][:12]}_{round(h['a'] * 100)}_{round(h['b'] * 100)}"
     if suyas:
         q["dicho"], q["guion"] = oir.en_trozos(suyas, q["borrador"]), " ".join(w for w, _, _ in suyas)[:900]
+        q["oyo"] = q["guion"]
 
 
 def _a_borrador(q):
@@ -264,7 +265,7 @@ def _a_borrador(q):
         q["guion"] = q["borrador"]
     if q.get("cortes_off"):
         q["cortes"] = q["cortes_off"]
-    for k in ("borrador", "dicho", "oido", "habla", "cortes_off", "voz"):
+    for k in ("borrador", "dicho", "oido", "oyo", "habla", "cortes_off", "voz"):
         q.pop(k, None)
 
 
@@ -378,6 +379,8 @@ def _oir(cuenta, post, plan):
             q = plan["partes"][i]
             q["borrador"], q["oido"] = borr(q), _sello(cuenta, pid, i, q)
             if suyas:
+                suyas = corrige.aplicar(cuenta, suyas)
+                q["oyo"] = " ".join(w for w, _, _ in suyas)
                 q["dicho"], q["guion"] = oir.en_trozos(suyas, q["borrador"]), " ".join(w for w, _, _ in suyas)[:900]
     except (ValueError, OSError, KeyError, subprocess.SubprocessError) as e:
         print(f"[{cuenta.id}] voz de {pid}: {e}")
@@ -561,8 +564,12 @@ def accion(cuenta, con, p, que, d, persona):
                 visto[k] = visto.get(k, 0) + 1
         if "ok" in d:
             ex["textos_ok"] = d["ok"] is True
+            if ex["textos_ok"]:
+                corrige.de_estudio(cuenta, p["id"], ex)
         rehacer = bool(ex.get("alta") and d.get("cambios"))      # en alta el texto va pegado al video
     elif que == "elegir":
+        if ex.get("textos_ok"):
+            corrige.de_estudio(cuenta, p["id"], ex)
         ex["elegida"] = ex["alta"] = d.get("si") is not False
         ex["gusta"], ex["agendar"] = True, d.get("agendar") is True
         rehacer = True

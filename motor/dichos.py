@@ -5,7 +5,7 @@ import subprocess
 import threading
 import time
 
-from . import oir, video
+from . import corrige, oir, video
 
 _cola, _cerrojo, _hilo = [], threading.Lock(), [None]
 TOPE = 180
@@ -17,12 +17,13 @@ def _ruta(cuenta, sha):
     return cuenta.dir / "dichos" / f"{sha}.json"
 
 
-def leer(cuenta, sha):
+def leer(cuenta, sha, crudo=False):
     """[[palabra, desde, hasta]], vacío si no se dice nada, o None si todavía no se escucha."""
     try:
-        return json.loads(_ruta(cuenta, sha).read_text("utf-8"))["palabras"]
+        ps = json.loads(_ruta(cuenta, sha).read_text("utf-8"))["palabras"]
     except (OSError, ValueError, KeyError):
         return None
+    return ps if crudo else [list(x) for x in corrige.aplicar(cuenta, ps)]
 
 
 def escuchar(cuenta, sha, archivo):
