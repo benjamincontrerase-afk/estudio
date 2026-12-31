@@ -229,14 +229,32 @@ def _anota(cuenta, ex, caption, tapa, vista, orden):
     tmp.replace(d / f"{ex['nombre']}.json")
 
 
+def letreros(d):
+    """{foto: [texto, altura]}. La altura va de 0 (arriba) a 1 (abajo)."""
+    sal = {}
+    for s, t in d.items():
+        t, y = t if isinstance(t, (list, tuple)) else (t, .8)
+        t = re.sub(r"\s+", " ", str(t or "")).strip()[:90]
+        if re.search(r"\w", t):
+            sal[s] = [t, min(max(float(y), .08), .92)]
+    return sal
+
+
 def _fotos(cuenta, nombre, x):
     """Un post, un carrusel o una historia pensados por Claude: qué fotos, en qué orden y por qué."""
     shas = list(dict.fromkeys(x["medios"]))
     if not 1 <= len(shas) <= (10 if x["formato"] == "carrusel" else 1):
         raise ValueError("un post lleva entre 1 y 10 fotos")
+    textos = letreros(dict(zip(x["medios"], x.get("textos") or [])))
     with cuenta.db() as con:
         for p in con.execute("SELECT id,receta FROM posts WHERE estado='propuesto' AND receta LIKE '%\"pensado\"%'").fetchall():      # la misma idea, corregida
-            if json.loads(p["receta"])["pensado"]["nombre"] == nombre:
+            r = json.loads(p["receta"])
+            if r["pensado"]["nombre"] == nombre:
+                suyas = [q[0] for q in con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=? ORDER BY x.orden", (p["id"],))]
+                if suyas == shas and not x.get("caption_nuevo"):      # las mismas fotos: solo cambian los textos, y lo que ya decidiste queda igual
+                    r["pensado"].update(textos=textos, titulo=_t(x, "titulo", 80) or nombre, pedidos=[dict(q, listo=True) for q in r["pensado"].get("pedidos", [])])
+                    con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?", (json.dumps(r), p["id"]))
+                    return
                 con.execute("DELETE FROM post_medios WHERE post_id=?", (p["id"],))
                 con.execute("UPDATE posts SET estado='rechazado' WHERE id=?", (p["id"],))
         ms = []
@@ -245,7 +263,7 @@ def _fotos(cuenta, nombre, x):
             if not m or m["tipo"] != "foto":
                 raise ValueError("una foto ya se usa o no está")
             ms.append(m)
-        r = dict(pensado=dict(nombre=nombre, titulo=_t(x, "titulo", 80) or nombre, porque=_t(x, "porque", 600), falta=_t(x, "falta", 400)))
+        r = dict(pensado=dict(nombre=nombre, titulo=_t(x, "titulo", 80) or nombre, porque=_t(x, "porque", 600), falta=_t(x, "falta", 400), textos=textos))
         pid = con.execute("INSERT INTO posts(formato,estado,carpeta,gancho,caption,hashtags,render,receta,tocado,ia) VALUES(?,'propuesto',?,?,?,?,'pendiente',?,1,1)",
                           (x["formato"], ms[0]["carpeta"], _t(x, "titulo", 80), _t(x, "caption", 2200), _t(x, "hashtags", 200), json.dumps(r))).lastrowid
         con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, m["id"], i) for i, m in enumerate(ms)])
@@ -588,6 +606,22 @@ def accion(cuenta, con, p, que, d, persona):
     """Lo que se puede hacer con una propuesta. Devuelve False si es una acción normal."""
     r = json.loads(p["receta"] or "{}")
     ex = r.get("externa")
+    if not ex and que in ("pedir", "letreros") and r.get("pensado"):      # un carrusel o una foto que armó Claude
+        if p["estado"] != "propuesto":
+            raise ValueError("Esa propuesta ya no está")
+        w = r["pensado"]
+        if que == "pedir":
+            texto = str(d.get("texto", "")).strip()[:1000]
+            if len(texto) < 3:
+                raise ValueError("Cuenta qué cambiarías")
+            w["pedidos"] = [*w.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time(), id=buzon.dejar(persona, cuenta.id, "cambio", f"Fotos \"{w['titulo']}\" ({w['nombre']}): {texto}", "Revisar"))][-20:]
+            con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
+            return True
+        antes, suyas = w.get("textos", {}), {q[0] for q in con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=?", (p["id"],))}
+        w["textos"] = letreros({s: [t, antes.get(s, ["", .8])[1]] for s, t in (d.get("textos") or {}).items() if s in suyas})
+        if w["textos"] != antes:
+            con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?", (json.dumps(r), p["id"]))
+        return True
     if not ex:
         if que in SUYAS or que == "etiquetas":
             raise ValueError("Eso es solo para propuestas con guion")

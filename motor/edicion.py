@@ -366,6 +366,44 @@ def poner_musica(ruta, cancion, desde, volumen, habla):
         tmp.unlink(missing_ok=True)
 
 
+def texto_en_foto(cuenta, img, t, y=.8, grande=False):
+    """Una frase corta sobre la foto, con las letras de la cuenta. *Así* sale destacado, igual que en los videos."""
+    from . import gustos      # aquí para no cruzar las importaciones
+    H, W = img.shape[:2]
+    (fb, _), (fa, _) = gustos.archivos(cuenta)
+    de = lambda a, px: ImageFont.truetype(str(gustos.ruta_letra(cuenta, a) / a), px)
+    trozos = [(w, bool(i % 2)) for i, x in enumerate(t.split("*")) for w in x.split()]
+    px = round(W * (.082 if grande else .062))
+    while True:
+        base, ac = de(fb, px), de(fa, round(px * 1.12))
+        esp, filas, largo = base.getlength(" "), [[]], 0
+        for w, d in trozos:
+            n = (ac if d else base).getlength(w)
+            if filas[-1] and largo + esp + n > W * .84:
+                filas.append([])
+                largo = 0
+            filas[-1].append((w, d, n))
+            largo += n + (esp if largo else 0)
+        if len(filas) <= 3 and max(n for f in filas for *_, n in f) <= W * .9 or px < 30:
+            break
+        px = round(px * .92)
+    alto = round(px * 1.18)
+    arriba = min(max(round(H * y - alto * len(filas) / 2), round(H * .05)), round(H * .95) - alto * len(filas))
+    capa, sombra = Image.new("RGBA", (W, H)), Image.new("L", (W, H))
+    p, q = ImageDraw.Draw(capa), ImageDraw.Draw(sombra)
+    for k, f in enumerate(filas):
+        x, linea = (W - sum(n for *_, n in f) - esp * (len(f) - 1)) / 2, arriba + alto * k + round(px * .92)
+        for w, d, n in f:
+            letra = ac if d else base
+            q.text((x, linea), w, font=letra, fill=255, anchor="ls", stroke_width=max(2, px // 14))
+            p.text((x, linea), w, font=letra, fill="#ffeebe" if d else "#ffffff", anchor="ls")
+            x += n + esp
+    s = np.asarray(sombra, np.float32) / 255
+    oscuro = np.clip(cv2.GaussianBlur(s, (0, 0), px * .35) * .75 + cv2.GaussianBlur(s, (0, 0), px * .08) * .45, 0, .82)[..., None]
+    f = Image.fromarray((img * (1 - oscuro)).astype(np.uint8)).convert("RGBA")
+    return np.asarray(Image.alpha_composite(f, capa).convert("RGB"))
+
+
 def renderizar(cuenta, post_id):
     """Crea los archivos finales de un post en listos/<post>/<version>/ y devuelve sus nombres."""
     with cuenta.db() as con:
@@ -432,6 +470,8 @@ def renderizar(cuenta, post_id):
             img = editar(m)
             img = vertical(img, m["foco_x"], m["foco_y"]) if post["formato"] == "historia" \
                 else recortar(img, m["foco_x"], m["foco_y"], 1080, 1350)
+            if letrero := (receta.get("pensado") or {}).get("textos", {}).get(m["sha"]):
+                img = texto_en_foto(cuenta, img, letrero[0], letrero[1], i == 1 and len(medios) > 1)
             Image.fromarray(img).save(carpeta / f"{i}.jpg", quality=93, subsampling=0)  # JPEG sin EXIF ni GPS
     return aviso
 
