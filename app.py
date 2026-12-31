@@ -160,8 +160,8 @@ def fondo():
                 pass
             except Exception:
                 traceback.print_exc()
+        actualizar_sola()      # aunque quede trabajo: lo pendiente sigue después de abrir de nuevo
         if not queda:
-            actualizar_sola()
             DESPERTAR.wait(30)
 
 
