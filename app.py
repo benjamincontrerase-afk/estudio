@@ -176,7 +176,7 @@ def actualizar_sola():
             return
         version.intentar(numero)
         if quieta():
-            print(f"Me actualizo sola a la versión {numero}", flush=True)
+            print(f"Me actualizo sola a la versión {version.bonita(numero)}", flush=True)
             os._exit(42)      # lanzador.py instala y vuelve a abrir
         version.descartar()
     except (OSError, ValueError) as e:
@@ -1734,7 +1734,7 @@ if __name__ == "__main__":
     if not VIDEO[0]:
         print("AVISO: el programa de video no abre. Los carruseles funcionan; los reels no.")
     c = acceso.codigo()
-    print(f"App lista en http://127.0.0.1:{tailscale.PUERTO}\nCódigo para entrar: {c[:4]} {c[4:]}\nVersión {version.actual()}. Deja esta ventana abierta.", flush=True)
+    print(f"App lista en http://127.0.0.1:{tailscale.PUERTO}\nCódigo para entrar: {c[:4]} {c[4:]}\nVersión {version.bonita(version.actual())}. Deja esta ventana abierta.", flush=True)
     registrar()
     video.cerrar_colgados()
     threading.Thread(target=fondo, daemon=True).start()

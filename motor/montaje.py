@@ -401,8 +401,10 @@ def escribir_ass(plan, partes, ruta, letra, vista=None):
 
 
 # ---------- sonido del momento ----------
-def callados(cuenta, cortes):
-    """[True si ese corte va sin su sonido]. Se escucha todo, menos lo que alguien conversa: eso solo entra si la persona lo elige. cortes: [(sha, desde, segundos, sinc)]"""
+def callados(cuenta, cortes, todo=False):
+    """[True si ese corte va sin su sonido]. Se escucha todo, menos lo que alguien conversa: eso solo entra si la persona lo elige. Con todo=True no se calla nada: el sonido es la gracia del video. cortes: [(sha, desde, segundos, sinc)]"""
+    if todo:
+        return [bool(c[3]) for c in cortes]
     with cuenta.db() as con:
         habla = {s: con.execute("SELECT habla FROM medios WHERE sha=?", (s,)).fetchone() for s in {c[0] for c in cortes}}
     sale = []
@@ -448,7 +450,7 @@ def con_su_sonido(cuenta, pid, version):
         shutil.rmtree(viejo, ignore_errors=True)
     x = json.loads(r.read_text("utf-8"))
     cs = x["cortes"]
-    quietos = callados(cuenta, [(c["s"], c["a"], c["n"] / FPS * c["v"], c.get("sinc")) for c in cs])
+    quietos = callados(cuenta, [(c["s"], c["a"], c["n"] / FPS * c["v"], c.get("sinc")) for c in cs], not any(c.get("mudo") for c in cs))
     if x.get("callados") == quietos or x["voces"]:
         return False
     with cuenta.db() as con:
@@ -574,7 +576,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
         listos = cuenta.dir / "cortes"      # solo los de la versión liviana
         listos.mkdir(exist_ok=True)
 
-        quietos = callados(cuenta, [(q["c"]["s"], q["ini"], q["n"] / FPS * q["v"], q["c"].get("sinc")) for q in x["cortes"]])
+        quietos = callados(cuenta, [(q["c"]["s"], q["ini"], q["n"] / FPS * q["v"], q["c"].get("sinc")) for q in x["cortes"]], not any(q["c"].get("mudo") for q in x["cortes"]))
         x["callados"] = quietos
 
         def corta(i, q):

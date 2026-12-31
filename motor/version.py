@@ -84,6 +84,11 @@ def descargar():
     return recibir(io.BytesIO(datos))
 
 
+def bonita(n):
+    """97 se lee 9.7. Por dentro sigue siendo un entero, para saber cuál es más nueva."""
+    return f"{n // 10}.{n % 10}"
+
+
 def actual():
     return json.loads((RAIZ / "version.json").read_text("utf-8"))["version"]
 
@@ -100,7 +105,7 @@ def recibir(archivo):
     except (zipfile.BadZipFile, KeyError, ValueError, TypeError, IndexError):
         raise ValueError("Ese archivo no es una versión de Estudio. Elige el estudio.zip que te mandó Claude.") from None
     if numero < actual():
-        raise ValueError(f"Esa es la versión {numero} y ya tienes la {actual()}")
+        raise ValueError(f"Esa es la versión {bonita(numero)} y ya tienes la {bonita(actual())}")
     if sum(i.file_size for i in z.infolist()) > 50 * 2 ** 20:
         raise ValueError("El archivo es demasiado grande")
     shutil.rmtree(NUEVA, ignore_errors=True)
