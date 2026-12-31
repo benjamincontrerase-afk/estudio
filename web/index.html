@@ -239,8 +239,11 @@ let reloj;function decir(t,...acc){if(!t)return;const m=$('#mensaje');m.textCont
   for(const [n,f] of acc){const b=document.createElement('button');b.textContent=n;b.onclick=async()=>{m.classList.remove('ver');try{await f()}catch(x){decir(x.message)}};m.append(b)}
   m.classList.add('ver');clearTimeout(reloj);reloj=setTimeout(()=>m.classList.remove('ver'),acc.length?9000:3500)}
 function conexion(ok){const c=$('#conexion');if(c)c.hidden=ok}
+let toque=0;for(const e of ['pointerdown','keydown'])addEventListener(e,()=>{toque=Date.now()},{passive:true,capture:true});
+// en medio de algo: con una hoja o un video abierto, grabando, escribiendo, subiendo o recién tocando. Ahí la app no se reinicia ni recarga
+const ocupado=()=>Date.now()-toque<2e4||!!document.querySelector('dialog[open]')||!!gr||vivos().length>0||/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)||[...document.querySelectorAll('video,audio')].some(x=>!x.paused&&!x.muted);
 async function api(ruta,datos){
-  const o=datos===undefined?{}:datos instanceof FormData?{method:'POST',headers:{'X-Estudio':'1'},body:datos}
+  const o=datos===undefined?{headers:ocupado()?{'X-Ocupada':'1'}:{}}:datos instanceof FormData?{method:'POST',headers:{'X-Estudio':'1'},body:datos}
     :{method:'POST',headers:{'X-Estudio':'1','Content-Type':'application/json'},body:JSON.stringify(datos)};
   const lento=/\/(redactar|instagram|publicar|estilo|albumes|linea|tiktok|abrir_capcut)$|^enlace|^actualizar|^novedad/.test(ruta), corte=new AbortController, rl=setTimeout(()=>corte.abort(),lento?18e4:15e3);o.signal=corte.signal;
   let r;try{r=await fetch(`/api/${ruta}`,o)}catch{conexion(false);throw Error('El PC no está respondiendo')}finally{clearTimeout(rl)}conexion(r.status<502);
@@ -1105,7 +1108,8 @@ ${n.buffer?'<p class="aviso">Lo que había aquí era una conexión antigua, por 
   ${!n.dueno||n.arranque===null?'':paso('p-arr',n.arranque,'Abrir sola',n.arranque?'Se abre al prender el PC':'Que se abra al prender el PC',`<p>Se abre minimizada cuando el PC prende y entras a tu sesión de Windows.</p><button class="${n.arranque?'':'fuerte'}" data-arranque="${n.arranque?'':'1'}">${n.arranque?'Desactivar':'Activar'}</button>`)}
   </div>
   ${n.video?'':`<p class="aviso">El programa de video no abrió. Cierra y vuelve a abrir iniciar.bat; mientras tanto no hay reels.</p>`}
-  <h2>Versión ${n.version}</h2>${!n.dueno?'<p class="suave">La actualiza quien tiene la app en su PC.</p>':`${nueva?`<p>${esc(nueva.novedades)}</p><button class="fuerte" data-nueva="instalar">Actualizar a la versión ${nueva.version}</button>`:`<p class="suave">Las versiones nuevas aparecen solas arriba, en cualquier pantalla.</p><button data-nueva="buscar">Buscar actualización</button>`}
+  <h2>Versión ${n.version}</h2>${!n.dueno?'<p class="suave">La actualiza quien tiene la app en su PC.</p>':`${nueva?`<p>${esc(nueva.novedades)}</p><button class="fuerte" data-nueva="instalar">Actualizar a la versión ${nueva.version}</button>`:`<p class="suave">${n.sola?'Se actualiza sola cuando nadie la está usando.':'Las versiones nuevas aparecen arriba, en cualquier pantalla.'}</p><button data-nueva="buscar">Buscar actualización</button>`}
+  <button data-sola="${n.sola?'':'1'}" style="margin-top:10px">${n.sola?'Prefiero actualizar yo':'Que se actualice sola'}</button>
   <details style="margin-top:14px"><summary class="suave chico">Actualizar con un archivo</summary><label class="boton" style="margin:10px 0 0;font-size:16px" for="zip">Elegir estudio.zip</label></details>`}<p class="suave chico" style="margin-top:30px">Lugares: © colaboradores de OpenStreetMap.</p>`},
  revisar(){const todos=est.posts.filter(p=>p.estado==='propuesto'),ps=todos.filter(p=>!p.receta.externa?.demo||p.id===abierto), m=est.material;
   const bajo=m.gasto_semanal&&m.dias<4?`<p class="suave chico">Queda material para ${cuantas(String(m.dias).replace('.',','),'día','días')}. Sube más o baja el ritmo en Agenda.</p>`:'';
@@ -1245,7 +1249,7 @@ let ocupada=false,copiaP=false;
 async function cargar(forzar){if(ocupada&&!forzar)return;ocupada=true;try{await traer(forzar)}catch(x){if(copiaP&&x.message==='No existe')return location.reload();throw x}finally{ocupada=false}if(est)avisaClave()}
 async function traer(forzar){
   const pide=v+cuenta,[e,m,i,n,ge,ca,tr,io]=await Promise.all([api(`${cuenta}/estado`),v==='fotos'?api(`${cuenta}/medios`):medios,v==='kpis'?api(`${cuenta}/informe`):inf,v==='ajustes'?api(`${cuenta}/inicio`):ini,v==='ajustes'&&dueno?api('personas'):gente,v==='fotos'||v==='revisar'?api(`${cuenta}/carpetas`):carps,v==='fotos'?api(`${cuenta}/training`):training,v==='fotos'?api(`${cuenta}/donde`):idos]);
-  if(version&&e.version!==version)return location.reload();version=e.version;
+  if(version&&e.version!==version){if(!ocupado()){try{sessionStorage.actualizada='1'}catch{}return location.reload()}}else version=e.version;
   if(pide!==v+cuenta)return;
   const f=JSON.stringify([{...e,espacio:[e.espacio.viejos,e.espacio.activo,Math.round(e.espacio.libre/1024**3),JSON.stringify(e.espacio.limites)]},m,i,n,ge,ca,tr,io]);if(!forzar&&f===firma)return;
   // No repintar encima de lo que estás escribiendo o viendo.
@@ -1265,6 +1269,7 @@ vista.addEventListener('click',async e=>{
     if(b.dataset.copia){await navigator.clipboard.writeText(b.dataset.copia);return decir('Copiado')}
     const d=b.dataset;
     if(d.abrir){b.blur();return abrirPost(+d.abrir)}
+    if('sola' in d){b.disabled=true;const r=await api('actualizar_sola',{activo:!!d.sola});decir(r.activo?'Listo: se actualizará sola':'Ahora la actualizas tú');return await cargar(true)}
     if('arranque' in d){b.disabled=true;const r=await api('arranque',{activo:!!d.arranque});decir(r.activo?'Listo: se abrirá sola':'Ya no se abre sola');return await cargar(true)}
     if('voz' in d){const r=await api(`${cuenta}/voz`,{texto:$('#voz').value});b.blur();$('#voz').removeAttribute('data-escrito');decir(r.n?`Guardados ${r.n} ejemplos`:'Sin ejemplos');return await cargar(true)}
     if('agregar' in d){b.disabled=true;await api('personas',{nombre:$('#gn').value,cuenta:$('#gc').value,tipo:$('#gt').value,tema:$('#gd').value,compartir:$('#gs').checked});b.blur();decir('Listo. Copia la invitación y mándasela.');await listar();return await cargar(true)}

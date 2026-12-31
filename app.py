@@ -27,6 +27,7 @@ VIDEO = [False]
 TIPOS = {"image/jpeg": ".jpg", "image/png": ".png", "image/heic": ".heic", "image/heif": ".heif", "image/webp": ".webp",
          "video/quicktime": ".mov", "video/mp4": ".mp4"}
 ULTIMA_SUBIDA = defaultdict(float)
+USO = [0.]      # la última vez que alguien estaba en medio de algo: grabando, escribiendo o tocando
 DESHACER = {}      # (cuenta, post): cómo estaba antes de No va, por si fue sin querer
 IA = defaultdict(lambda: dict(error="", hasta=0))      # si Claude falla, se avisa una vez y se espera
 
@@ -159,7 +160,26 @@ def fondo():
             except Exception:
                 traceback.print_exc()
         if not queda:
+            actualizar_sola()
             DESPERTAR.wait(30)
+
+
+def actualizar_sola():
+    """Entre una vuelta y otra, si nadie está en medio de algo: baja la versión nueva y se reinicia."""
+    try:
+        if os.environ.get("ESTUDIO_LANZADOR") != "1" or not (numero := version.por_instalar()):
+            return
+        quieta = lambda: time.time() - max(USO[0], *ULTIMA_SUBIDA.values(), 0) > 60 and not albumes.ACTIVO \
+            and not any(publicando(c) or ingesta.en_cola(c) for c in map(base.Cuenta, base.ids()))
+        if not quieta():
+            return
+        version.intentar(numero)
+        if quieta():
+            print(f"Me actualizo sola a la versión {numero}", flush=True)
+            os._exit(42)      # lanzador.py instala y vuelve a abrir
+        version.descartar()
+    except (OSError, ValueError) as e:
+        print(f"actualizar sola: {e}")
 
 
 def editando(cuenta):
@@ -206,13 +226,15 @@ def desde_icloud():
 # ---------- API ----------
 # en modo de prueba se trabaja en los videos; lo demás queda quieto
 EN_PRUEBA = {"aprender_capcut", "accion_post", "cambiar_portada", "subir_voz_entera", "grabar_voz", "subir_final", "subir_musica", "traer_musica", "usar_de_instagram", "quitar_musica", "revisar_ahora"}
-SOLO_DUENO = {"actualizar", "conectar_ahora", "activar_enlace", "cambiar_arranque", "clave_claude", "ver_personas", "agregar_persona", "quitar_persona"}
+SOLO_DUENO = {"actualizar", "cambiar_sola", "conectar_ahora", "activar_enlace", "cambiar_arranque", "clave_claude", "ver_personas", "agregar_persona", "quitar_persona"}
 
 
 @app.before_request
 def proteger():
     if not request.path.startswith("/api/") or request.path == "/api/version":
         return None
+    if request.method != "GET" or request.headers.get("X-Ocupada") == "1":
+        USO[0] = time.time()
     # El Atajo del iPhone solo puede subir archivos, con su propia llave.
     cuenta = (request.view_args or {}).get("c")
     if request.endpoint == "subir" and request.headers.get("X-Llave"):
@@ -305,6 +327,11 @@ def cambiar_arranque():
     return jsonify(activo=arranque.estado())
 
 
+@app.post("/api/actualizar_sola")
+def cambiar_sola():
+    return jsonify(activo=version.sola((request.get_json(silent=True) or {}).get("activo") is True))
+
+
 @app.get("/api/yo")
 def yo():
     return jsonify(nombre=g.persona["nombre"], dueno=g.persona["dueno"])
@@ -382,7 +409,7 @@ def pantalla_inicio(c):
     return jsonify(puede=puede, tiktok=tiktok.estado(cuenta), buffer=bool(buffer.acceso(cuenta)), ejemplos=instagram.ajustes(cuenta).get("ejemplos", []),
                    instagram=dict(usuario=usuario, aviso=ig.get("aviso", "")), auto=instagram.ajustes(cuenta)["auto"],
                    privado=t["privado"], publico=t["publico"], tailscale=t["instalado"], ia=captions.disponible(), medios=total,
-                   llave=g.persona["llave"], dueno=g.persona["dueno"], arranque=arranque.estado(), version=version.actual(), video=VIDEO[0], elegida=bool(instagram.ajustes(cuenta).get("semanal")),
+                   llave=g.persona["llave"], dueno=g.persona["dueno"], arranque=arranque.estado(), sola=version.sola(), version=version.actual(), video=VIDEO[0], elegida=bool(instagram.ajustes(cuenta).get("semanal")),
                    videos=muestras.resumen(cuenta), atajo=ultimo_atajo(cuenta),
                    variar=[dict(clave=k, nombre=n, si=k in variar.permitidos(cuenta)) for k, n in variar.NOMBRES.items()],
                    estilo={k: (estilo.leer(cuenta) or {}).get(k) for k in ("n", "origen")},

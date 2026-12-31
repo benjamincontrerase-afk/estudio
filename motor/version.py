@@ -37,6 +37,43 @@ def disponible(cada=600):
     return _visto[1] if _visto[1] and _visto[1]["version"] > actual() else None
 
 
+AJUSTE = RAIZ / "actualizar_sola.json"
+
+
+def _ajuste():
+    try:
+        d = json.loads(AJUSTE.read_text("utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def sola(activo=None):
+    """Si se actualiza sin preguntar. Parte encendido."""
+    if activo is not None:
+        AJUSTE.write_text(json.dumps(_ajuste() | dict(activo=activo is True)), "utf-8")
+    return _ajuste().get("activo", True) is True
+
+
+def por_instalar():
+    """La versión que toca instalar sola, o None. Una que ya falló no se intenta de nuevo: esa espera el botón."""
+    if not sola():
+        return None
+    nueva = disponible(180)
+    return nueva["version"] if nueva and nueva["version"] != _ajuste().get("intento") else None
+
+
+def intentar(numero):
+    AJUSTE.write_text(json.dumps(_ajuste() | dict(intento=numero)), "utf-8")
+    return descargar()
+
+
+def descartar():
+    """Alguien empezó algo mientras bajaba: se deja para la próxima vuelta."""
+    shutil.rmtree(NUEVA, ignore_errors=True)
+    AJUSTE.write_text(json.dumps(_ajuste() | dict(intento=0)), "utf-8")
+
+
 def descargar():
     if not disponible(0):
         raise ValueError("Ya tienes la última versión")
