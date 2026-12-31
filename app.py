@@ -467,6 +467,12 @@ def usar_de_instagram(c):
     return jsonify(id=x["id"], nombre=x["nombre"], pulso=x["pulso"], segundos=x["segundos"])
 
 
+@app.get("/api/<c>/musica/instagram/<id_>.m4a")
+def oir_de_instagram(c, id_):
+    r = musica_ig.muestra(cuenta_de(c), id_)
+    return send_from_directory(r.parent, r.name, max_age=3600)
+
+
 @app.get("/api/<c>/musica/libre")
 def buscar_musica(c):
     cuenta_de(c)

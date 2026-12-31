@@ -3,12 +3,14 @@
 Va en un acceso aparte: lo que ya está conectado (publicar y medir) no se toca.
 """
 import json
+import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import instagram, ritmo
+from . import instagram, ritmo, video
 from .instagram import ErrorIG, _escribir, _leer, _pedir
 
 PERMISOS = ("instagram_basic", "instagram_content_publish", "pages_show_list")
@@ -109,10 +111,15 @@ def _probando(a, ruta, **datos):
     raise ErrorIG(f"Instagram no entregó su música: {error}")
 
 
+def _enlace(x):
+    e = str(x.get("on_platform_audio_preview_link") or "")
+    return e if e.startswith("https://www.instagram.com/") else f"https://www.instagram.com/reels/audio/{x['audio_id']}/"
+
+
 def _buscar(a, texto, tipo):
     d = _probando(a, "ig_audio", audio_type=tipo, **({"search_query": texto} if texto else {}))
     return [dict(id=str(x["audio_id"]), nombre=str(x.get("title") or "Audio original")[:80], artista=str(x.get("display_artist") or ("@" + x["ig_username"] if x.get("ig_username") else ""))[:80],
-                 segundos=round((x.get("duration_in_ms") or 0) / 1000), oir=x.get("download_url") or "") for x in (d.get("audio") or d.get("data") or []) if x.get("audio_id")][:40]
+                 segundos=round((x.get("duration_in_ms") or 0) / 1000), oir=bool(x.get("download_url")), enlace=_enlace(x)) for x in (d.get("audio") or d.get("data") or []) if x.get("audio_id")][:40]
 
 
 def buscar(cuenta, texto="", tipo="music"):
@@ -122,26 +129,76 @@ def buscar(cuenta, texto="", tipo="music"):
     return _buscar(a, str(texto).strip()[:80], tipo if tipo in ("music", "original_sound") else "music")
 
 
+UNA = threading.Lock()      # el iPhone pide el mismo audio varias veces a la vez
+
+
+def _bajar(cuenta, id_, destino):
+    """Trae el audio desde Instagram al PC. Devuelve los datos de la canción y si venía con sonido: Meta no lo da para todas."""
+    x = _probando(acceso(cuenta), str(id_))
+    url = x.get("download_url") or ""
+    u = urllib.parse.urlsplit(url)
+    if u.scheme != "https" or not any(u.hostname == c or (u.hostname or "").endswith("." + c) for c in instagram.CDN):
+        print(f"[{cuenta.id}] música de Instagram: {id_} viene sin audio{' (' + u.hostname + ')' if u.hostname else ''}")
+        return x, False
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
+            destino.write_bytes(r.read(40 * 2 ** 20))
+        return x, True
+    except OSError as e:
+        print(f"[{cuenta.id}] música de Instagram: no pude bajar {id_}, {getattr(e, 'code', '') or type(e).__name__}")
+        raise ValueError("No pude traer esa canción. Prueba de nuevo.") from None
+
+
+def muestra(cuenta, id_):
+    """El comienzo de la canción, para oírla en Estudio. Pasa por el PC porque Instagram no deja que otra página la reproduzca directo."""
+    if not str(id_).isdigit():
+        raise ValueError("Esa canción no existe")
+    with UNA:
+        d = cuenta.dir / "musica" / "muestras_ig"
+        d.mkdir(parents=True, exist_ok=True)
+        for f in d.iterdir():
+            try:
+                if time.time() - f.stat().st_mtime > 86400:
+                    f.unlink(missing_ok=True)
+            except OSError:      # todavía está sonando
+                pass
+        sale = d / f"{id_}.m4a"
+        if sale.is_file():
+            return sale
+        marca = time.time_ns()
+        crudo, listo = d / f"{marca}.crudo", d / f"{marca}.m4a"
+        try:
+            if not _bajar(cuenta, id_, crudo)[1]:
+                raise ValueError("Esta canción solo se puede oír en Instagram")
+            r = subprocess.run([video.exe(), "-v", "error", "-y", "-t", "75", "-i", str(crudo), "-vn", "-ac", "2", "-ar", "44100", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(listo)],
+                               capture_output=True, timeout=120, creationflags=video.VENTANA)
+            if r.returncode or not listo.is_file():
+                print(f"[{cuenta.id}] música de Instagram: {id_} no se pudo convertir")
+                raise ValueError("No pude leer esa canción. Prueba con otra.")
+            listo.replace(sale)
+            return sale
+        finally:
+            crudo.unlink(missing_ok=True)
+            listo.unlink(missing_ok=True)
+
+
 def traer(cuenta, id_):
-    """Guarda la canción solo para oírla aquí y medir su ritmo. En el video final va la de Instagram, no esta copia."""
+    """Guarda la canción para medir su ritmo. En el video final va la de Instagram, no esta copia."""
     if not str(id_).isdigit():
         raise ValueError("Esa canción no existe")
     ya = next((c for c in ritmo.lista(cuenta) if c.get("ig") == str(id_)), None)
     if ya:
         return ya
-    a = acceso(cuenta)
-    x = _probando(a, str(id_))
-    url = x.get("download_url") or ""
-    u = urllib.parse.urlsplit(url)
-    if u.scheme != "https" or not (u.hostname or "").endswith(instagram.CDN):
-        raise ValueError("Instagram no deja oír esa canción desde aquí. Prueba con otra.")
-    tmp = cuenta.dir / f"musica-ig-{int(time.time() * 1000)}.m4a"
+    tmp = cuenta.dir / f"musica-ig-{time.time_ns()}.m4a"
     try:
-        with urllib.request.urlopen(url, timeout=60) as r:
-            tmp.write_bytes(r.read(40 * 2 ** 20))
-        d = ritmo.agregar(cuenta, tmp, " de ".join(y for y in (x.get("title"), x.get("display_artist")) if y) or "Audio de Instagram")
-    except OSError:
-        raise ValueError("No pude traer esa canción. Prueba de nuevo.") from None
+        x, suena = _bajar(cuenta, id_, tmp)
+        nombre = " de ".join(y for y in (x.get("title"), x.get("display_artist")) if y) or "Audio de Instagram"
+        try:
+            d = ritmo.agregar(cuenta, tmp, nombre) if suena else None
+        except ValueError:      # sin un ritmo claro
+            d = None
+        # sin audio o sin ritmo igual se puede usar: Instagram la pone al publicar, y los cortes quedan como estaban
+        d = d or dict(id=f"ig{id_}", nombre=nombre[:80], credito="", segundos=round((x.get("duration_in_ms") or 0) / 1000, 1), pulso=0, fecha=time.time(), golpes=[0.0], fuerte=0, muda=True)
     finally:
         tmp.unlink(missing_ok=True)
     d["ig"] = str(id_)
