@@ -432,6 +432,13 @@ def subir_musica(c):
     try:
         f.save(tmp)
         d = ritmo.agregar(cuenta, tmp, request.form.get("nombre") or Path(f.filename).stem)
+        ig = request.form.get("ig", "")
+        if ig.isdigit():      # su copia guía los cortes; al publicar va la de Instagram
+            for x in ritmo.lista(cuenta):
+                if x["ig"] == ig and x["id"] != d["id"]:
+                    ritmo.quitar(cuenta, x["id"]) if x["muda"] else None
+            d["ig"] = ig
+            ritmo.anotar(cuenta, d)
     finally:
         tmp.unlink(missing_ok=True)
     return jsonify({k: d[k] for k in ("id", "nombre", "segundos", "pulso")})
