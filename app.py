@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, albumes, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, estilo, ingesta, instagram, kit, kpis, lugar, muestras, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, espacio, estilo, ingesta, instagram, kit, kpis, lugar, muestras, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -76,6 +76,7 @@ def ciclo(cuenta):
                         (estado, aviso, aviso, p["id"], p["version"]))
     agenda.vencidos(cuenta)
     subidas.limpiar(cuenta)
+    espacio.limpiar(cuenta)
     instagram.renovar(cuenta)
     if buffer.acceso(cuenta):
         instagram.turno(cuenta, buffer.publicar)
@@ -131,7 +132,7 @@ def recepcion():
                 ingesta.revisar(cuenta)
                 if time.time() - ULTIMA_SUBIDA[i] < 12 or i in albumes.ACTIVO or ingesta.en_cola(cuenta):
                     pronto = True      # siguen llegando: esperar para elegir entre todas
-                elif agenda.proponer(cuenta):
+                elif not carpetas.esperar_ejemplos(cuenta) and agenda.proponer(cuenta):
                     DESPERTAR.set()
             except Exception:
                 traceback.print_exc()
@@ -445,6 +446,32 @@ def empezar_a_editar(c, k):
     return jsonify(n=n)
 
 
+@app.get("/api/<c>/viejos")
+def ver_viejos(c):
+    return jsonify([{k: m[k] for k in ("id", "sha", "tipo", "segundos")} for m in espacio.viejos(cuenta_de(c))])
+
+
+@app.post("/api/<c>/espacio")
+def cuidar_espacio(c):
+    cuenta, d = cuenta_de(c), request.get_json(silent=True) or {}
+    if "limpiar" in d:
+        instagram.guardar_ajustes(cuenta, limpiar=d["limpiar"] is True)
+    if d.get("limite"):
+        espacio.poner_limite(str(d["limite"]), int(d.get("valor", -1)))
+    if d.get("despues") is True:      # preguntar de nuevo en un mes
+        instagram.guardar_ajustes(cuenta, viejos_hasta=time.time() + 30 * 86400)
+    espacio.olvidar(cuenta)
+    DESPERTAR.set()
+    return jsonify(ok=True)
+
+
+@app.post("/api/<c>/sin_ejemplos")
+def seguir_sin_ejemplos(c):
+    instagram.guardar_ajustes(cuenta_de(c), sin_entrenar=True)
+    LLEGARON.set()
+    return jsonify(ok=True)
+
+
 @app.post("/api/<c>/vaciar")
 def vaciar_revisar(c):
     return jsonify(n=carpetas.vaciar(cuenta_de(c)))
@@ -527,6 +554,7 @@ def cambiar_elegidos(c):
             con.execute(f"UPDATE medios SET {campo}=? WHERE id IN ({','.join('?' * len(ids))}) AND estado<>'error'"
                         " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=medios.id)", (valor, *ids))
     n, fallas = carpetas.borrar(cuenta, ids) if que == "borrar" else (0, 0)
+    espacio.olvidar(cuenta)
     if fallas:
         raise ValueError(f"No pude borrar {fallas}: se están usando ahora. Prueba de nuevo en un minuto.")
     LLEGARON.set()
@@ -586,7 +614,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, entrenada=carpetas.entrenada(cuenta), aprendiendo=muestras.resumen(cuenta)["midiendo"], espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))

@@ -15,7 +15,7 @@ import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from . import carpetas, ingesta, muestras, subidas
+from . import carpetas, espacio, ingesta, muestras, subidas
 
 CADA = 300
 RAIZ = "https://ckdatabasews.icloud.com"
@@ -280,8 +280,9 @@ def _bajar(cuenta, c, carpeta, referencia, al_llegar):
     try:
         if not de_apple(c["url"]):
             return "dirección desconocida"
-        if shutil.disk_usage(cuenta.dir).free < c["tam"] + 1024 ** 3:
-            return "el PC casi no tiene espacio"
+        lleno = espacio.impide(cuenta, c["tam"])
+        if lleno:
+            return lleno
         hay = parcial.stat().st_size if parcial.is_file() else 0
         if not (c["tam"] and hay == c["tam"]):
             p = urllib.request.Request(c["url"], headers={"User-Agent": "Mozilla/5.0"} | ({"Range": f"bytes={hay}-"} if hay else {}))

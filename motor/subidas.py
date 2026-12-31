@@ -49,8 +49,10 @@ def trozo(cuenta, clave, nombre, ext, tam, carpeta, referencia, desde, datos, de
         if ya and ya["estado"] not in ("subiendo", "error"):
             return tam      # ya estaba completo: se perdió la respuesta o lo elegiste de nuevo
         if not ya or ya["estado"] == "error":
-            if shutil.disk_usage(cuenta.dir).free < tam + 1024 ** 3:
-                raise ValueError("El PC casi no tiene espacio libre. Libera espacio e intenta de nuevo.")
+            from . import espacio      # aquí para no cruzar las importaciones
+            lleno = espacio.impide(cuenta, tam, 1)      # lo que eliges a mano pasa mientras quede 1 GB
+            if lleno:
+                raise ValueError(f"No cabe: {lleno}. Libera espacio o cambia el límite en Ajustes.")
             parcial.unlink(missing_ok=True)
             anotar(cuenta, clave, nombre, tam, carpeta, referencia)
         hay = parcial.stat().st_size if parcial.is_file() else 0

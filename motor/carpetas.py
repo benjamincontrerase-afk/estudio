@@ -165,3 +165,21 @@ def borrar(cuenta, ids):
             con.execute("DELETE FROM subidas WHERE sha=? AND clave NOT LIKE 'i%'", (m["sha"],))      # lo del álbum queda anotado: no vuelve a bajar
             listos += 1
     return listos, fallas
+
+
+# ---------- primero, tus ejemplos ----------
+def entrenada(cuenta):
+    """Hay al menos un ejemplo aprendido, en la cuenta o en alguna carpeta, o decidiste seguir sin ejemplos."""
+    if instagram.ajustes(cuenta).get("sin_entrenar"):
+        return True
+    return any(d["lista"] or d["fotos"] for d in (muestras._leer(ambito(cuenta, k)) for k in ids(cuenta)))
+
+
+def esperar_ejemplos(cuenta):
+    """True si aún no toca proponer. La primera vez limpia lo que propuso sin haber aprendido de ti."""
+    if entrenada(cuenta):
+        return False
+    if not instagram.ajustes(cuenta).get("limpio_sin_entrenar"):
+        instagram.guardar_ajustes(cuenta, limpio_sin_entrenar=True)
+        print(f"[{cuenta.id}] sin ejemplos: quité {vaciar(cuenta)} propuestas")
+    return True
