@@ -1736,6 +1736,7 @@ if __name__ == "__main__":
     c = acceso.codigo()
     print(f"App lista en http://127.0.0.1:{tailscale.PUERTO}\nCódigo para entrar: {c[:4]} {c[4:]}\nVersión {version.actual()}. Deja esta ventana abierta.", flush=True)
     registrar()
+    video.cerrar_colgados()
     threading.Thread(target=fondo, daemon=True).start()
     threading.Thread(target=recepcion, daemon=True).start()
     oir.al_abrir()

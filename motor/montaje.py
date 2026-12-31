@@ -433,7 +433,7 @@ def _suena(ruta, wav, ini, s, v, silencio):
     """El sonido de un corte, de largo exacto."""
     ent = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"] if silencio else ["-ss", ini, "-t", f"{s * v + .2:.3f}", "-i", ruta.resolve()]
     _corre([*ent, "-map", "0:a:0", "-af", (f"atempo={max(.5, min(2, v))}," if v != 1 and not silencio else "") + f"aresample=48000,aformat=channel_layouts=mono,highpass=f=90,afade=t=in:d=0.06,apad,atrim=0:{s:.4f},"
-            f"afade=t=out:st={max(0, s - .08):.3f}:d=0.08", "-c:a", "pcm_s16le", wav])
+            f"afade=t=out:st={max(0, s - .08):.3f}:d=0.08", "-c:a", "pcm_s16le", wav], espera=120)
     if not silencio:
         _nivela(wav)
 
@@ -444,6 +444,8 @@ def con_su_sonido(cuenta, pid, version):
     listo, r = casa / str(version) / "1.mp4", casa / "linea.json"
     if not listo.is_file() or not r.is_file():
         return False
+    for viejo in casa.glob("sonido_*"):      # de una vez que se cortó
+        shutil.rmtree(viejo, ignore_errors=True)
     x = json.loads(r.read_text("utf-8"))
     cs = x["cortes"]
     quietos = callados(cuenta, [(c["s"], c["a"], c["n"] / FPS * c["v"], c.get("sinc")) for c in cs])
@@ -459,7 +461,7 @@ def con_su_sonido(cuenta, pid, version):
             for i, (c, k) in enumerate(zip(cs, quietos)):
                 _suena(rutas[c["s"]], d / f"a{i}.wav", c["a"], c["n"] / FPS, c["v"], k or not con_audio[c["s"]])
             (d / "a.txt").write_text("".join(f"file 'a{i}.wav'\n" for i in range(len(cs))), "ascii")
-            _corre(["-i", listo.resolve(), "-f", "concat", "-i", "a.txt", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "aformat=channel_layouts=stereo,apad", "-shortest", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sale.mp4"], cwd=d)
+            _corre(["-i", listo.resolve(), "-f", "concat", "-i", "a.txt", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "aformat=channel_layouts=stereo", "-t", f"{sum(c['n'] for c in cs) / FPS:.3f}", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sale.mp4"], cwd=d, espera=120)
             (d / "sale.mp4").replace(listo)      # si justo lo están mirando, Windows no deja: queda para la próxima vuelta
         x["callados"] = quietos
         tmp = r.with_suffix(".tmp")

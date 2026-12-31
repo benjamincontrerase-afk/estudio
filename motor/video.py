@@ -1,9 +1,11 @@
 """El programa de video (ffmpeg) viene incluido con la app: no hay que instalar nada aparte."""
+import os
 import re
 import shutil
 import subprocess
 from datetime import datetime
 from functools import lru_cache
+from pathlib import Path
 
 VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -22,6 +24,17 @@ def exe():
     if not r:
         raise RuntimeError("Falta el programa de video. Cierra y vuelve a abrir iniciar.bat para instalarlo.")
     return r
+
+
+def cerrar_colgados():
+    """Al abrir: termina los que quedaron de la vez anterior. Solo el programa de video que vive en la carpeta de esta app."""
+    if os.name != "nt" or not _incluido():
+        return
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $env:ESTUDIO_VIDEO } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"],
+                       env=os.environ | {"ESTUDIO_VIDEO": str(Path(_incluido()).resolve())}, capture_output=True, timeout=40, creationflags=VENTANA)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"procesos colgados: {e}")
 
 
 def funciona():

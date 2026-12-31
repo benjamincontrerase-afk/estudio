@@ -215,7 +215,7 @@ def dar_sonido(cuenta):
             return True
         try:
             montaje.con_su_sonido(cuenta, p["id"], p["version"])
-        except (OSError, ValueError, KeyError, TypeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
             print(f"[{cuenta.id}] sonido {p['id']}: {type(e).__name__} {e}")
     return False
 
