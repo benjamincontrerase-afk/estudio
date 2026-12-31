@@ -1,5 +1,6 @@
 """Edición: revelado suave y honesto (luz, color, nitidez, recorte). No inventa ni borra nada de la foto."""
 import json
+import re
 import subprocess
 
 import cv2
@@ -372,19 +373,26 @@ def texto_en_foto(cuenta, img, t, y=.8, grande=False):
     H, W = img.shape[:2]
     (fb, _), (fa, _) = gustos.archivos(cuenta)
     de = lambda a, px: ImageFont.truetype(str(gustos.ruta_letra(cuenta, a) / a), px)
-    trozos = [(w, bool(i % 2)) for i, x in enumerate(t.split("*")) for w in x.split()]
-    px = round(W * (.082 if grande else .062))
+    trozos = []      # (palabra, destacada, pegada a la anterior)
+    for i, x in enumerate(t.split("*")):
+        for j, w in enumerate(x.split()):
+            trozos.append((w, bool(i % 2), bool(trozos) and j == 0 and bool(re.match(r"[^\w\s¿¡(]", x))))
+    px = tope = round(W * (.082 if grande else .068))
     while True:
         base, ac = de(fb, px), de(fa, round(px * 1.12))
         esp, filas, largo = base.getlength(" "), [[]], 0
-        for w, d in trozos:
+        for w, d, junto in trozos:
             n = (ac if d else base).getlength(w)
-            if filas[-1] and largo + esp + n > W * .84:
+            if filas[-1] and not junto and largo + esp + n > W * .84:
                 filas.append([])
                 largo = 0
-            filas[-1].append((w, d, n))
-            largo += n + (esp if largo else 0)
-        if len(filas) <= 3 and max(n for f in filas for *_, n in f) <= W * .9 or px < 30:
+            hueco = esp if filas[-1] and not junto else 0
+            filas[-1].append((w, d, n, hueco))
+            largo += n + hueco
+        if len(filas) > 1 and len(filas[-1]) == 1 and px > tope * .8:      # una palabra sola abajo se ve mal: un poco más chico y cabe
+            px = round(px * .95)
+            continue
+        if len(filas) <= 3 and max(n for f in filas for _, _, n, _ in f) <= W * .9 or px < 30:
             break
         px = round(px * .92)
     alto = round(px * 1.18)
@@ -392,12 +400,13 @@ def texto_en_foto(cuenta, img, t, y=.8, grande=False):
     capa, sombra = Image.new("RGBA", (W, H)), Image.new("L", (W, H))
     p, q = ImageDraw.Draw(capa), ImageDraw.Draw(sombra)
     for k, f in enumerate(filas):
-        x, linea = (W - sum(n for *_, n in f) - esp * (len(f) - 1)) / 2, arriba + alto * k + round(px * .92)
-        for w, d, n in f:
+        x, linea = (W - sum(n + h for _, _, n, h in f)) / 2, arriba + alto * k + round(px * .92)
+        for w, d, n, h in f:
             letra = ac if d else base
+            x += h
             q.text((x, linea), w, font=letra, fill=255, anchor="ls", stroke_width=max(2, px // 14))
             p.text((x, linea), w, font=letra, fill="#ffeebe" if d else "#ffffff", anchor="ls")
-            x += n + esp
+            x += n
     s = np.asarray(sombra, np.float32) / 255
     oscuro = np.clip(cv2.GaussianBlur(s, (0, 0), px * .35) * .75 + cv2.GaussianBlur(s, (0, 0), px * .08) * .45, 0, .82)[..., None]
     f = Image.fromarray((img * (1 - oscuro)).astype(np.uint8)).convert("RGBA")

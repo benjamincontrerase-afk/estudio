@@ -59,7 +59,7 @@ def _plan(x):
 
 def recibir(cuenta):
     base = cuenta.dir / "propuestas"
-    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json"), *base.glob("*/propuesta_72.json")]:      # las que una versión anterior no sabría leer
+    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json"), *base.glob("*/propuesta_72.json"), *base.glob("*/propuesta_81.json")]:      # las que una versión anterior no sabría leer
         r.replace(r.with_name("propuesta.json"))
     buzon.desde_claude(cuenta)
     if not base.is_dir():
@@ -70,6 +70,15 @@ def recibir(cuenta):
             continue
         try:
             x = json.loads(ficha.read_text("utf-8"))
+            if x.get("formato") == "descripciones":      # {propuesta: [como estaba, como queda]}. Lo que la persona ya cambió no se toca
+                with cuenta.db() as con:
+                    for p in con.execute("SELECT id,caption,receta FROM posts WHERE estado IN ('propuesto','aprobado')").fetchall():
+                        q = json.loads(p["receta"] or "{}")
+                        cual = x["cambios"].get((q.get("externa") or q.get("pensado") or {}).get("nombre"))
+                        if cual and p["caption"].strip() == cual[0].strip():
+                            con.execute("UPDATE posts SET caption=? WHERE id=?", (_t(dict(c=cual[1]), "c", 2200), p["id"]))
+                ficha.replace(d / "recibida.json")
+                continue
             if x.get("formato") in ("carrusel", "historia"):
                 _fotos(cuenta, d.name, x)
                 ficha.replace(d / "recibida.json")
