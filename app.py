@@ -1,4 +1,5 @@
 """Servidor de la app. Escucha solo en este PC; el celular entra por Tailscale."""
+import html
 import json
 import os
 import re
@@ -16,7 +17,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video, vistas
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -105,6 +106,7 @@ def ciclo(cuenta):
     elif buffer.acceso(cuenta):
         buffer.medir(cuenta)
     instagram.medir(cuenta)
+    tiktok.turno(cuenta)
     kpis.actualizar(cuenta)
     analisis.estudiar(cuenta)
     revisa.recibir(cuenta)
@@ -379,7 +381,7 @@ def pantalla_inicio(c):
     with cuenta.db() as con:
         total = con.execute("SELECT count(*) FROM medios WHERE estado NOT IN ('error','mapa')").fetchone()[0]
     usuario, puede = conectado(cuenta)
-    return jsonify(puede=puede, buffer=bool(buffer.acceso(cuenta)), ejemplos=instagram.ajustes(cuenta).get("ejemplos", []),
+    return jsonify(puede=puede, tiktok=tiktok.estado(cuenta), buffer=bool(buffer.acceso(cuenta)), ejemplos=instagram.ajustes(cuenta).get("ejemplos", []),
                    instagram=dict(usuario=usuario, aviso=ig.get("aviso", "")), auto=instagram.ajustes(cuenta)["auto"],
                    privado=t["privado"], publico=t["publico"], tailscale=t["instalado"], ia=captions.disponible(), medios=total,
                    llave=g.persona["llave"], dueno=g.persona["dueno"], arranque=arranque.estado(), version=version.actual(), video=VIDEO[0], elegida=bool(instagram.ajustes(cuenta).get("semanal")),
@@ -404,6 +406,41 @@ def conectar_instagram(c):
         buffer.desconectar(cuenta)
     DESPERTAR.set()
     return jsonify(usuario=usuario)
+
+
+@app.post("/api/<c>/tiktok")
+def conectar_tiktok(c):
+    cuenta, d = cuenta_de(c), request.get_json(silent=True) or {}
+    if "clave" in d:
+        tiktok.guardar_claves(cuenta, str(d["clave"]), str(d.get("secreto", "")))
+    elif d.get("entrar"):
+        return jsonify(ir=tiktok.empezar(cuenta))
+    elif "solo" in d:
+        tiktok.poner_solo(cuenta, d["solo"] is True)
+    elif d.get("salir"):
+        tiktok.desconectar(cuenta)
+    elif "enviar" in d:
+        with cuenta.db() as con:
+            p = con.execute("SELECT * FROM posts WHERE id=?", (int(d["enviar"]),)).fetchone()
+        if not p:
+            raise KeyError(d["enviar"])
+        tiktok.revisar(cuenta, p)
+        threading.Thread(target=tiktok.enviar_aparte, args=(cuenta, p), daemon=True).start()      # un video grande tarda más de lo que espera el celular
+    return jsonify(tiktok.estado(cuenta))
+
+
+@app.get(tiktok.VUELTA)
+def vuelve_de_tiktok():
+    """TikTok vuelve al navegador, donde puede no haber sesión de Estudio. Lo que autoriza es el estado secreto, de un solo uso."""
+    try:
+        nombre, titulo = tiktok.terminar(request.args.get("state", "")[:200], request.args.get("code", "")[:2000], request.args.get("error", "")), "TikTok conectado"
+        texto = (f"Entraste como {nombre}. " if nombre else "") + "Cierra esta página y vuelve a Estudio."
+    except tiktok.ErrorTT as e:
+        titulo, texto = "No se conectó", str(e)
+    r = app.make_response(f"""<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Estudio</title>
+<body style="font:17px/1.5 -apple-system,sans-serif;background:#f8f9f6;color:#1c2a24;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><main><h1 style="font-weight:300">{html.escape(titulo)}</h1><p>{html.escape(texto)}</p></main></body></html>""")
+    r.headers["Referrer-Policy"], r.headers["Cache-Control"] = "no-referrer", "no-store"
+    return r
 
 
 @app.post("/api/<c>/voz")
@@ -1049,8 +1086,18 @@ def estado(c):
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
                    variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), simple=bool(estilo_capcut.sigue(cuenta)), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), nube=bool(capcut_pc.carpeta()) and not prueba.es(cuenta.id), pedidos=buzon.estados(cuenta), oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    prueba=prueba.es(cuenta.id), ia=captions.disponible() and not prueba.es(cuenta.id), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
-                   instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
+                   instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"], tiktok=para_tiktok(cuenta),
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
+
+
+def para_tiktok(cuenta):
+    """Los reels que se pueden mandar, y en qué va cada uno."""
+    if prueba.es(cuenta.id) or not tiktok.estado(cuenta)["conectado"]:
+        return None
+    xs = tiktok._envios(cuenta)
+    with cuenta.db() as con:
+        ps = con.execute("SELECT id,gancho,caption,hashtags,estado,receta FROM posts WHERE formato='reel' AND render='listo' AND (estado IN ('aprobado','listo') OR estado='publicado' AND publicado>?) ORDER BY coalesce(publicado,programado) DESC LIMIT 12", (time.time() - 7 * 86400,)).fetchall()
+    return [dict(id=p["id"], titulo=p["gancho"], texto="\n\n".join(t for t in (p["caption"], p["hashtags"]) if t), tapa=(json.loads(p["receta"] or "{}").get("externa") or {}).get("tapa", ""), paso=xs.get(str(p["id"]), {}).get("paso", ""), error=xs.get(str(p["id"]), {}).get("error", "")) for p in ps]
 
 
 @app.get("/api/<c>/medios")

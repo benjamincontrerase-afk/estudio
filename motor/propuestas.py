@@ -59,7 +59,7 @@ def _plan(x):
 
 def recibir(cuenta):
     base = cuenta.dir / "propuestas"
-    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json")]:      # las que una versión anterior no sabría leer
+    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json"), *base.glob("*/propuesta_72.json")]:      # las que una versión anterior no sabría leer
         r.replace(r.with_name("propuesta.json"))
     buzon.desde_claude(cuenta)
     if not base.is_dir():
