@@ -1,4 +1,5 @@
 """IA gratis en este PC, con Ollama: mira cuadros, escucha la voz y propone cortes. Nada sale del PC."""
+import atexit
 import base64
 import io
 import json
@@ -18,11 +19,13 @@ import numpy as np
 from . import analisis, base, carpetas, instagram, muestras, video, voz
 
 URL = "http://127.0.0.1:11434"
+PROPIA = "http://127.0.0.1:11435"      # el Ollama que abre Estudio, sin tarjeta gráfica
 MODELOS = {"gemma4:e2b": dict(nombre="Gemma 4 E2B", hace="Ve y escucha", oye=True, gb=8, ram=7.5),
            "qwen3-vl:2b-instruct": dict(nombre="Qwen3-VL 2B", hace="Solo ve. Para equipos con poca memoria", oye=False, gb=2, ram=3.5),
            "qwen3-vl:4b-instruct": dict(nombre="Qwen3-VL 4B", hace="Solo ve, con más detalle", oye=False, gb=4, ram=7)}
 CUADROS, FRASES = 10, 14        # tope de la prueba, para que no tome horas
 _sin_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # es este mismo PC: nunca por un proxy
+_enciende, _mio = threading.Lock(), []
 _equipo, BAJANDO, PROBANDO, INSTALANDO = {}, {}, {}, {}
 
 
@@ -30,16 +33,76 @@ class SinModelo(RuntimeError):
     pass
 
 
-def _http(ruta, cuerpo=None, espera=5, tipo="application/json"):
+class SeCayo(SinModelo):
+    pass
+
+
+def _marca():
+    return base.CUENTAS / "_sin_tarjeta.txt"
+
+
+def _responde(url):
+    try:
+        _sin_proxy.open(url + "/api/version", timeout=2).read()
+        return True
+    except OSError:
+        return False
+
+
+def _sin_tarjeta():
+    """Abre otro Ollama que usa solo el procesador, con los mismos modelos. Hay tarjetas NVIDIA antiguas con las que se cae siempre."""
+    with _enciende:
+        if _responde(PROPIA):
+            return PROPIA
+        exe = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")
+        exe = exe if os.path.isfile(exe) else shutil.which("ollama")
+        if not exe:
+            raise SinModelo("No encuentro Ollama en el PC. Instálalo de nuevo.")
+        entorno = os.environ | dict(CUDA_VISIBLE_DEVICES="-1", OLLAMA_VULKAN="0", GGML_VK_VISIBLE_DEVICES="-1", OLLAMA_NOPRUNE="1",
+                                    OLLAMA_HOST=PROPIA.removeprefix("http://"))
+        p = subprocess.Popen([exe, "serve"], env=entorno, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=video.VENTANA)
+        _mio.append(p)
+        for _ in range(60):
+            if _responde(PROPIA):
+                return PROPIA
+            if p.poll() is not None:
+                break
+            time.sleep(1)
+        raise SinModelo("No pude abrir Ollama sin la tarjeta gráfica. Reinicia el PC y prueba de nuevo.")
+
+
+@atexit.register
+def _cerrar():
+    for p in _mio:
+        if p.poll() is None:
+            p.terminate()
+
+
+def _pensar(ruta, cuerpo, espera, tipo="application/json"):
+    """Lo que hace trabajar al modelo. Si la tarjeta gráfica lo bota, sigue con el procesador y lo recuerda."""
+    if _marca().is_file():
+        return _http(ruta, cuerpo, espera, tipo, _sin_tarjeta())
+    try:
+        return _http(ruta, cuerpo, espera, tipo)
+    except SeCayo as e:
+        print(f"Ollama se cayó ({e}). Sigo solo con el procesador.")
+        r = _http(ruta, cuerpo, espera, tipo, _sin_tarjeta())
+        _marca().write_text("Con la tarjeta gráfica el modelo se cae. Borra este archivo para probarla de nuevo.", "utf-8")
+        return r
+
+
+def _http(ruta, cuerpo=None, espera=5, tipo="application/json", url=URL):
     datos = cuerpo if isinstance(cuerpo, bytes) else json.dumps(cuerpo).encode() if cuerpo is not None else None
     try:
-        return _sin_proxy.open(urllib.request.Request(URL + ruta, datos, {"content-type": tipo}), timeout=espera)
+        return _sin_proxy.open(urllib.request.Request(url + ruta, datos, {"content-type": tipo}), timeout=espera)
     except urllib.error.HTTPError as e:
         try:
             detalle = json.load(e).get("error", "")
         except ValueError:
             detalle = ""
         detalle = detalle.get("message", "") if isinstance(detalle, dict) else str(detalle)
+        if "terminated" in detalle or "CUDA" in detalle:
+            raise SeCayo("El modelo se cayó en este PC. Reinicia Ollama y prueba de nuevo.") from None
         if "memory" in detalle.lower():
             raise SinModelo("A este PC no le alcanza la memoria para ese modelo. Cierra otros programas o prueba el más chico.") from None
         raise SinModelo(f"El modelo respondió con un error: {detalle[:160] or e.code}") from None
@@ -79,7 +142,7 @@ def estado(cuenta):
     except (SinModelo, ValueError, KeyError):
         tiene, abierto = [], False
     e = equipo()
-    return dict(equipo=e, abierto=abierto, recomendado=recomendado(), bajando=dict(BAJANDO), instalando=dict(INSTALANDO), auto=bool(shutil.which("winget")), probando=PROBANDO.get(cuenta.id), prueba=leer(cuenta),
+    return dict(equipo=e, abierto=abierto, recomendado=recomendado(), bajando=dict(BAJANDO), instalando=dict(INSTALANDO), sin_tarjeta=_marca().is_file(), auto=bool(shutil.which("winget")), probando=PROBANDO.get(cuenta.id), prueba=leer(cuenta),
                 modelos=[dict(id=k, nombre=m["nombre"], hace=m["hace"], gb=m["gb"], listo=k in tiene, justo=bool(e["ram"]) and e["ram"] < m["ram"])
                          for k, m in MODELOS.items()])
 
@@ -165,7 +228,7 @@ def _pedir(modelo, texto, imagenes=(), forma=None, contexto=4096):
                   messages=[dict(role="user", content=texto) | (dict(images=[base64.b64encode(i).decode() for i in imagenes]) if imagenes else {})])
     if forma:
         cuerpo["format"] = forma
-    with _http("/api/chat", cuerpo, 1200) as r:
+    with _pensar("/api/chat", cuerpo, 1200) as r:
         t = json.load(r)["message"]["content"]
     if not forma:
         return t.strip()
@@ -190,7 +253,7 @@ def _transcribir(modelo, x):
     campo = lambda n, v: f'--{b}\r\nContent-Disposition: form-data; name="{n}"\r\n\r\n{v}\r\n'.encode()
     cuerpo = campo("model", modelo) + campo("language", "es") + f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode() \
         + _wav(x) + f"\r\n--{b}--\r\n".encode()
-    with _http("/v1/audio/transcriptions", cuerpo, 1200, f"multipart/form-data; boundary={b}") as r:
+    with _pensar("/v1/audio/transcriptions", cuerpo, 1200, f"multipart/form-data; boundary={b}") as r:
         return str(json.load(r).get("text", "")).strip()
 
 
