@@ -7,7 +7,8 @@ import shutil
 
 from . import estilo, instagram, muestras, subidas
 
-TIPOS = dict(contenido="Contenido", educativo="Educativo", lifestyle="Lifestyle y wellness")
+# las claves internas son las de la versión 20: así lo ya clasificado queda en su lugar al cambiar los nombres
+TIPOS = dict(contenido="Experiencia / Aventura", educativo="Educativo", lifestyle="Sketch / Comedia")
 DE_TIPO = dict(contenido=-1, educativo=-2, lifestyle=-3)      # los ejemplos de cada tipo viven en una carpeta aparte
 TIPO_DE = {v: k for k, v in DE_TIPO.items()}
 

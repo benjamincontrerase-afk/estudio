@@ -91,7 +91,7 @@ class Cuenta:
                     if columna not in hay:
                         con.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
             con.execute("UPDATE carpetas SET marca=nombre, tipo='contenido' WHERE tipo='marca'")      # tipos de antes de la 20
-            con.execute("UPDATE carpetas SET tipo=CASE tipo WHEN 'instructivo' THEN 'educativo' WHEN 'personal' THEN 'lifestyle' ELSE '' END"
+            con.execute("UPDATE carpetas SET tipo=CASE tipo WHEN 'instructivo' THEN 'educativo' WHEN 'personal' THEN 'contenido' ELSE '' END"
                         " WHERE tipo IN ('instructivo','personal','otro')")
         return self
 

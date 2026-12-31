@@ -157,6 +157,7 @@ def buscar_tendencias(cuenta):
 
 def escribir(cuenta, post_id, forzar=True):
     """Claude mira la propuesta, la ordena y escribe. Lanza RuntimeError con un mensaje legible si falla."""
+    from . import carpetas      # aquí para no cruzar las importaciones
     p, ig, t = cuenta.perfil, instagram.perfil_aprendido(cuenta), tendencias(cuenta)
     with cuenta.db() as con:
         post = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
@@ -171,7 +172,7 @@ def escribir(cuenta, post_id, forzar=True):
                              ejemplos=(instagram.ajustes(cuenta).get("ejemplos", []) + p.get("ejemplos", []) + ig.get("ejemplos", []))[:10]),
                  fotos=[dict(foto=i, lugar=m["lugar"] or "", tomada=time.strftime("%Y-%m-%d %H:%M", time.localtime(m["tomada"])),
                              animal_confirmado=m["especie"]) for i, m in enumerate(medios, 1)],
-                 proyecto=dict(nombre=proyecto["nombre"], tipo=proyecto["tipo"], marca=proyecto["marca"], indicaciones=proyecto["nota"]) if post["carpeta"] else None,
+                 proyecto=dict(nombre=proyecto["nombre"], tipo=carpetas.TIPOS.get(proyecto["tipo"], ""), marca=proyecto["marca"], indicaciones=proyecto["nota"]) if post["carpeta"] else None,
                  de_que_habla=post["nota"], hablado=bool(medios[0]["habla"]),
                  formato=post["formato"], enfoque=aprendizaje.ANGULOS.get(post["angulo"], ""),
                  tendencias=dict(ideas=t.get("ideas", []), hashtags=t.get("hashtags", [])),
