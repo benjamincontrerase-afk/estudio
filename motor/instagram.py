@@ -5,6 +5,7 @@ se le pregunta a Instagram qué pasó en lugar de reintentar a ciegas.
 """
 import io
 import json
+import re
 import os
 import secrets
 import time
@@ -34,6 +35,22 @@ class ErrorIG(Exception):
 
 
 # ---------- datos guardados en este PC ----------
+
+GENERICOS = ("#viajes", "#travelguide", "#viaje", "#travel", "#humor")
+
+
+def cinco(texto):
+    """Instagram acepta 5 hashtags por publicación. Si hay más, salen primero los que sirven para cualquier cosa."""
+    hay = list(dict.fromkeys(re.findall(r"#\w+", texto)))
+    sobran = len(hay) - 5
+    if sobran <= 0:
+        return texto
+    fuera = ([h for h in hay if h.lower() in GENERICOS] + [h for h in reversed(hay) if h.lower() not in GENERICOS])[:sobran]
+    for h in fuera:
+        texto = re.sub(rf"{re.escape(h)}(?!\w)[ \t]*", "", texto)
+    return texto.rstrip()
+
+
 def _leer(ruta):
     try:
         return json.loads(ruta.read_text("utf-8"))
@@ -172,7 +189,7 @@ def _esperar(a, contenedor):
 
 
 def _crear(a, post, urls, portada=""):
-    texto = "\n\n".join(t for t in (post["caption"], post["hashtags"]) if t)
+    texto = cinco("\n\n".join(t for t in (post["caption"], post["hashtags"]) if t))
     ruta = f"{a['ig_id']}/media"
     if post["formato"] == "historia":
         return _pedir(a, "POST", ruta, media_type="STORIES", **{"video_url" if urls[0].endswith(".mp4") else "image_url": urls[0]})["id"]

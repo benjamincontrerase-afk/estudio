@@ -602,6 +602,10 @@ def accion(cuenta, con, p, que, d, persona):
         ex["etiquetas"], ex["colab"] = _usuarios(d.get("etiquetas"), 20), _usuarios(d.get("colab"), 3)
         con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
         return True
+    if que == "voz_ok":      # ya grabó lo que quería, o este va sin su voz
+        ex["voz_ok"] = d.get("si") is not False
+        con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
+        return True
     if que == "musica_ok":      # sale sin música, o ya la tiene
         ex["espera_musica"] = d.get("si") is False
         con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
