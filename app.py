@@ -356,19 +356,6 @@ def quitar_persona(pid):
     return jsonify(ok=True)
 
 
-@app.post("/api/ahora")
-def conectar_ahora():
-    d = request.get_json(silent=True) or {}
-    ahora.conectar(str(d.get("direccion", "")), str(d.get("clave", "")))
-    return jsonify(ok=True)
-
-
-@app.post("/api/<c>/ahora")
-def revisar_ahora(c):
-    ahora.revisar(cuenta_de(c))
-    return jsonify(ok=True)
-
-
 @app.post("/api/claude")
 def clave_claude():
     acceso.guardar_clave(str((request.get_json(silent=True) or {}).get("clave", "")))
