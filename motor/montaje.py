@@ -135,6 +135,18 @@ def partir_voz(cuenta, pid, plan, origen):
     return N
 
 
+def partir_marcas(cuenta, pid, origen, marcas):
+    """La app ya sabe cuándo empezó y terminó cada parte: solo se corta ahí. marcas: [[parte, desde, hasta]]"""
+    tmp = cuenta.dir / f"tramo-{pid}.wav"
+    try:
+        for i, a, b in marcas:
+            _corre(["-ss", f"{max(0, a):.2f}", "-t", f"{b - a:.2f}", "-i", origen, "-vn", "-ac", "1", "-ar", "48000", tmp])
+            guardar_voz(cuenta, pid, i, tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return len(marcas)
+
+
 def _segundos(ruta):
     t = subprocess.run([video.exe(), "-hide_banner", "-i", str(ruta)], capture_output=True, timeout=60, creationflags=video.VENTANA).stderr.decode(errors="replace")
     d = re.search(r"Duration: (\d+):(\d+):([\d.]+)", t)

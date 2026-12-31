@@ -290,6 +290,26 @@ def _usuarios(xs, tope):
 SUYAS = ("va", "elegir", "pedir", "guion", "cancion", "rearmar", "iterar", "textos")
 
 
+def _en_guion(parte, antes, t, salta):
+    """Lo que se corrige en pantalla también cambia en el guion que se lee. salta: cuántas veces aparece antes, igual."""
+    g, i = parte["guion"], -1
+    for _ in range(salta + 1):
+        i = g.find(antes, i + 1)
+        if i < 0:
+            return False
+    parte["guion"] = g[:i] + t + g[i + len(antes):]
+    return True
+
+
+def _leida(cuenta, pid, cuales):
+    """Recuerda qué texto se leyó, para avisar si después cambia."""
+    with cuenta.db() as con:
+        r = json.loads(_abierta(cuenta, con, pid)["receta"])
+        ex = r["externa"]
+        ex["leido"] = ex.get("leido", {}) | {str(i): montaje.limpio(ex["plan"]["partes"][i]["guion"]) for i in cuales}
+        con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), pid))
+
+
 def accion(cuenta, con, p, que, d, persona):
     """Lo que se puede hacer con una propuesta. Devuelve False si es una acción normal."""
     r = json.loads(p["receta"] or "{}")
@@ -319,13 +339,17 @@ def accion(cuenta, con, p, que, d, persona):
         ex["gusta"] = d.get("si") is not False
     elif que == "textos":
         hay = {x["o"] for x in ex.get("info", {}).get("lineas", [])}
-        cambios = ex["plan"].setdefault("cambios", {})
-        for o, t in (d.get("cambios") or {}).items():
-            if o in hay:
-                t = re.sub(r"\s+", " ", str(t)).strip()[:60]
-                cambios.pop(o, None) if t == o else cambios.update({o: t})
-        for x in ex["info"]["lineas"] if hay else []:
-            x["t"] = cambios.get(x["o"], x["o"])
+        cambios, nuevos = ex["plan"].setdefault("cambios", {}), {int(i): re.sub(r"\s+", " ", str(t)).strip()[:60] for i, t in (d.get("cambios") or {}).items()}
+        visto = {}
+        for i, x in enumerate(ex["info"]["lineas"] if hay else []):
+            antes, t = x["t"], nuevos.get(i, x["t"])
+            k = (x["p"], antes)
+            if t != antes:
+                if x["g"] or not t or not antes or not _en_guion(ex["plan"]["partes"][x["p"]], antes, t, visto.get(k, 0)):
+                    cambios.pop(x["o"], None) if t == x["o"] else cambios.update({x["o"]: t})
+                x["t"] = t
+            else:
+                visto[k] = visto.get(k, 0) + 1
         if "ok" in d:
             ex["textos_ok"] = d["ok"] is True
         rehacer = bool(ex.get("alta") and d.get("cambios"))      # en alta el texto va pegado al video
@@ -371,13 +395,24 @@ def voz(cuenta, pid, n, archivo):
     with cuenta.db() as con:
         if not 0 <= n < len(externa(_abierta(cuenta, con, pid))["plan"]["partes"]):
             raise ValueError("Esa parte no existe")
-    return montaje.guardar_voz(cuenta, pid, n, archivo)
+    s = montaje.guardar_voz(cuenta, pid, n, archivo)
+    _leida(cuenta, pid, [n])
+    return s
 
 
-def voz_entera(cuenta, pid, archivo):
+def voz_entera(cuenta, pid, archivo, marcas=None):
     with cuenta.db() as con:
         plan = externa(_abierta(cuenta, con, pid))["plan"]
-    return montaje.partir_voz(cuenta, pid, plan, archivo)
+    cuales = [i for i, p in enumerate(plan["partes"]) if p["guion"]]
+    if marcas:
+        marcas = [(int(i), float(a), float(b)) for i, a, b in marcas]
+        if [m[0] for m in marcas] != cuales or any(b - a < .4 for _, a, b in marcas):
+            raise ValueError("Faltó una parte. Grábala de nuevo.")
+        n = montaje.partir_marcas(cuenta, pid, archivo, marcas)
+    else:
+        n = montaje.partir_voz(cuenta, pid, plan, archivo)
+    _leida(cuenta, pid, cuales)
+    return n
 
 
 def quitar_voz(cuenta, pid, n):

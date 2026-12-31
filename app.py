@@ -1003,7 +1003,7 @@ def subir_voz_entera(c, pid):
     cuenta = cuenta_de(c)
     tmp = _recibir_archivo(cuenta, VOCES, ".mp4")
     try:
-        return jsonify(partes=propuestas.voz_entera(cuenta, pid, tmp))
+        return jsonify(partes=propuestas.voz_entera(cuenta, pid, tmp, json.loads(request.form.get("marcas") or "null")))
     finally:
         tmp.unlink(missing_ok=True)
 
