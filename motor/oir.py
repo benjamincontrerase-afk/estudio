@@ -1,0 +1,152 @@
+"""Escribe lo que se dice en la voz en off, palabra por palabra y con su momento. Todo en este PC, gratis: whisper.cpp y su modelo turbo."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import unicodedata
+import urllib.request
+import zipfile
+
+from . import base, video
+
+CASA = base.CUENTAS / "_oido"
+LANZAMIENTOS = "https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=10"
+MODELO = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
+PESO = 574_000_000
+BAJANDO = {}
+_uno = threading.Lock()
+
+
+def programa():
+    otro = os.environ.get("ESTUDIO_OIDO")      # para probar fuera de Windows
+    return otro or next((str(r) for r in CASA.rglob("whisper-cli.exe")), "")
+
+
+def _modelo():
+    return CASA / "modelo.bin"
+
+
+def listo():
+    return bool(programa()) and _modelo().is_file()
+
+
+def estado():
+    return dict(listo=listo(), baja=BAJANDO.get("t", ""), hecho=BAJANDO.get("hecho", 0), total=BAJANDO.get("total", 0), error=BAJANDO.get("error", ""))
+
+
+def _pide(url, desde=0):
+    return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Estudio"} | ({"Range": f"bytes={desde}-"} if desde else {})), timeout=60)
+
+
+def _baja(url, destino, texto):
+    """Con reanudación: si se corta, sigue donde iba."""
+    tmp = destino.with_suffix(".parte")
+    for intento in range(6):
+        try:
+            ya = tmp.stat().st_size if tmp.is_file() else 0
+            with _pide(url, ya) as r:
+                if ya and r.status != 206:
+                    ya = 0
+                BAJANDO.update(t=texto, hecho=ya, total=ya + int(r.headers.get("Content-Length") or 0))
+                with open(tmp, "ab" if ya else "wb") as f:
+                    while b := r.read(2 ** 20):
+                        f.write(b)
+                        BAJANDO["hecho"] += len(b)
+            if not BAJANDO["total"] or BAJANDO["hecho"] >= BAJANDO["total"]:
+                tmp.replace(destino)
+                return
+        except OSError as e:
+            if intento == 5:
+                raise
+            print(f"oído: {type(e).__name__}, reintento")
+            time.sleep(4 * (intento + 1))
+    raise OSError("se cortó la descarga")
+
+
+def instalar():
+    if BAJANDO and not BAJANDO.get("error"):
+        raise ValueError("Ya se está activando")
+    if shutil.disk_usage(base.CUENTAS).free < 3 * 2 ** 30:
+        raise ValueError("Hacen falta 3 GB libres en el PC")
+    BAJANDO.clear()
+    BAJANDO.update(t="Buscando el programa")
+    threading.Thread(target=_instalar, daemon=True).start()
+
+
+def _instalar():
+    try:
+        CASA.mkdir(exist_ok=True)
+        if not programa():
+            with _pide(LANZAMIENTOS) as r:
+                url = next((a["browser_download_url"] for l in json.load(r) for a in l["assets"] if a["name"] == "whisper-bin-x64.zip"), "")
+            if not url.startswith("https://github.com/ggml-org/whisper.cpp/"):
+                raise OSError("no encontré el programa")
+            _baja(url, CASA / "programa.zip", "Bajando el programa")
+            with zipfile.ZipFile(CASA / "programa.zip") as z:
+                z.extractall(CASA / "programa")
+            (CASA / "programa.zip").unlink(missing_ok=True)
+        r = subprocess.run([programa(), "--help"], capture_output=True, timeout=60, creationflags=video.VENTANA)
+        if b"--output-json" not in r.stdout + r.stderr:
+            print(f"oído: el programa no abre, código {r.returncode}")
+            raise OSError("el programa no abre en este PC")
+        if not _modelo().is_file():
+            _baja(MODELO, _modelo(), "Bajando el modelo")
+            if _modelo().stat().st_size < PESO * .9:
+                _modelo().unlink()
+                raise OSError("el modelo llegó incompleto")
+        BAJANDO.clear()
+    except (OSError, ValueError, KeyError, StopIteration, zipfile.BadZipFile, subprocess.SubprocessError) as e:
+        print(f"oído: {type(e).__name__} {e}")
+        BAJANDO.update(error=f"No se pudo activar: {e}. Toca Activar para seguir donde quedó.")
+
+
+def palabras(wav, pista=""):
+    """[(palabra, desde, hasta)] en segundos. En Windows el programa no lee bien los acentos de la pista: va sin ella."""
+    salida = wav.with_suffix("")
+    with _uno:
+        r = subprocess.run([programa(), "-m", str(_modelo().resolve()), "-f", str(wav.resolve()), "-l", "es", "-ml", "1", "-sow", "-sns", "-oj", "-of", str(salida.resolve()), "-np",
+                            "-t", str(max(2, min(8, (os.cpu_count() or 4) // 2))), *(["--prompt", pista[-600:]] if pista and os.name != "nt" else [])],
+                           capture_output=True, timeout=1800, creationflags=video.VENTANA | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
+    j = salida.with_suffix(".json")
+    try:
+        if r.returncode or not j.is_file():
+            raise ValueError("no pude escuchar la voz: " + r.stderr.decode(errors="replace")[-200:])
+        d = json.loads(j.read_text("utf-8", errors="replace"))
+    finally:
+        j.unlink(missing_ok=True)
+    salen = []
+    for s in d["transcription"]:
+        t = s["text"].strip()
+        if not t or re.fullmatch(r"[\[(*♪].*|\W+", t):      # [Música], signos sueltos
+            if t and salen and re.fullmatch(r"[.,;:!?…]+", t):
+                salen[-1] = (salen[-1][0] + t, *salen[-1][1:])
+            continue
+        salen.append((t, s["offsets"]["from"] / 1000, s["offsets"]["to"] / 1000))
+    return salen
+
+
+def _llana(w):
+    return re.sub(r"\W", "", unicodedata.normalize("NFD", w.lower()).encode("ascii", "ignore").decode())
+
+
+def en_trozos(ps, borrador=""):
+    """Las palabras en pedazos de 2 a 4, cada uno justo cuando se dice. Las que iban destacadas en el borrador siguen destacadas."""
+    fuertes = {_llana(w) for x in re.findall(r"\*([^*]+)\*", borrador) for w in x.split() if len(_llana(w)) > 3}
+    salen, hay = [], []
+
+    def cierra():
+        if hay:
+            t = " ".join(f"*{w.rstrip('.,;:!?…')}*{w[len(w.rstrip('.,;:!?…')):]}" if _llana(w) in fuertes else w for w, _, _ in hay).rstrip(".,;: ")
+            salen.append([t, round(hay[0][1], 2), round(hay[-1][2], 2)])
+            hay.clear()
+    for w, a, b in ps:
+        if hay and (len(hay) >= 4 or len(" ".join(x[0] for x in hay) + " " + w) > 24 or a - hay[-1][2] > .4 or hay[-1][0][-1] in ".,;:!?…"):
+            cierra()
+        hay.append((w, a, b))
+    cierra()
+    for x, y in zip(salen, salen[1:]):      # sin parpadeos entre uno y otro
+        x[2] = y[1] if y[1] - x[2] < .35 else min(y[1], x[2] + .15)
+    return salen

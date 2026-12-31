@@ -291,7 +291,7 @@ def turno(cuenta, publicar):
         if not p and ajustes(cuenta)["auto"]:
             ultima = con.execute("SELECT max(publicado) FROM posts WHERE estado='publicado'").fetchone()[0] or 0
             if ahora - ultima >= SEPARACION:
-                p = con.execute("SELECT id FROM posts WHERE estado='listo' AND programado>? AND intentos<3 AND reintentar<=?"
+                p = con.execute("SELECT id FROM posts WHERE estado='listo' AND receta NOT LIKE '%\"guia\": true%' AND programado>? AND intentos<3 AND reintentar<=?"
                                 " ORDER BY programado LIMIT 1", (ahora - MUY_TARDE, ahora)).fetchone()
     if p:
         try:

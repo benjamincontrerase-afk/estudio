@@ -68,7 +68,23 @@ def archivos(cuenta):
     """(principal, destacada): los archivos que usa la app para dibujar el texto encima del video."""
     d = leer(cuenta)
     de = lambda k, tabla, defecto: tabla[k][1] if k in tabla else next((x["archivo"] for x in d["letras"] if x["id"] == k), tabla[defecto][1])
-    return [de(d["base"], BASE, "inter"), de(d["acento"], ACENTO, "crimson")]
+    salen = [de(d["base"], BASE, "inter"), de(d["acento"], ACENTO, "crimson")]
+    return [[a, _alto(ruta_letra(cuenta, a) / a)] for a in salen]
+
+
+_ALTOS = {}
+
+
+def _alto(r):
+    """El video mide la letra por su alto total y el navegador por su cuerpo: esta es la diferencia."""
+    if str(r) not in _ALTOS:
+        try:
+            b = r.read_bytes()
+            t = {b[12 + i * 16:16 + i * 16]: struct.unpack(">I", b[20 + i * 16:24 + i * 16])[0] for i in range(struct.unpack(">H", b[4:6])[0])}
+            _ALTOS[str(r)] = round(struct.unpack(">H", b[t[b"head"] + 18:t[b"head"] + 20])[0] / sum(struct.unpack(">HH", b[t[b"OS/2"] + 74:t[b"OS/2"] + 78])), 3)
+        except (OSError, KeyError, struct.error, ZeroDivisionError):
+            _ALTOS[str(r)] = .82
+    return _ALTOS[str(r)]
 
 
 def ruta_letra(cuenta, archivo):

@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestras, musica_libre, propuestas, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestras, musica_libre, oir, propuestas, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -431,10 +431,23 @@ def subir_musica(c):
     tmp = cuenta.dir / f"musica-{uuid.uuid4().hex}{ext}"
     try:
         f.save(tmp)
-        d = ritmo.agregar(cuenta, tmp, Path(f.filename).stem)
+        d = ritmo.agregar(cuenta, tmp, request.form.get("nombre") or Path(f.filename).stem)
     finally:
         tmp.unlink(missing_ok=True)
     return jsonify({k: d[k] for k in ("id", "nombre", "segundos", "pulso")})
+
+
+@app.get("/api/<c>/musica/tendencia")
+def musica_en_tendencia(c):
+    """La lista que deja Claude al revisar qué está sonando."""
+    try:
+        d = json.loads((cuenta_de(c).dir / "claude" / "musica.json").read_text("utf-8"))
+        hoy = time.strftime("%Y-%m-%d")
+        xs = [{k: str(x.get(k, ""))[:240] for k in ("nombre", "artista", "va", "porque", "enlace")} | dict(animo=[str(a) for a in x.get("animo", [])], sube=x.get("sube") is True)
+              for x in d["canciones"] if str(x.get("hasta") or "9999") >= hoy]
+        return jsonify(fecha=str(d.get("fecha", "")), canciones=[x for x in xs if x["enlace"].startswith("https://")][:25])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return jsonify(fecha="", canciones=[])
 
 
 @app.get("/api/<c>/musica/libre")
@@ -528,6 +541,11 @@ def usar_local(c, que):
         if not g.persona["dueno"]:
             raise ValueError("Lo descarga quien tiene la app en su PC")
         local.descargar(str(d.get("modelo", "")))
+    elif que == "oido":
+        if not g.persona["dueno"]:
+            raise ValueError("Lo activa quien tiene la app en su PC")
+        oir.instalar()
+        return jsonify(oir.estado())
     elif que == "probar":
         local.probar(cuenta, str(d.get("modelo", "")), d.get("medio"), d.get("ejemplo"), int(d.get("carpeta", 0)))
     elif que == "parar":
@@ -896,7 +914,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), pedidos=buzon.estados(cuenta), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), pedidos=buzon.estados(cuenta), oido=oir.estado(), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -1034,6 +1052,8 @@ def accion_post(c, pid, accion):
         elif accion == "publicar":
             if p["estado"] not in ("aprobado", "listo"):
                 raise ValueError("Primero hay que aprobarlo")
+            if ((propuestas.externa(p) or {}).get("plan", {}).get("musica") or {}).get("guia"):
+                raise ValueError("Este lleva una canción que se agrega en Instagram. Usa Compartir a mano.")
             if not conectado(cuenta)[1]:
                 raise ValueError("Falta terminar de conectar Instagram en Ajustes")
             con.execute("UPDATE posts SET pedido=1, intentos=0, reintentar=0, aviso='' WHERE id=?", (pid,))

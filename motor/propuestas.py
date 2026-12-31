@@ -5,12 +5,13 @@ Llegan en cuentas/<cuenta>/propuestas/<nombre>/propuesta.json. Los videos nunca 
 import json
 import re
 import shutil
+import subprocess
 import threading
 import time
 
 from PIL import Image
 
-from . import albumes, buzon, capcut, carpetas, gustos, instagram, montaje, musica_libre, previsto, ritmo, video
+from . import albumes, buzon, capcut, carpetas, gustos, instagram, montaje, musica_libre, oir, previsto, ritmo, video
 
 SOLO_LECTURA = ("normal", "edicion", "clips", "receta", "version", "quitar", "redactar", "nota", "especie")
 
@@ -123,7 +124,7 @@ def completar(cuenta):
     with cuenta.db() as con:
         for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND render='listo' AND receta LIKE '%\"externa\"%'").fetchall():
             e = externa(p)      # las que se armaron con el texto pegado al video
-            if not e.get("alta") and not e.get("final") and "lineas" not in e.get("info", {}):
+            if not e.get("alta") and not e.get("final") and ("lineas" not in e.get("info", {}) or oir.listo() and any(_sello(cuenta, p["id"], i) and "oido" not in q for i, q in enumerate(e["plan"]["partes"]))):
                 con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE id=?", (p["id"],))
         for x, r in ideas:
             ex, voces = dict(x["ex"], elegida=False, alta=False), r.parent / f"voz_{x['ex']['nombre']}"
@@ -180,10 +181,14 @@ def _guardar(cuenta, nombre, x):
             p, e = ya
             pid, n = p["id"], p["version"] + 1
             ex["pedidos"] = [dict(q, listo=True) for q in e.get("pedidos", [])]
-            viejas = [q["guion"] for q in e.get("plan", {}).get("partes", [])]
+            antes = e.get("plan", {}).get("partes", [])
+            viejas = [q.get("borrador") or q["guion"] for q in antes]
             for i in range(30):
                 if montaje.ruta_voz(cuenta, pid, i).is_file() and (i >= len(viejas) or i >= len(plan["partes"]) or viejas[i] != plan["partes"][i]["guion"]):
                     montaje.ruta_voz(cuenta, pid, i).unlink(missing_ok=True)
+            for q, w, v in zip(plan["partes"], antes, viejas):      # lo que ya se dijo no se pierde
+                if q["guion"] == v:
+                    q.update({k: w[k] for k in ("guion", "borrador", "dicho", "oido") if k in w})
             plan["musica"] = e.get("plan", {}).get("musica", {})
             ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab") if e.get(k)}
         else:
@@ -192,6 +197,42 @@ def _guardar(cuenta, nombre, x):
         _cancion(cuenta, ex, pid)
     with cuenta.db() as con:
         con.execute("UPDATE posts SET receta=?, version=?, render='pendiente', previsto='' WHERE id=?", (json.dumps(dict(externa=ex)), n, pid))
+
+
+def _sello(cuenta, pid, i):
+    r = montaje.ruta_voz(cuenta, pid, i)
+    return str(r.stat().st_mtime_ns) if r.is_file() else ""
+
+
+def _oir(cuenta, post, plan):
+    """Los textos del borrador se cambian por lo que se dijo. Si no se puede escuchar, queda el borrador."""
+    pid = post["id"]
+    faltan = [i for i, q in enumerate(plan["partes"]) if _sello(cuenta, pid, i) and q.get("oido") != _sello(cuenta, pid, i)]
+    if not faltan or not oir.listo():
+        return
+    wav = cuenta.dir / f"oir-{pid}.wav"
+    montaje.avanza((cuenta.id, pid), "Escribiendo lo que dijiste")
+    try:
+        donde = montaje.juntar_voces(cuenta, pid, faltan, wav)
+        borr = lambda q: q.get("borrador") or q["guion"]
+        ps = oir.palabras(wav, montaje.limpio(" ".join(borr(plan["partes"][i]) for i in faltan)))
+        for i, (a, b) in donde.items():
+            suyas = [(w, max(0, x - a), min(b - a, y - a)) for w, x, y in ps if a - .5 <= (x + y) / 2 < b + .5]
+            q = plan["partes"][i]
+            q["borrador"], q["oido"] = borr(q), _sello(cuenta, pid, i)
+            if suyas:
+                q["dicho"], q["guion"] = oir.en_trozos(suyas, q["borrador"]), " ".join(w for w, _, _ in suyas)[:900]
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as e:
+        print(f"[{cuenta.id}] voz de {pid}: {e}")
+        return
+    finally:
+        wav.unlink(missing_ok=True)
+    with cuenta.db() as con:
+        q = con.execute("SELECT receta,version FROM posts WHERE id=?", (pid,)).fetchone()
+        if q["version"] == post["version"]:
+            r = json.loads(q["receta"])
+            r["externa"]["plan"]["partes"], r["externa"]["textos_ok"] = plan["partes"], False
+            con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), pid))
 
 
 def renderizar(cuenta, post, destino):
@@ -203,9 +244,10 @@ def renderizar(cuenta, post, destino):
         shas = {c["s"] for q in plan["partes"] for c in q["cortes"]}
         baja = albumes.originales(cuenta, shas, lambda *a: montaje.avanza((cuenta.id, pid), *a))
         info["baja"], info["de"] = baja, len(shas)
+    _oir(cuenta, post, plan)
     x = montaje.armar(cuenta, pid, plan, destino, ex.get("alta"))
     x["version"] = post["version"]
-    info |= dict(dura=round(x["total"] / montaje.FPS, 1), cortes=len(x["cortes"]), voces=[round(x["voces"].get(i, 0), 1) for i in range(len(plan["partes"]))],
+    info |= dict(dura=round(x["total"] / montaje.FPS, 1), cortes=len(x["cortes"]), empieza=round(x["empieza"], 1), voces=[round(x["voces"].get(i, 0), 1) for i in range(len(plan["partes"]))],
                  lineas=montaje.lineas(plan, x["partes"]), desde=[round(q["desde"] / montaje.FPS, 2) for q in x["partes"]], largo=[round(q["n"] / montaje.FPS, 2) for q in x["partes"]], paquete=False)
     tapa = casa / f"tapa{post['version']}.jpg"
     with cuenta.db() as con:
@@ -344,7 +386,9 @@ def accion(cuenta, con, p, que, d, persona):
         for i, x in enumerate(ex["info"]["lineas"] if hay else []):
             antes, t = x["t"], nuevos.get(i, x["t"])
             k = (x["p"], antes)
-            if t != antes:
+            if t != antes and x.get("j") is not None:
+                ex["plan"]["partes"][x["p"]]["dicho"][x["j"]][0] = x["t"] = t
+            elif t != antes:
                 if x["g"] or not t or not antes or not _en_guion(ex["plan"]["partes"][x["p"]], antes, t, visto.get(k, 0)):
                     cambios.pop(x["o"], None) if t == x["o"] else cambios.update({x["o"]: t})
                 x["t"] = t
@@ -361,7 +405,8 @@ def accion(cuenta, con, p, que, d, persona):
         n = int(d.get("n", -1))
         if not 0 <= n < len(ex["plan"]["partes"]):
             raise ValueError("Esa parte no existe")
-        ex["plan"]["partes"][n]["guion"] = str(d.get("texto", "")).strip()[:600]
+        q = ex["plan"]["partes"][n]
+        q["borrador" if q.get("dicho") else "guion"] = str(d.get("texto", "")).strip()[:600]
     elif que == "cancion":
         vol = d.get("vol") if d.get("vol") in montaje.VOLUMEN else "medio"
         if not d.get("id"):
@@ -369,7 +414,7 @@ def accion(cuenta, con, p, que, d, persona):
         elif not ritmo.leer(cuenta, d["id"]):
             raise ValueError("Esa canción ya no está")
         else:
-            ex["plan"]["musica"] = dict(id=d["id"], desde="fuerte" if d.get("desde") == "fuerte" else "inicio", vol=vol)
+            ex["plan"]["musica"] = dict(id=d["id"], desde="fuerte" if d.get("desde") == "fuerte" else "inicio", vol=vol, guia=d.get("guia") is True)
         rehacer = True
     elif que == "rearmar":
         rehacer = True

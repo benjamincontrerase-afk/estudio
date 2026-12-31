@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import time
+import wave
 from collections import defaultdict
 from pathlib import Path
 
@@ -107,6 +108,9 @@ def partir_voz(cuenta, pid, plan, origen):
             k = j
         k += 1
     N = len(cuales)
+    claros = [h for h in huecos if h[1] - h[0] >= 1.4]
+    if len(claros) == N - 1:      # las pausas del guion están claras
+        huecos = claros
     if len(huecos) < N - 1:
         raise ValueError(f"Encontré {len(huecos)} pausas y necesito {N - 1}. Deja unos 2 segundos de silencio entre una parte y otra, o súbelas de a una.")
     pal = np.array([len(limpio(plan["partes"][i]["guion"]).split()) + 1. for i in cuales])
@@ -145,6 +149,21 @@ def partir_marcas(cuenta, pid, origen, marcas):
     finally:
         tmp.unlink(missing_ok=True)
     return len(marcas)
+
+
+def juntar_voces(cuenta, pid, cuales, destino):
+    """Las partes en un solo wav, con un segundo entre medio. Devuelve {parte: (desde, hasta)}"""
+    HZ, sal, donde, t = 16000, [], {}, 0.
+    for i in cuales:
+        r = subprocess.run([video.exe(), "-v", "error", "-i", str(ruta_voz(cuenta, pid, i)), "-ac", "1", "-ar", str(HZ), "-f", "s16le", "-"], capture_output=True, timeout=120, creationflags=video.VENTANA)
+        x = np.frombuffer(r.stdout[:len(r.stdout) // 2 * 2], np.int16)
+        donde[i] = (t, t + len(x) / HZ)
+        sal += [x, np.zeros(HZ, np.int16)]
+        t += len(x) / HZ + 1
+    with wave.open(str(destino), "wb") as w:
+        w.setparams((1, 2, HZ, 0, "NONE", ""))
+        w.writeframes(np.concatenate(sal).tobytes())
+    return donde
 
 
 def _segundos(ruta):
@@ -202,20 +221,23 @@ def subtitulos(plan, partes):
     """[(texto, desde, hasta, parte)] en segundos, repartidos según lo que demora decirlos."""
     salen = []
     for n, (p, q) in enumerate(zip(plan["partes"], partes)):
+        if p.get("dicho") and q["voz"]:      # lo que de verdad se dijo, en su momento
+            salen += [(x, q["desde"] / FPS + a, q["desde"] / FPS + min(b, q["voz"]), n, j) for j, (x, a, b) in enumerate(p["dicho"]) if a < q["voz"]]
+            continue
         ts = trozos(p.get("guion", ""))
         if not ts or p.get("sin_texto"):
             continue
         pesos = np.array([len(limpio(x)) + 3 for x in ts], float)
         dura = q["voz"] or q["n"] / FPS - .15
         b = q["desde"] / FPS + np.r_[0, np.cumsum(pesos) / pesos.sum()] * dura
-        salen += [(x, float(a), float(c), n) for x, a, c in zip(ts, b, b[1:])]
+        salen += [(x, float(a), float(c), n, None) for x, a, c in zip(ts, b, b[1:])]
     return salen
 
 
 def lineas(plan, partes):
     """Todo lo que se lee: [{o: como venía, t: como quedó, a, b, y, g: título}]. Los cambios se guardan por texto, así sobreviven a rehacer el video."""
     cambios = plan.get("cambios") or {}
-    salen = [dict(o=x, t=cambios.get(x, x), a=round(a, 2), b=round(b, 2), y=1330, g=False, p=p) for x, a, b, p in subtitulos(plan, partes)]
+    salen = [dict(o=x, t=x if j is not None else cambios.get(x, x), a=round(a, 2), b=round(b, 2), y=1330, g=False, p=p, j=j) for x, a, b, p, j in subtitulos(plan, partes)]
     for n, (p, q) in enumerate(zip(plan["partes"], partes)):
         a = q["desde"] / FPS
         for i, x in enumerate(p.get("rotulo") or []):
@@ -230,7 +252,8 @@ def _hms(s):
 def _ass(texto, grande, letra):
     """*así* sale en cursiva crema, como en sus videos."""
     limpia = lambda x: x.replace("\\", "").replace("{", "(").replace("}", ")")
-    tam = (118, 142) if grande else (80, 97)
+    em = 84 if grande else 64      # el mismo tamaño a la vista con cualquier tipografía
+    tam = (round(em / letra[2][0]), round(em * 1.2 / letra[2][1]))
     sal = []
     for i, x in enumerate(re.split(r"\*", texto)):
         if x:
@@ -303,6 +326,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
         for k in "va":
             (d / f"{k}.txt").write_text("".join(f"file '{k}{i}.{'mp4' if k == 'v' else 'wav'}'\n" for i in range(len(x["cortes"]))), "ascii")
         *letra, propias = gustos.elegidas(cuenta)
+        letra.append([x[1] for x in gustos.archivos(cuenta)])
         escribir_ass(plan, x["partes"], d / "texto.ass", letra)
         shutil.copytree(LETRAS, d / "letras")
         for r in propias:
@@ -318,7 +342,8 @@ def armar(cuenta, pid, plan, destino, alta=False):
                 n += 1
             fil.append("".join(vs) + f"amix=inputs={len(vs)}:duration=longest:normalize=0,apad,atrim=0:{seg:.3f},aformat=channel_layouts=stereo,asplit[voz][llave]")
             mez.append("[voz]")
-        if x["cancion"]:
+        suena = x["cancion"] and not (alta and (plan.get("musica") or {}).get("guia"))      # de guía: calza los cortes, pero se agrega en Instagram
+        if suena:
             ent += ["-stream_loop", "-1", "-ss", f"{x['empieza']:.3f}", "-i", str(ritmo.archivo(cuenta, x["cancion"]["id"]).resolve())]
             vol = VOLUMEN.get((plan.get("musica") or {}).get("vol"), .22) * (1.5 if x["voces"] else 2.4)
             fil.append(f"[{n}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{seg:.3f},volume={vol:.2f},afade=t=out:st={max(0, seg - .8):.2f}:d=0.8[mus]")
@@ -384,6 +409,7 @@ def portada(cuenta, plan, rutas, datos, u, destino):
     d.mkdir(parents=True)
     try:
         *letra, propias = gustos.elegidas(cuenta)
+        letra.append([x[1] for x in gustos.archivos(cuenta)])
         rot = next((p for p in plan["partes"] if p.get("rotulo")), None)
         tapa = dict(cambios=plan.get("cambios"), partes=[dict(guion="", rotulo=rot["rotulo"] if rot else [], alto=600, rotulo_dura=9)])
         escribir_ass(tapa, [dict(desde=0, n=9 * FPS, voz=0)], d / "texto.ass", letra)
