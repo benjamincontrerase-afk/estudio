@@ -11,6 +11,20 @@
 <meta name="theme-color" content="#f8f9f6" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#0d1411" media="(prefers-color-scheme:dark)">
 <style>
+/* video a pantalla completa */
+html.viendo,html.viendo body{background:#000}
+#visor{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border-radius:0;background:#000;color:#fff;overflow:hidden;transform:none;transition:none}#visor::backdrop{background:#000}
+.vis{height:100%;display:grid;grid-template-rows:minmax(0,1fr) auto;padding:calc(env(safe-area-inset-top)/var(--z,1)) 0 calc(max(10px,env(safe-area-inset-bottom))/var(--z,1))}
+.vis .marco{container-type:size;display:grid;place-items:center;min-height:0;position:relative}
+.vis .lienzo{width:min(100cqw,calc(100cqh*9/16));height:auto;margin:0;border-radius:0;cursor:pointer}.vis .lienzo video{object-fit:contain;-webkit-touch-callout:none}
+.vis .arriba{position:absolute;z-index:3;top:8px;left:10px;right:10px;display:flex;justify-content:space-between;pointer-events:none}
+.vis .arriba button{pointer-events:auto;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.vis .toca{position:absolute;z-index:2;left:50%;top:50%;width:76px;height:76px;margin:-38px;border-radius:50%;background:rgba(0,0,0,.45);display:grid;place-items:center;pointer-events:none;opacity:0;transition:opacity .18s}.vis.pausa .toca{opacity:1}.toca svg,.ver i svg{width:32px;height:32px;fill:#fff;stroke:none;margin-left:4px}
+.vis .tira{position:absolute;z-index:2;left:0;right:0;bottom:0;display:flex;align-items:center;gap:12px;padding:26px 16px 4px;background:linear-gradient(transparent,rgba(0,0,0,.6));font-size:13px;font-variant-numeric:tabular-nums}.vis .tira input{flex:1;min-width:0;height:36px;padding:0;background:none;accent-color:#fff}
+.vis .pie{display:flex;gap:8px;width:100%;max-width:520px;margin:0 auto;padding:8px 14px 0}.vis .pie button{flex:1;min-height:52px;padding:0 8px;background:#262b28;color:#fff}.vis .pie .fuerte{flex:1.700;background:#fff;color:#0f211a}
+.cinta{position:relative}.cinta:has(>.lienzo){background:none}.cinta .ver,.cuadro .ver{position:absolute;inset:0;width:100%;height:100%;padding:0;border-radius:0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;display:grid;place-items:center;z-index:2}.ver:active{transform:none}.ver i{display:grid;place-items:center;width:68px;height:68px;border-radius:50%;background:rgba(10,22,16,.5)}
+#mensaje.con{display:flex;align-items:center;gap:4px;padding:5px 8px 5px 20px;text-align:left}#mensaje button{flex:none;min-height:44px;padding:0 12px;background:none;color:var(--flor);font-size:15px;font-weight:600}
+@media(prefers-color-scheme:dark){#mensaje button{color:#2c5e4c}}
 :root{--fondo:#f8f9f6;--panel:#fff;--relleno:#ebeee8;--tinta:#1c2a24;--suave:#5f6b64;--linea:#dfe4dc;--acento:#2c5e4c;--sobre:#fff;--flor:#f4c95d;--elegido:#fff;--alerta:#a63f1e;--vidrio:rgba(253,254,252,.93);--curva:cubic-bezier(.32,.72,0,1)}
 @media(prefers-color-scheme:dark){:root{--fondo:#0d1411;--panel:#17201c;--relleno:#222d28;--tinta:#edf2ee;--suave:#9caaa2;--linea:#2a3630;--acento:#a5d3bb;--sobre:#0f211a;--elegido:#3d4c45;--alerta:#ffa583;--vidrio:rgba(24,33,29,.93)}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -202,7 +216,7 @@ button:hover,.boton:hover{filter:brightness(.97)}
 <section id="nueva" hidden></section>
 <main id="vista"></main>
 <div id="mensaje" role="status"></div>
-<dialog id="hoja" aria-label="Opciones"></dialog>
+<dialog id="visor" aria-label="Video"></dialog><dialog id="hoja" aria-label="Opciones"></dialog>
 <nav aria-label="Secciones"><div>
 <button data-v="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6L7 7m10 10l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg><span>Hoy</span></button><button data-v="revisar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="4" width="13" height="15" rx="3"/><path d="M4 8v9a4 4 0 004 4h8"/></svg><span>Revisar</span></button><button data-v="agenda"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="15" rx="3.5"/><path d="M4 10.5h16M8.5 3.5v4m7-4v4"/></svg><span>Agenda</span></button><button data-v="fotos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="3.5"/><path d="M4 16l4.5-4.5 4 4 2.5-2.5 5 5"/><circle cx="15.5" cy="9.3" r="1.2"/></svg><span>Contenido</span></button><button data-v="kpis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19c4 0 4.500-6 8-6s3.500-8 8-8"/><path d="M15.500 4.500H20.500V9.500"/></svg><span>KPIs</span></button>
 </div></nav>
@@ -215,7 +229,9 @@ const ENFOQUE={pregunta:'una pregunta para responder',reto:'un reto visual',comp
 const CIFRA={alcance:'Alcance',envios:'Envíos',guardados:'Guardados',me_gusta:'Me gusta',comentarios:'Comentarios'};
 const esc=t=>String(t??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const cuando=t=>new Date(t*1000).toLocaleString('es',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
-let reloj;function decir(t){if(!t)return;const m=$('#mensaje');m.textContent=t;m.classList.add('ver');clearTimeout(reloj);reloj=setTimeout(()=>m.classList.remove('ver'),3500)}
+let reloj;function decir(t,...acc){if(!t)return;const m=$('#mensaje');m.textContent='';const s=document.createElement('span');s.textContent=t;m.append(s);m.classList.toggle('con',!!acc.length);
+  for(const [n,f] of acc){const b=document.createElement('button');b.textContent=n;b.onclick=async()=>{m.classList.remove('ver');try{await f()}catch(x){decir(x.message)}};m.append(b)}
+  m.classList.add('ver');clearTimeout(reloj);reloj=setTimeout(()=>m.classList.remove('ver'),acc.length?9000:3500)}
 function conexion(ok){const c=$('#conexion');if(c)c.hidden=ok}
 async function api(ruta,datos){
   const o=datos===undefined?{}:datos instanceof FormData?{method:'POST',headers:{'X-Estudio':'1'},body:datos}
@@ -237,10 +253,39 @@ const sinTexto=p=>p.receta.externa&&!p.receta.externa.alta&&!p.receta.externa.fi
 const lienzo=(p,mas='controls muted')=>{ponLetras();return `<div class="lienzo" data-lienzo="${p.id}"><video src="${url(p.archivos[0])}#t=0.1" ${mas} playsinline controlslist="nofullscreen" preload="metadata"></video><div class="capas" aria-hidden="true"></div></div>`};
 function dibuja(){for(const l of document.querySelectorAll('[data-lienzo]')){const p=est?.posts.find(x=>x.id===+l.dataset.lienzo),v=l.querySelector('video'),xs=sinTexto(p||{receta:{}});if(!xs)continue;const s=v.currentTime,h=xs.filter(x=>x.t&&s>=x.a&&s<x.b).map(x=>est.captions&&!x.g?partirC(x.t,x.a,x.b,est.captions).filter(y=>s>=y[1]&&s<y[2]).map(y=>{const q=est.captions[y[3]?'acento':'base'];return `<div class="txt cc" style="top:${q.y/19.2}%;font-family:${y[3]?'Tacento':'Tbase'};font-style:normal;font-size:${q.px/10.8}cqw;letter-spacing:${q.junto}em;color:${q.color}">${esc(y[0])}</div>`}).join(''):`<div class="txt${x.g?' g':''}" style="top:${x.y/19.2}%;font-family:Tbase;font-size:${x.g?7.78:5.93}cqw">${enTexto(x.t)}</div>`).join(''),c=l.querySelector('.capas');if(c.dataset.h!==h){c.dataset.h=h;c.innerHTML=h}}}
 setInterval(dibuja,60);
-function cinta(p,editable){if(sinTexto(p)&&p.archivos.length)return `<div class="cinta">${lienzo(p)}</div>`;
+const PLAY='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15l12.500-7.500z"/></svg>',verB=p=>`<button class="ver" data-ver="${p.id}" aria-label="Ver a pantalla completa"><i>${PLAY}</i></button>`;
+// No va, Ajustar y lo que sigue. Los mismos tres en la ficha y sobre el video
+function botones(p){const x=p.receta.externa,B=(rol,t,a,f)=>`<button ${f?'class="fuerte"':''} data-rol="${rol}" ${a}>${t}</button>`;
+  if(!x)return B('no','No va','data-a="rechazar"')+B('si',p.render==='listo'||p.render==='error'?'Aprobar':'Editando…',`data-a="aprobar" ${p.render==='listo'?'':'disabled'}`,1);
+  const lista=x.alta&&p.render==='listo';
+  return B('no',x.demo?'Quitar':'No va','data-a="rechazar"')+B('aj','Ajustar',`data-ajustar="${p.id}"`)+(x.demo?B('si',lista?'Ensayar subida':'Creando…',`data-ensayo="${p.id}" ${lista?'':'disabled'}`,1):lista?B('si','Agendar','data-a="aprobar"',1):x.elegida?B('si',p.render==='error'?'Falló':'Creando…','disabled',1):x.gusta?B('si','Crear video',`data-crear="${p.id}" ${p.render==='listo'?'':'disabled'}`,1):B('si','Va',`data-va1="${p.id}"`,1))}
+// ---- video a pantalla completa
+const COLORES=[...document.querySelectorAll('meta[name=theme-color]')].map(m=>[m,m.content]);
+function abrirVisor(id){const p=est.posts.find(x=>x.id===id);if(!p?.archivos[0])return;const h=$('#visor'),son=c=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/>${c?'<path d="M16 10l4 4M20 10l-4 4"/>':'<path d="M15.500 9.500a4 4 0 010 5M18 7a7.500 7.500 0 010 10"/>'}</svg>`;
+  h.innerHTML=`<div class="vis pausa" data-post="${id}"><div class="marco">${(sinTexto(p)?lienzo(p,'loop'):`<div class="lienzo"><video src="${url(p.archivos[0])}#t=0.1" loop playsinline preload="auto"></video></div>`)}<div class="arriba"><button data-vcierra aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button data-vson aria-label="Quitar el sonido">${son(0)}</button></div><div class="toca">${PLAY}</div><div class="tira"><span id="vt">0:00</span><input type="range" min="0" max="${p.receta.externa?.info?.dura||30}" step="0.05" value="0" aria-label="Momento del video"><span id="vd"></span></div></div><div class="pie">${botones(p)}</div></div>`;
+  const q=h.firstChild,v=q.querySelector('video'),b=q.querySelector('input'),s=q.querySelector('[data-vson]'),tpo=()=>{q.querySelector('#vt').textContent=mmss(v.currentTime);if(!b.dataset.mueve)b.value=v.currentTime},callado=c=>{v.muted=c;s.innerHTML=son(c);s.setAttribute('aria-label',c?'Poner el sonido':'Quitar el sonido')};
+  v.onloadedmetadata=()=>{if(isFinite(v.duration)){b.max=v.duration;q.querySelector('#vd').textContent=mmss(v.duration)}};if(v.readyState)v.onloadedmetadata();
+  v.ontimeupdate=tpo;v.onplay=()=>q.classList.remove('pausa');v.onpause=()=>{if(!b.dataset.mueve)q.classList.add('pausa')};v.onerror=()=>{cerrarVisor();decir('No pude abrir el video')};
+  const toca=()=>v.paused?v.play().catch(()=>{callado(true);v.play().catch(()=>{})}):v.pause();q.querySelector('.lienzo').onclick=toca;s.onclick=()=>callado(!v.muted);q.querySelector('[data-vcierra]').onclick=cerrarVisor;
+  let iba=false;b.oninput=()=>{if(!b.dataset.mueve){iba=!v.paused;b.dataset.mueve=1;v.pause()}v.currentTime=+b.value;q.querySelector('#vt').textContent=mmss(+b.value)};b.onchange=()=>{delete b.dataset.mueve;if(iba)v.play().catch(()=>{});else q.classList.add('pausa')};
+  q.querySelector('.pie').onclick=e=>{const r=e.target.closest('button')?.dataset.rol;if(!r)return;v.pause();if(r==='aj')return hojaAjustar(id);cerrarVisor();vista.querySelector(`.post[data-id="${id}"] .acciones [data-rol=${r}]`)?.click()};
+  document.documentElement.classList.add('viendo');COLORES.forEach(([m])=>m.content='#000000');h.showModal();toca()}
+function cerrarVisor(){const h=$('#visor');if(h.open)h.close()}
+$('#visor').addEventListener('close',()=>{const v=$('#visor video');if(v){v.onerror=null;v.pause();v.removeAttribute('src');v.load()}$('#visor').innerHTML='';document.documentElement.classList.remove('viendo');COLORES.forEach(([m,c])=>m.content=c)});
+// ---- ajustar: pedirlo, ver otra versión o hacerlo uno mismo
+const PIDE={'Más corto':'Hazlo más corto.','Otro inicio':'Cambia el inicio.','Otros textos':'Cambia los textos.','Otro ritmo':'Cambia el ritmo.'};
+function hojaAjustar(id){const p=est.posts.find(x=>x.id===id);if(!p)return;const x=p.receta.externa,listo=p.render==='listo',ir=(a,t,d)=>`<button class="fila-ir" data-aj="${a}" style="margin-top:10px"><span><b>${t}</b><span class="suave chico">${d}</span></span></button>`,ya=est.ahora?.listo&&!est.ahora.desde;
+  abrirHoja(`<h2>Ajustar</h2><h3 style="margin:16px 0 0">Pedir un cambio</h3><form id="fcambio" data-id="${id}"><div class="sueltas">${Object.keys(PIDE).map(k=>`<button type="button" data-pide="${k}" aria-pressed="false">${k}</button>`).join('')}</div><textarea id="fct" rows="3" maxlength="1000" aria-label="Qué cambiarías" placeholder="O dilo con tus palabras" style="margin-top:12px;min-height:96px"></textarea>${p.archivos[0]?.endsWith('.mp4')?'<button type="button" data-aj="momento" style="background:none;color:var(--acento);padding:0;font-size:15px">Marcar un momento del video</button>':''}<div class="fila">${ya?'<button value="luego">Dejarlo guardado</button><button class="fuerte" value="ahora">Pedirlo ahora</button>':'<button class="fuerte">Pedir cambio</button>'}</div></form>
+  ${x.elegida?'':ir('otra','Ver otra versión','La misma idea, contada de otra forma')}
+  ${x.final||!listo?'':`<h3>Editarlo tú</h3>${ir('textos','Textos en pantalla','Corrige lo que se lee')}${ir('cortes','Cortes','Acorta, cambia o mueve tomas')}`}`);$('#hoja .hoja').dataset.post=id}
+$('#hoja').addEventListener('click',async e=>{const b=e.target.closest('[data-pide],[data-aj]');if(!b)return;const id=+$('#hoja .hoja').dataset.post,d=b.dataset;
+  if(d.pide){const t=$('#fct'),f=PIDE[d.pide],si=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',si);b.classList.toggle('fuerte',si);t.value=(si?`${t.value.trim()} ${f}`:t.value.replace(f,'')).replace(/ {2,}/g,' ').trim();return}
+  cerrarVisor();if(d.aj==='momento')return hojaCambio(id);if(d.aj==='textos')return hojaTextos(id);if(d.aj==='cortes')return hojaLinea(id);
+  b.disabled=true;try{await api(`${cuenta}/posts/${id}/iterar`,{});cerrarHoja();decir('Pedí otra versión. Esta sigue aquí mientras tanto');await cargar(true)}catch(x){decir(x.message);b.disabled=false}});
+function cinta(p,editable){if(sinTexto(p)&&p.archivos.length)return `<div class="cinta">${lienzo(p,'muted')}${verB(p)}</div>`;
   if(!p.archivos.length)return `<div class="cinta"><div class="espera">${p.render==='error'?'No se pudo editar':'Editando…'}</div></div>`;
   return `<div class="cinta">${p.archivos.map((a,i)=>`<div class="cuadro">${a.endsWith('.mp4')
-    ?`<video src="${url(a)}#t=0.1" controls playsinline muted preload="metadata"></video>`
+    ?`<video src="${url(a)}#t=0.1" playsinline muted preload="metadata"></video>${verB(p)}`
     :`<img src="${url(a)}" alt="Foto ${i+1}" loading="lazy">`}${p.archivos.length>1?`<span class="num">${i+1}/${p.archivos.length}</span>`:''}${
     editable&&p.archivos.length>1?`<button data-a="quitar" data-m="${p.medios[i].id}">Quitar foto</button>`:''}</div>`).join('')}</div>`}
 
@@ -389,7 +434,7 @@ function externa(p){const x=p.receta.externa,f=x.info||{},q=(x.pedidos||[]).filt
     <label class="boton" for="final${p.id}" style="margin:12px 0 0;font-size:16px">Subir el video terminado</label><input type="file" id="final${p.id}" data-final="${p.id}" accept="video/*" hidden></details>`:''}
   ${q.length?`<h3>Cambios pedidos</h3>${q.map(y=>`<p style="margin:6px 0">${esc(y.texto)} <span class="suave chico">${esc(y.de)}. <b>${estadoP(y.id)}</b></span></p>`).join('')}${q.some(y=>est.pedidos[y.id]==='nuevo')?avisoAhora():''}`:''}
   ${dato('Por qué así',x.porque)}${dato('Qué falta',x.falta)}
-  ${x.gusta&&!x.demo&&!x.elegida?`<button data-adecidir="${p.id}" style="background:none;color:var(--acento);padding:12px 0">Volver a Por decidir</button>`:''}</div><div class="acciones"><div><button data-a="rechazar">${x.demo?'Quitar':'No va'}</button><button data-pedircambio="${p.id}">Cambia</button>${x.gusta||x.elegida?'':`<button data-iterar="${p.id}">Itera</button>`}${x.demo?`<button class="fuerte" data-ensayo="${p.id}" ${lista?'':'disabled'}>${lista?'Ensayar subida':'Creando…'}</button>`:lista?`<button class="fuerte" data-a="aprobar">Agendar</button>`:x.elegida?`<button class="fuerte" disabled>${p.render==='error'?'Falló':'Creando…'}</button>`:x.gusta?`<button class="fuerte" data-crear="${p.id}" ${p.render==='listo'?'':'disabled'}>Crear video</button>`:`<button class="fuerte" data-va1="${p.id}">Va</button>`}</div></div></article>`}
+  ${x.gusta&&!x.demo&&!x.elegida?`<button data-adecidir="${p.id}" style="background:none;color:var(--acento);padding:12px 0">Volver a Por decidir</button>`:''}</div><div class="acciones"><div>${botones(p)}</div></div></article>`}
 // ---- textos en pantalla: se dibujan encima, así cambiarlos es inmediato
 function hojaTextos(id){const p=est.posts.find(x=>x.id===id),x=p.receta.externa,xs=x.info?.lineas||[];
   abrirHoja(`<h2>Textos en pantalla</h2><div style="position:sticky;top:-8px;z-index:2;background:var(--fondo);padding:8px 0 12px">${x.alta?`<div class="lienzo" style="height:34vh"><video src="${url(p.archivos[0])}#t=0.1" controls muted playsinline></video></div>`:lienzo(p).replace('class="lienzo"','class="lienzo" style="height:34vh"')}</div>
@@ -577,7 +622,7 @@ function tarjeta(p){if(p.receta.externa)return externa(p);
   ${p.medios[0].tipo==='foto'||est.estilo||est.estilo_video?`<label>Edición</label><div class="opciones">${Object.keys(EDICION).filter(k=>p.medios[0].tipo==='video'?k!=='suave':k!=='perfil'||est.estilo).map(k=>`<button data-a="edicion" data-e="${k}" aria-pressed="${k===(p.edicion||(est.estilo||p.medios[0].tipo==='video'?'perfil':'suave'))}">${EDICION[k]}</button>`).join('')}</div>`:''}
   ${(x=>x?`<details class="guia" id="e${p.id}"><summary><b>Ajustar la edición</b>${p.receta.prueba?' <span class="suave chico">prueba un cambio</span>':''}</summary>${x}</details>`:'')(variantes(p))}
   ${pensando(p)?'<p class="suave chico">Claude está ordenando las fotos y escribiendo el caption.</p>':''}${p.aviso?`<p class="aviso">${esc(p.aviso)}</p>`:''}
-  </div><div class="acciones"><div><button data-a="rechazar">Rechazar</button><button class="fuerte" data-a="aprobar" ${p.render==='listo'?'':'disabled'}>${p.render==='listo'||p.render==='error'?'Aprobar':'Editando…'}</button></div></div></article>`}
+  </div><div class="acciones"><div>${botones(p)}</div></div></article>`}
 
 const copia=t=>`<div class="copiar"><code>${esc(t)}</code><button data-copia="${esc(t)}">Copiar</button></div>`;
 const paso=(id,ok,t,s,d)=>`<details class="paso ${ok?'ok':''}" id="${id}"><summary><span><b>${t}</b><span class="suave chico">${s}</span></span><i></i></summary><div class="dentro">${d}</div></details>`;
@@ -857,7 +902,7 @@ $('#hoja').addEventListener('submit',async e=>{e.preventDefault();if(e.target.id
   if(e.target.id==='fbrief'){try{await ponBrief({},false);cerrarHoja();decir('Guardado');await cargar(true)}catch(x){decir(x.message)}return}
   if(e.target.id==='fbuzon'){try{await api('buzon',{texto:$('#bzt').value,clase:bzClase,cuenta,donde:TITULO[v]});$('#bzt').value='';decir('Gracias. Quedó en el buzón');await hojaBuzon()}catch(x){decir(x.message)}return}
   if(e.target.id==='fsello'){try{await api(`${cuenta}/sello`,{sello:$('#tsello').value});cerrarHoja();decir('Guardado')}catch(x){decir(x.message)}return}
-  if(e.target.id==='fcambio'){e.preventDefault();try{await api(`${cuenta}/posts/${e.target.dataset.id}/pedir`,{texto:$('#fct').value});cerrarHoja();if(e.submitter?.value==='ahora')await pideAhora().catch(x=>decir('Quedó guardado. '+x.message));else decir(est.prueba?'Así se pide un cambio. En la prueba no le llega a Claude':'Pedido. Quedó guardado para la próxima revisión');await cargar(true)}catch(x){decir(x.message)}return}
+  if(e.target.id==='fcambio'){e.preventDefault();try{await api(`${cuenta}/posts/${e.target.dataset.id}/pedir`,{texto:$('#fct').value});cerrarHoja();cerrarVisor();if(e.submitter?.value==='ahora')await pideAhora().catch(x=>decir('Quedó guardado. '+x.message));else decir(est.prueba?'Así se pide un cambio. En la prueba no le llega a Claude':'Pedido. Quedó guardado para la próxima revisión');await cargar(true)}catch(x){decir(x.message)}return}
   if(e.target.id==='fpq'){try{const m=[...document.querySelectorAll('#fpq [aria-pressed=true]')].map(x=>x.dataset.pq),x=$('#pqt').value.trim();if(x)m.push(x);if(m.length)await api(`${cuenta}/posts/${e.target.dataset.id}/motivo`,{motivo:m.join('. ')});cerrarHoja();decir(m.length?'Anotado':'')}catch(x){decir(x.message)}return}
   if(e.target.id==='fedit'){try{await api(`${cuenta}/carpetas/${e.target.dataset.k}`,{nombre:$('#en').value,nota:$('#nn').value,marca:$('#nm')?.value||'',tipo:$('#fedit [aria-pressed=true]')?.dataset.tipo});cerrarHoja();decir('Guardado');await cargar(true)}catch(x){decir(x.message)}return}
   try{const r=await api(`${cuenta}/carpetas`,{nombre:$('#cn').value,nota:$('#nn').value,marca:$('#nm')?.value||'',tipo:$('#fcarp [aria-pressed=true]')?.dataset.tipo||'contenido'});if(sel.length&&v==='fotos'){await api(`${cuenta}/elegidos`,{que:'mover',carpeta:r.id,medios:sel});decir('Carpeta creada')}cerrarHoja();v='fotos';carp=r.id;lado='editar';filtro='libres';sel=[];abierto=null;await cargar(true);scrollTo(0,0)}catch(x){decir(x.message)}});
@@ -1192,12 +1237,11 @@ vista.addEventListener('click',async e=>{
     if(d.alcapcut||d.estilocc){const t=b.textContent;b.disabled=true;b.textContent='Un momento…';try{await (d.alcapcut?alCapcut(+d.alcapcut):estiloCapcut(+d.estilocc))}finally{b.disabled=false;b.textContent=t}return}
     if(d.pidevideo!==undefined)return hojaPide(d.pidevideo);
     if('aprendido' in d)return await hojaAprendido();if('entraprueba' in d)return await pruebaSi(b);if('ahora' in d){b.disabled=true;await pideAhora();return await cargar(true)}if('comoahora' in d)return hojaAhora();if('sinahora' in d){await api('ahora',{});return await cargar(true)}
-    if(d.iterar){b.disabled=true;await api(`${cuenta}/posts/${d.iterar}/iterar`,{});decir('Pedí otra versión. Quedó en el buzón, para pasárselo a Claude');return await cargar(true)}
+    if(d.ver)return abrirVisor(+d.ver);if(d.ajustar)return hojaAjustar(+d.ajustar);
     if(d.renueva)return renueva(d.renueva);if('conectaig' in d){mu=null;return hojaFacebook()}if('salemus' in d){await api(`${cuenta}/musica/instagram`,{salir:true});return await cargar(true)}
-    if(d.pedircambio)return hojaCambio(+d.pedircambio);
     if(d.etapa){etapaV=d.etapa;return pintar()}
     if(d.nube){await api(`${cuenta}/posts/${d.nube}/nube`,{});decir('Enviando a CapCut');return await cargar(true)}if(d.adecidir){await api(`${cuenta}/posts/${d.adecidir}/va`,{si:false});decir('Volvió a Por decidir');return await cargar(true)}if(d.linea)return hojaLinea(+d.linea);if(d.ensayo)return ensayar(+d.ensayo);if(d.textos)return hojaTextos(+d.textos);if(d.portadade)return hojaPortada(+d.portadade);if(d.captionde)return hojaCaption(+d.captionde);if(d.crear)return hojaCrear(+d.crear);
-    if(d.va1){b.disabled=true;await api(`${cuenta}/posts/${d.va1}/va`,{});decir('Va. Ahora graba la voz a tu manera');scrollTo(0,0);return await cargar(true)}
+    if(d.va1){b.disabled=true;await api(`${cuenta}/posts/${d.va1}/va`,{});decir('Listo, lo puedes editar cuando quieras',['Deshacer',async()=>{await api(`${cuenta}/posts/${d.va1}/va`,{si:false});await cargar(true)}]);scrollTo(0,0);return await cargar(true)}
     if(d.vozde){vozEdita=false;vozAbre=null;vozMix=0;return hojaVoz(+d.vozde)}
     if(d.musicade)return await hojaCancion(+d.musicade);
     if(d.rearmar){b.disabled=true;await api(`${cuenta}/posts/${d.rearmar}/rearmar`,{});decir('Rehaciendo');return await cargar(true)}
@@ -1215,14 +1259,14 @@ vista.addEventListener('click',async e=>{
     let prueba;const porque=a==='rechazar'&&p.estado==='propuesto';if(a==='aprobar'&&p.formato==='reel'&&est.instagram){prueba=await comoPublicar();if(prueba===null)return}
     if(a==='rechazar'&&est.posts.find(q=>q.id===+b.closest('[data-id]')?.dataset.id)?.receta.externa?.demo&&!confirm('¿Quitar el video de prueba?'))return;
     if(a==='publicar'&&!confirm(`¿Publicar ahora en @${est.instagram}?`))return;
-    b.disabled=true;
+    b.disabled=true;const antes={v,carp,regreso,abierto,c:cuenta};
     if(a==='metricas'){await ir('metricas',campos(caja));decir('Resultados guardados');return await cargar(true)}
     if(caja.dataset.sucio!==undefined&&a!=='rechazar'){const c=campos(caja);await ir('guardar',c);
       if(a==='aprobar'&&p.formato==='reel'&&c.gancho!==p.gancho){decir('Rehaciendo el reel con el texto nuevo. Apruébalo cuando esté listo.');return await cargar(true)}}
     if(a==='redactar')decir('Escribiendo…');
     const r=await ir(a,{prueba,medio:b.dataset.m,edicion:b.dataset.e,clave:b.dataset.k,valor:b.dataset.v2});if((a==='aprobar'||a==='rechazar')&&abierto===id){const ps=est.posts.filter(x=>x.estado==='propuesto'&&(x.carpeta||0)===(p.carpeta||0)),k=ps.findIndex(x=>x.id===id);p.estado=a==='aprobar'?'aprobado':'rechazado';p.programado=r.programado;const sig=ps[k+1]||ps.find(x=>x.id!==id)||(regreso===null&&est.posts.find(x=>x.estado==='propuesto'));abierto=sig?.id??null;if(abierto===null&&regreso!==null){if(typeof regreso==='string')v=regreso;else{v='fotos';carp=regreso}regreso=null}clip=libresV=null;mover(()=>{pintar();scrollTo(0,0)})}
-    if(porque)hojaPorque(id);
-    decir(a==='aprobar'?`${prueba?'Aprobado de prueba':'Aprobado'}: sale ${cuando(r.programado)}`:{rechazar:'Las fotos vuelven a estar libres',publicado:'Marcada como publicada',publicar:'Publicando. Puede tardar un par de minutos.',quitar:p.formato==='reel'?'Clip apartado':'Foto apartada',edicion:'Editando de nuevo…',receta:'Editando de nuevo…',redactar:'Texto nuevo listo',normal:'Saldrá como reel normal'}[a]);
+    if(a==='rechazar'){decir(porque?'No va':'Fuera de la agenda',...(porque?[['Decir por qué',()=>hojaPorque(id)]]:[]),['Deshacer',async()=>{await api(`${antes.c}/posts/${id}/deshacer`,{});if(cuenta===antes.c){({v,carp,regreso,abierto}=antes);await cargar(true);scrollTo(0,0)}decir('Aquí está de nuevo')}]);return await cargar(true)}
+    decir(a==='aprobar'?`${prueba?'Aprobado de prueba':'Aprobado'}: sale ${cuando(r.programado)}`:{publicado:'Marcada como publicada',publicar:'Publicando. Puede tardar un par de minutos.',quitar:p.formato==='reel'?'Clip apartado':'Foto apartada',edicion:'Editando de nuevo…',receta:'Editando de nuevo…',redactar:'Texto nuevo listo',normal:'Saldrá como reel normal'}[a]);
     await cargar(true)
   }catch(err){decir(err.message);b.disabled=false}});
 

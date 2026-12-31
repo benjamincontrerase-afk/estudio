@@ -26,6 +26,7 @@ VIDEO = [False]
 TIPOS = {"image/jpeg": ".jpg", "image/png": ".png", "image/heic": ".heic", "image/heif": ".heif", "image/webp": ".webp",
          "video/quicktime": ".mov", "video/mp4": ".mp4"}
 ULTIMA_SUBIDA = defaultdict(float)
+DESHACER = {}      # (cuenta, post): cómo estaba antes de No va, por si fue sin querer
 IA = defaultdict(lambda: dict(error="", hasta=0))      # si Claude falla, se avisa una vez y se espera
 
 
@@ -1365,9 +1366,26 @@ def accion_post(c, pid, accion):
         elif accion == "rechazar":
             if p["estado"] == "publicado":
                 raise ValueError("Ya está publicado")
+            DESHACER[c, pid] = dict(estado=p["estado"], programado=p["programado"], medios=[r[0] for r in con.execute("SELECT medio_id FROM post_medios WHERE post_id=? ORDER BY orden", (pid,))], t=time.time())
             con.execute("UPDATE medios SET rechazos=rechazos+1 WHERE id IN (SELECT medio_id FROM post_medios WHERE post_id=?)", (pid,))
             con.execute("DELETE FROM post_medios WHERE post_id=?", (pid,))  # las fotos vuelven a estar libres
             con.execute("UPDATE posts SET estado='rechazado', programado=NULL WHERE id=?", (pid,))
+        elif accion == "deshacer":      # No va, sin querer
+            x = DESHACER.get((c, pid))
+            if p["estado"] != "rechazado" or not x or time.time() - x["t"] > 900:
+                raise ValueError("Ya no se puede deshacer")
+            ids = x["medios"]
+            if con.execute(f"SELECT 1 FROM post_medios WHERE medio_id IN ({','.join('?' * len(ids))})", ids).fetchone():
+                raise ValueError("Sus fotos ya están en otra propuesta")
+            if x["programado"] and con.execute("SELECT 1 FROM posts WHERE programado=? AND estado IN ('aprobado','listo')", (x["programado"],)).fetchone():
+                raise ValueError("Ese horario ya se ocupó")
+            con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, m, i) for i, m in enumerate(ids)])
+            con.execute(f"UPDATE medios SET rechazos=max(0,rechazos-1) WHERE id IN ({','.join('?' * len(ids))})", ids)
+            con.execute("UPDATE posts SET estado=?, programado=?, motivo='' WHERE id=?", (x["estado"], x["programado"], pid))
+            q = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+            if q["render"] == "listo" and not edicion.archivos(cuenta, q):      # el espacio se alcanzó a liberar
+                con.execute("UPDATE posts SET render='pendiente' WHERE id=?", (pid,))
+            DESHACER.pop((c, pid))
         elif accion == "publicado":
             if p["estado"] not in ("aprobado", "listo"):
                 raise ValueError("Primero hay que aprobarlo")
