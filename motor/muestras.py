@@ -97,7 +97,7 @@ def procesar(cuenta):
             print(f"[{cuenta.id}] no pude medir una referencia: {e}")
             m = None
         if m:      # nombre y miniatura, para que puedas reconocerlo y quitarlo
-            m |= dict(id=ruta.stem, nombre=subidas.nombre_de(cuenta, ruta.stem) or ("Foto" if foto else "Video"))
+            m |= dict(fecha=time.time(), id=ruta.stem, nombre=subidas.nombre_de(cuenta, ruta.stem) or ("Foto" if foto else "Video"))
             _miniatura(cuenta, ruta, foto)
             m["copia"] = _copia(cuenta, ruta, foto)
         with _cerrojo:
@@ -122,7 +122,7 @@ def procesar(cuenta):
 
 
 def _look_de(cuenta, f):
-    estilo.guardar(cuenta, [{k: v for k, v in m.items() if k not in ("id", "nombre", "copia")} for m in f], "fotos")
+    estilo.guardar(cuenta, [{k: v for k, v in m.items() if k not in ("id", "nombre", "copia", "fecha")} for m in f], "fotos")
 
 
 def _ejemplos(cuenta):
@@ -235,6 +235,14 @@ def rehacer(cuenta):
                     (getattr(cuenta, "carpeta", 0), cuenta.dir.name if getattr(cuenta, "carpeta", 0) < 0 else "-"))
 
 
+def _tipico(ms, campo):
+    """Mediana donde lo reciente pesa más: un ejemplo vale la mitad que uno 4 meses más nuevo. Así el training viejo se va apagando solo."""
+    nuevo = max(m.get("fecha", 0) for m in ms)
+    orden = sorted(ms, key=lambda m: m[campo])
+    pesos = np.cumsum([.5 ** ((nuevo - m["fecha"]) / (120 * 86400)) if m.get("fecha") else .5 if nuevo else 1. for m in orden])
+    return float(np.mean([orden[int(np.searchsorted(pesos, pesos[-1] / 2, s))][campo] for s in ("left", "right")]))
+
+
 def leer(cuenta):
     """Tu forma de editar, o None si aún hay pocos ejemplos."""
     lista = _leer(cuenta)["lista"]
@@ -243,8 +251,8 @@ def leer(cuenta):
     con_cortes = [m for m in lista if m["tomas"] > 1]
     una = len(con_cortes) * 2 < len(lista)
     secos, suaves = sum(m["secos"] for m in lista), sum(m["suaves"] for m in lista)
-    return dict(n=len(lista), una_toma=una, toma=None if una else float(np.clip(np.median([m["toma"] for m in con_cortes]), .8, 4)),
-                union="fundido" if suaves > secos else "corte", segundos=float(np.clip(np.median([m["segundos"] for m in lista]), 6, 30)),
+    return dict(n=len(lista), una_toma=una, toma=None if una else float(np.clip(_tipico(con_cortes, "toma"), .8, 4)),
+                union="fundido" if suaves > secos else "corte", segundos=float(np.clip(_tipico(lista, "segundos"), 6, 30)),
                 color=estilo.combinar([m["color"] for m in lista]))
 
 

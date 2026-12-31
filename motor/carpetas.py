@@ -271,3 +271,9 @@ def eliminar(cuenta, id_, con_archivos):
             n += borrar(cuenta, ids_[i:i + 400])[0]
     juntar(cuenta, id_, 0)
     return n
+
+
+def rechazos(con, carpeta=None, n=8):
+    """Los últimos "no va" con su motivo: primero los de esta carpeta."""
+    return [f"{r[0]}: {r[1]}" for r in con.execute(
+        "SELECT formato, motivo FROM posts WHERE estado='rechazado' AND motivo<>'' ORDER BY carpeta IS ? DESC, id DESC LIMIT ?", (carpeta, n))]

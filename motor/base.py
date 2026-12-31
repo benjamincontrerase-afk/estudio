@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS metricas(post_id INTEGER, medida REAL, datos TEXT);  
 COLUMNAS = dict(angulo="TEXT DEFAULT ''", ig_id="TEXT DEFAULT ''", enlace="TEXT DEFAULT ''", contenedor="TEXT DEFAULT ''",
                 intentos="INTEGER DEFAULT 0", reintentar="REAL DEFAULT 0", pedido="INTEGER DEFAULT 0",
                 ia="INTEGER DEFAULT 0", tocado="INTEGER DEFAULT 0", edicion="TEXT DEFAULT ''", receta="TEXT DEFAULT ''", nota="TEXT DEFAULT ''", carpeta="INTEGER DEFAULT 0",
-                prueba="TEXT DEFAULT ''")      # reel de prueba: MANUAL | SS_PERFORMANCE | compartido
+                motivo="TEXT DEFAULT ''", prueba="TEXT DEFAULT ''")      # reel de prueba: MANUAL | SS_PERFORMANCE | compartido
 
 DE_ALBUMES = dict(sin_archivo="INTEGER DEFAULT 0", cambio="REAL DEFAULT 0", detalle="TEXT DEFAULT ''")
 DE_CARPETAS = dict(marca="TEXT DEFAULT ''")

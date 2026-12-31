@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, espacio, estilo, ingesta, instagram, kit, kpis, lugar, muestras, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, espacio, estilo, ingesta, instagram, kit, kpis, local, lugar, muestras, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -351,6 +351,29 @@ def automatico(c):
     instagram.guardar_ajustes(cuenta, auto=si)
     DESPERTAR.set()
     return jsonify(auto=si)
+
+
+@app.get("/api/<c>/local")
+def ver_local(c):
+    return jsonify(local.estado(cuenta_de(c)))
+
+
+@app.post("/api/<c>/local/<que>")
+def usar_local(c, que):
+    cuenta, d = cuenta_de(c), request.get_json(silent=True) or {}
+    if que == "descargar":
+        if not g.persona["dueno"]:
+            raise ValueError("Lo descarga quien tiene la app en su PC")
+        local.descargar(str(d.get("modelo", "")))
+    elif que == "probar":
+        local.probar(cuenta, str(d.get("modelo", "")), d.get("medio"), d.get("ejemplo"), int(d.get("carpeta", 0)))
+    elif que == "parar":
+        local.parar(cuenta)
+    elif que == "opinar":
+        local.opinar(cuenta, d.get("que"), d.get("vale"))
+    else:
+        raise KeyError(que)
+    return jsonify(local.estado(cuenta))
 
 
 @app.post("/api/<c>/fotos_post")
@@ -784,6 +807,10 @@ def accion_post(c, pid, accion):
             if p["estado"] not in ("aprobado", "listo"):
                 raise ValueError("Ese reel ya salió")
             con.execute("UPDATE posts SET prueba='', aviso='', intentos=0, reintentar=0 WHERE id=?", (pid,))
+        elif accion == "motivo":
+            if p["estado"] != "rechazado":
+                raise ValueError("Solo se explica lo que no va")
+            con.execute("UPDATE posts SET motivo=? WHERE id=?", (str(d.get("motivo", ""))[:300].strip(), pid))
         elif accion == "compartido":
             if p["estado"] != "publicado" or not p["prueba"]:
                 raise ValueError("Ese reel no está en prueba")

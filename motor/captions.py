@@ -166,6 +166,7 @@ def escribir(cuenta, post_id, forzar=True):
         recientes = [r[0] for r in con.execute(
             "SELECT caption FROM posts WHERE caption<>'' AND id<>? AND estado<>'rechazado' ORDER BY id DESC LIMIT 12", (post_id,))]
         rendimiento = aprendizaje.para_redactar(con)
+        no_van = carpetas.rechazos(con, post["carpeta"])
         fila = con.execute("SELECT nombre,tipo,nota,marca FROM carpetas WHERE id=?", (post["carpeta"],)).fetchone()
     proyecto = dict(fila) if fila else dict(nombre="", tipo="", nota="", marca="")
     ficha = dict(perfil=dict(tema=p.get("tema"), voz=p.get("voz"), idioma=p.get("idioma"), reglas=p.get("reglas", []),
@@ -177,6 +178,7 @@ def escribir(cuenta, post_id, forzar=True):
                  formato=post["formato"], enfoque=aprendizaje.ANGULOS.get(post["angulo"], ""),
                  tendencias=dict(ideas=t.get("ideas", []), hashtags=t.get("hashtags", [])),
                  resultados_anteriores=rendimiento,
+                 rechazado_antes_y_por_que=no_van,
                  no_repitas_estas_ideas=recientes + ig.get("recientes", [])[:8])
     contenido = []
     for i, m in enumerate(medios, 1):
