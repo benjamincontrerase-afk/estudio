@@ -43,10 +43,12 @@ CREATE TABLE IF NOT EXISTS metricas(post_id INTEGER, medida REAL, datos TEXT);  
 
 COLUMNAS = dict(angulo="TEXT DEFAULT ''", ig_id="TEXT DEFAULT ''", enlace="TEXT DEFAULT ''", contenedor="TEXT DEFAULT ''",
                 intentos="INTEGER DEFAULT 0", reintentar="REAL DEFAULT 0", pedido="INTEGER DEFAULT 0",
-                ia="INTEGER DEFAULT 0", tocado="INTEGER DEFAULT 0", edicion="TEXT DEFAULT ''", receta="TEXT DEFAULT ''", nota="TEXT DEFAULT ''", carpeta="INTEGER DEFAULT 0")
+                ia="INTEGER DEFAULT 0", tocado="INTEGER DEFAULT 0", edicion="TEXT DEFAULT ''", receta="TEXT DEFAULT ''", nota="TEXT DEFAULT ''", carpeta="INTEGER DEFAULT 0",
+                prueba="TEXT DEFAULT ''")      # reel de prueba: MANUAL | SS_PERFORMANCE | compartido
 
+DE_ALBUMES = dict(sin_archivo="INTEGER DEFAULT 0", cambio="REAL DEFAULT 0", detalle="TEXT DEFAULT ''")
 DE_SUBIDAS = dict(hay="INTEGER DEFAULT 0")
-DE_MEDIOS = dict(lat="REAL", lon="REAL", lugar="TEXT", gps="INTEGER DEFAULT 0", animal="TEXT DEFAULT ''", segundos="REAL", habla="INTEGER", carpeta="INTEGER DEFAULT 0")
+DE_MEDIOS = dict(lat="REAL", lon="REAL", lugar="TEXT", gps="INTEGER DEFAULT 0", animal="TEXT DEFAULT ''", segundos="REAL", habla="INTEGER", carpeta="INTEGER DEFAULT 0", retenido="INTEGER DEFAULT 0")
 
 
 class Cuenta:
@@ -82,7 +84,7 @@ class Cuenta:
     def preparar(self):
         with self.db() as con:
             con.executescript(ESQUEMA)
-            for tabla, columnas in (("posts", COLUMNAS), ("medios", DE_MEDIOS), ("subidas", DE_SUBIDAS)):      # pone al día bases anteriores
+            for tabla, columnas in (("posts", COLUMNAS), ("medios", DE_MEDIOS), ("subidas", DE_SUBIDAS), ("albumes", DE_ALBUMES)):      # pone al día bases anteriores
                 hay = {r["name"] for r in con.execute(f"PRAGMA table_info({tabla})")}
                 for columna, tipo in columnas.items():
                     if columna not in hay:

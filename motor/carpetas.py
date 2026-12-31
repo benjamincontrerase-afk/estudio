@@ -2,6 +2,8 @@
 
 La carpeta 0 es la general y siempre existe; su estilo es el de toda la cuenta y sirve de respaldo a las demás.
 """
+import shutil
+
 from . import estilo, instagram, muestras
 
 TIPOS = dict(personal="Personal", marca="Marca", instructivo="Instructivo", otro="Otro")
@@ -59,6 +61,7 @@ def lista(cuenta):
     for c in todas:
         a = ambito(cuenta, c["id"])
         c["tipo_nombre"] = TIPOS.get(c["tipo"], "")
+        c["ejemplos"] = muestras.ejemplos(a)
         c["videos_ref"], c["fotos_ref"] = muestras.resumen(a), dict(n=(estilo.leer(a) or {}).get("n", 0), **muestras.fotos(a))
     return todas
 
@@ -91,3 +94,74 @@ def cambiar(cuenta, id_, d):
         if d.get("archivar") is True:      # no borra nada: lo que no se usó vuelve a General
             con.execute("UPDATE medios SET carpeta=0 WHERE carpeta=? AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=medios.id)", (id_,))
             con.execute("UPDATE carpetas SET archivada=1 WHERE id=?", (id_,))
+
+
+# ---------- tu visto bueno antes de editar ----------
+def pide_visto(cuenta):
+    return bool(instagram.ajustes(cuenta).get("visto_bueno", True))
+
+
+def en_espera(cuenta):
+    """Carpetas con material nuevo que espera tu "ya está todo"."""
+    with cuenta.db() as con:
+        quietas = {r[0] for r in con.execute("SELECT id FROM carpetas WHERE archivada=0 AND auto=0")} | ({0} if not general(cuenta)["auto"] else set())
+        n = {c: x for c, r, x in con.execute("SELECT carpeta, max(retenido), count(*) FROM medios m WHERE estado='disponible'"
+                                             " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id) GROUP BY carpeta").fetchall() if r or c in quietas}
+        camino = dict(con.execute("SELECT carpeta, count(*) FROM subidas WHERE referencia=0 AND (estado IN ('recibido','revisando')"
+                                  " OR (estado='subiendo' AND (clave LIKE 'i%' OR movida>strftime('%s','now')-120))) GROUP BY carpeta").fetchall())
+        nombres = {0: "General"} | dict(con.execute("SELECT id,nombre FROM carpetas").fetchall())
+        fotos = {}
+        for a in con.execute("SELECT carpeta,total,sin_archivo,revisado FROM albumes WHERE referencia=0"):
+            x = fotos.setdefault(a["carpeta"], dict(total=0, sin_archivo=0, revisado=1))
+            x["total"] += a["total"] + a["sin_archivo"]
+            x["sin_archivo"] += a["sin_archivo"]
+            x["revisado"] = min(x["revisado"], int(a["revisado"] > 0))
+        rearma = dict(con.execute("SELECT carpeta, count(*) FROM posts WHERE estado='propuesto' AND tocado=0 AND nota='' GROUP BY carpeta").fetchall())
+    return [dict(carpeta=k, nombre=nombres.get(k, ""), listos=n.get(k, 0), en_camino=camino.get(k, 0), album=fotos.get(k), rearma=rearma.get(k, 0))
+            for k in sorted(set(n) | {k for k in camino if pide_visto(cuenta)})]
+
+
+def deshacer(cuenta, con, posts):
+    """Quita propuestas sin contarlas como rechazo: el material vuelve a estar libre. El número no se reutiliza."""
+    for p in posts:
+        con.execute("DELETE FROM post_medios WHERE post_id=?", (p,))
+        con.execute("UPDATE posts SET estado='rechazado', programado=NULL WHERE id=?", (p,))
+        shutil.rmtree(cuenta.listos / str(p), ignore_errors=True)      # solo el resultado editado; el original se queda
+
+
+def empezar(cuenta, id_):
+    """Suelta lo que esperaba y rearma, con todo, las propuestas que nadie tocó."""
+    with cuenta.db() as con:
+        deshacer(cuenta, con, [r[0] for r in con.execute(
+            "SELECT id FROM posts WHERE carpeta=? AND estado='propuesto' AND tocado=0 AND nota=''", (id_,))])
+        n = con.execute("UPDATE medios SET retenido=0 WHERE carpeta=? AND retenido=1", (id_,)).rowcount
+    cambiar(cuenta, id_, dict(auto=True))
+    return n
+
+
+def vaciar(cuenta):
+    """Borra todo lo por revisar y no edita nada más hasta que digas "ya está todo"."""
+    with cuenta.db() as con:
+        ps = [r[0] for r in con.execute("SELECT id FROM posts WHERE estado='propuesto'")]
+        deshacer(cuenta, con, ps)
+        con.execute("UPDATE medios SET retenido=1 WHERE estado='disponible'"
+                    " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=medios.id)")
+    return len(ps)
+
+
+def borrar(cuenta, ids):
+    """Borra del PC el original y su miniatura. Solo lo que no está en ninguna publicación. Devuelve (borrados, los que no se pudo)."""
+    listos, fallas = 0, 0
+    with cuenta.db() as con:
+        for m in con.execute(f"SELECT id,sha,archivo FROM medios m WHERE id IN ({','.join('?' * len(ids))})"
+                             " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", ids).fetchall():
+            try:
+                (cuenta.originales / m["archivo"]).unlink(missing_ok=True)
+            except OSError:      # Windows no deja borrar algo que se está usando
+                fallas += 1
+                continue
+            (cuenta.minis / f"{m['sha']}.jpg").unlink(missing_ok=True)
+            con.execute("DELETE FROM medios WHERE id=?", (m["id"],))
+            con.execute("DELETE FROM subidas WHERE sha=? AND clave NOT LIKE 'i%'", (m["sha"],))      # lo del álbum queda anotado: no vuelve a bajar
+            listos += 1
+    return listos, fallas

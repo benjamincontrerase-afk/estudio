@@ -49,9 +49,11 @@ def revisar(cuenta):
             continue
         destino = re.match(r"subida-(\w+)-c(\d+)-", ruta.name) if propia else None
         clave = destino[1] if destino else ""
+        from . import carpetas      # aquí para no cruzar las importaciones
         if clave:
             subidas.marcar(cuenta, clave, "revisando")
-        estado, sha = _agregar(cuenta, ruta, ext, int(destino[2]) if destino else 0, subidas.nombre_de(cuenta, clave))
+        estado, sha = _agregar(cuenta, ruta, ext, int(destino[2]) if destino else 0, subidas.nombre_de(cuenta, clave),
+                               carpetas.pide_visto(cuenta))
         nuevos += estado != "repetida"
         if clave:
             subidas.marcar(cuenta, clave, estado, sha)
@@ -64,7 +66,7 @@ def revisar(cuenta):
     return nuevos
 
 
-def _agregar(cuenta, ruta, ext, carpeta=0, nombre=""):
+def _agregar(cuenta, ruta, ext, carpeta=0, nombre="", retener=False):
     with open(ruta, "rb") as f:
         sha = hashlib.file_digest(f, "sha256").hexdigest()
     with cuenta.db() as con:
@@ -101,10 +103,10 @@ def _agregar(cuenta, ruta, ext, carpeta=0, nombre=""):
             else:
                 estado, ref = "parecida", parecida["id"]
         cur = con.execute(
-            "INSERT INTO medios(sha,tipo,archivo,nombre,tomada,ancho,alto,huella,calidad,foco_x,foco_y,estado,parecida_a,carpeta,segundos,habla,gps,lat,lon)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
+            "INSERT INTO medios(sha,tipo,archivo,nombre,tomada,ancho,alto,huella,calidad,foco_x,foco_y,estado,parecida_a,carpeta,retenido,segundos,habla,gps,lat,lon)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)",
             (sha, tipo, destino.name, nombre or ruta.name, d["tomada"], d["ancho"], d["alto"], d["huella"], d["calidad"],
-             d["fx"], d["fy"], estado, ref, carpeta, d.get("segundos"), d.get("habla"), *(d.get("zona") or (None, None))))
+             d["fx"], d["fy"], estado, ref, carpeta, int(retener), d.get("segundos"), d.get("habla"), *(d.get("zona") or (None, None))))
         if gana_nueva:
             con.execute("UPDATE medios SET estado='parecida', parecida_a=? WHERE id=?", (cur.lastrowid, parecida["id"]))
     return estado, sha

@@ -50,7 +50,7 @@ def resultados(con):
         "SELECT p.id,p.formato,p.angulo,p.caption,p.publicado,t.datos,m.especie,m.salida,m.sha,m.tipo,m.habla,p.receta FROM posts p"
         " JOIN metricas t ON t.rowid=(SELECT max(rowid) FROM metricas WHERE post_id=p.id)"
         " JOIN post_medios x ON x.post_id=p.id AND x.orden=0 JOIN medios m ON m.id=x.medio_id"
-        " WHERE p.estado='publicado' ORDER BY p.publicado").fetchall()
+        " WHERE p.estado='publicado' AND p.prueba='' ORDER BY p.publicado")      # los de prueba los ve otro público: no se comparan.fetchall()
     posts = []
     for f in filas:
         d = json.loads(f["datos"])

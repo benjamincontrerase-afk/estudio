@@ -177,8 +177,9 @@ def _crear(a, post, urls):
     if post["formato"] == "historia":
         return _pedir(a, "POST", ruta, media_type="STORIES", **{"video_url" if urls[0].endswith(".mp4") else "image_url": urls[0]})["id"]
     if post["formato"] == "reel":
-        return _pedir(a, "POST", ruta, media_type="REELS", video_url=urls[0], caption=texto, share_to_feed="true",
-                      thumb_offset="1000")["id"]      # la portada lleva el texto en pantalla
+        prueba = post["prueba"] in ("MANUAL", "SS_PERFORMANCE")      # primero solo a quienes no te siguen
+        extra = dict(trial_params=json.dumps(dict(graduation_strategy=post["prueba"]))) if prueba else dict(share_to_feed="true")
+        return _pedir(a, "POST", ruta, media_type="REELS", video_url=urls[0], caption=texto, thumb_offset="1000", **extra)["id"]      # la portada lleva el texto en pantalla
     if len(urls) == 1:
         return _pedir(a, "POST", ruta, image_url=urls[0], caption=texto)["id"]
     hijos = [_pedir(a, "POST", ruta, image_url=u, is_carousel_item="true")["id"] for u in urls]
@@ -299,9 +300,9 @@ def medir(cuenta):
     ahora = time.time()
     with cuenta.db() as con:
         ps = con.execute("SELECT id,formato,ig_id FROM posts p WHERE estado='publicado' AND ig_id<>'' AND ig_id NOT LIKE 'buffer:%' AND reintentar<=?"
-                         " AND ((formato='historia' AND publicado BETWEEN ? AND ?) OR (formato<>'historia' AND publicado BETWEEN ? AND ?))"
+                         " AND ((formato='historia' AND publicado BETWEEN ? AND ?) OR (formato<>'historia' AND publicado BETWEEN ? AND CASE WHEN prueba<>'' THEN ? ELSE ? END))"
                          " AND NOT EXISTS(SELECT 1 FROM metricas t WHERE t.post_id=p.id) LIMIT 10",
-                         (ahora, ahora - 24 * 3600, ahora - 20 * 3600, ahora - 14 * 86400, ahora - 48 * 3600)).fetchall()
+                         (ahora, ahora - 24 * 3600, ahora - 20 * 3600, ahora - 14 * 86400, ahora - 26 * 3600, ahora - 48 * 3600)).fetchall()
     for p in ps:
         try:
             d = {TRADUCE[m["name"]]: m["values"][0]["value"] for m in
@@ -369,5 +370,5 @@ def aprender(cuenta, forzar=False):
         huellas.append((ingesta.huella(cv2.resize(gris, None, fx=e, fy=e, interpolation=cv2.INTER_AREA) if e < 1 else gris),))
     with cuenta.db() as con:
         con.executemany("INSERT OR IGNORE INTO ya_publicadas VALUES(?)", huellas)
-    if len(medidas) >= estilo.MINIMO and (estilo.leer(cuenta) or {}).get("origen") != "fotos":   # si elegiste tus fotos, mandan esas
+    if len(medidas) >= 5 and (estilo.leer(cuenta) or {}).get("origen") != "fotos":   # si elegiste tus fotos, mandan esas
         estilo.guardar(cuenta, medidas[:30], "instagram")

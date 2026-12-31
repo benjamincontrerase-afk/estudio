@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from . import carpetas, ingesta, muestras, subidas
@@ -104,7 +105,7 @@ def _nuevo(llave):
         registros += d.get("records", [])
         marca = d.get("continuationMarker")
         if not marca:
-            return titulo, _elementos(registros)
+            return titulo, *_elementos(registros)
     registros, marca = [], None      # el otro camino, por si Apple cierra la consulta
     for _ in range(150):
         codigo, d = _post(f"{base}/changes/zone?{q}", dict(zones=[dict(zoneID=r["zoneID"], resultsLimit=200) | ({"syncToken": marca} if marca else {})]))
@@ -115,20 +116,23 @@ def _nuevo(llave):
         marca = z.get("syncToken")
         if not z.get("moreComing") or not marca:
             break
-    return titulo, _elementos(registros)
+    return titulo, *_elementos(registros)
 
 
 def _elementos(registros):
     maestros = {r["recordName"]: r["fields"] for r in registros if r.get("recordType") == "CPLMaster" and r.get("fields")}
     v = lambda f, k: (f.get(k) or {}).get("value")
-    salen, vistos = [], set()
+    salen, vistos, sin = [], set(), []      # sin: están en el álbum, pero el iPhone aún no termina de subirlos
     for r in registros:
         a = r.get("fields") or {}
         nombre = (v(a, "masterRef") or {}).get("recordName")
         m = maestros.get(nombre)
-        if r.get("recordType") != "CPLAsset" or not m or nombre in vistos or v(a, "isHidden") == 1 or v(a, "isDeleted") == 1:
+        if r.get("recordType") != "CPLAsset" or nombre in vistos or v(a, "isHidden") == 1 or v(a, "isDeleted") == 1:
             continue
         vistos.add(nombre)
+        if not m:
+            sin.append("sin detalle")
+            continue
         tipo = v(m, "itemType") or v(m, "resOriginalFileType") or ""
         video = "movie" in tipo or "video" in tipo or "mpeg" in tipo
         # Original para los videos. En las fotos, primero la editada; el JPEG completo antes que HEIC.
@@ -152,7 +156,9 @@ def _elementos(registros):
             salen.append(dict(id=nombre, nombre=original, ext=ext, tam=int(res.get("size") or 0),
                               url=res["downloadURL"].replace("${f}", urllib.parse.quote(original))))
             break
-    return salen
+        else:
+            sin.append(tipo or "desconocido")
+    return salen, sin
 
 
 # ---------- álbumes antiguos (sitio web público) ----------
@@ -180,7 +186,7 @@ def _antiguo(llave):
             x = max(ds, key=lambda x: (int(x.get("width") or 0) * int(x.get("height") or 0), int(x.get("fileSize") or 0)))
             ext = ".mp4" if video else ".jpg"
             salen.append(dict(id=f["photoGuid"], nombre=("Video" if video else "Foto") + ext, ext=ext, tam=int(x.get("fileSize") or 0), url=urls[x["checksum"]]))
-    return titulo, salen
+    return titulo, salen, ["sin archivo"] * (len(fotos) - len(salen))
 
 
 def leer(texto):
@@ -192,7 +198,7 @@ def leer(texto):
 def conectar(cuenta, enlace, carpeta, referencia):
     clase, llave = leer_enlace(enlace)
     limpio = f"https://photos.icloud.com/shared/album/{llave}" if clase == "nuevo" else f"https://www.icloud.com/sharedalbum/#{llave}"
-    titulo, cosas = leer(limpio)
+    titulo, cosas, sin = leer(limpio)
     with cuenta.db() as con:
         if con.execute("SELECT 1 FROM albumes WHERE enlace=?", (limpio,)).fetchone():
             raise ErrorAlbum("Ese álbum ya está conectado")
@@ -201,16 +207,16 @@ def conectar(cuenta, enlace, carpeta, referencia):
     else:
         carpetas.ver(cuenta, carpeta)
     with cuenta.db() as con:
-        con.execute("INSERT INTO albumes(enlace,carpeta,referencia,titulo,total) VALUES(?,?,?,?,?)",
-                    (limpio, carpeta, int(referencia), (titulo or "Álbum del iPhone")[:60], len(cosas)))
+        con.execute("INSERT INTO albumes(enlace,carpeta,referencia,titulo,total,sin_archivo,cambio) VALUES(?,?,?,?,?,?,?)",
+                    (limpio, carpeta, int(referencia), (titulo or "Álbum del iPhone")[:60], len(cosas), len(sin), time.time()))
     AHORA.set()
-    return dict(titulo=titulo, total=len(cosas), carpeta=carpeta)
+    return dict(titulo=titulo, total=len(cosas) + len(sin), carpeta=carpeta)
 
 
 def lista(cuenta):
     with cuenta.db() as con:
         return [dict(r) | dict(trayendo=ACTIVO.get(cuenta.id) == r["id"]) for r in con.execute(
-            "SELECT id,carpeta,referencia,titulo,total,revisado,aviso FROM albumes ORDER BY id")]
+            "SELECT id,carpeta,referencia,titulo,total,sin_archivo,revisado,aviso FROM albumes ORDER BY id")]
 
 
 def quitar(cuenta, id_):
@@ -231,14 +237,19 @@ def _clave(cosa):
 def traer(cuenta, al_llegar):
     """Una pasada por los álbumes que toca revisar."""
     with cuenta.db() as con:
-        todos = con.execute("SELECT * FROM albumes WHERE revisado<? ORDER BY id", (time.time() - CADA,)).fetchall()
+        todos = con.execute("SELECT * FROM albumes WHERE revisado<CASE WHEN sin_archivo>0 OR cambio>? OR carpeta IN (SELECT carpeta FROM medios WHERE retenido=1)"
+                            " THEN ? ELSE ? END ORDER BY id", (time.time() - 1800, time.time() - 40, time.time() - CADA)).fetchall()
         vivas = {0} | {r[0] for r in con.execute("SELECT id FROM carpetas WHERE archivada=0")}
     for a in todos:
-        ACTIVO[cuenta.id], aviso, total = a["id"], "", a["total"]
+        ACTIVO[cuenta.id], aviso, total, sin, cambio = a["id"], "", a["total"], a["sin_archivo"], a["cambio"]
         k = a["carpeta"] if a["carpeta"] in vivas else 0
         try:
-            _, cosas = leer(a["enlace"])
-            total = len(cosas)
+            _, cosas, faltantes = leer(a["enlace"])
+            if (len(cosas), len(faltantes)) != (total, sin):
+                cambio = time.time()
+            total, sin = len(cosas), len(faltantes)
+            if faltantes:
+                print(f"[{cuenta.id}] álbum: {sin} sin archivo todavía: {dict(Counter(faltantes))}")
             with cuenta.db() as con:
                 ya = {r["clave"]: r["estado"] for r in con.execute("SELECT clave,estado FROM subidas WHERE clave LIKE 'i%'")}
             faltan = [c | dict(clave=_clave(c)) for c in cosas if ya.get(_clave(c), "subiendo") == "subiendo"]
@@ -260,7 +271,7 @@ def traer(cuenta, al_llegar):
         if aviso:
             print(f"[{cuenta.id}] álbum: {aviso}")
         with cuenta.db() as con:
-            con.execute("UPDATE albumes SET revisado=?, aviso=?, total=? WHERE id=?", (time.time() - (CADA - 45 if "no se pudieron bajar" in aviso else 0), aviso, total, a["id"]))
+            con.execute("UPDATE albumes SET revisado=?, aviso=?, total=?, sin_archivo=?, cambio=? WHERE id=?", (time.time() - (CADA - 45 if "no se pudieron bajar" in aviso else 0), aviso, total, sin, cambio, a["id"]))
 
 
 def _bajar(cuenta, c, carpeta, referencia, al_llegar):

@@ -1,8 +1,10 @@
 """Mide cómo editas tus videos: ritmo de cortes, transiciones, duración y color. No guarda los videos."""
+import io
 import json
 import subprocess
 import threading
 import time
+import uuid
 
 import cv2
 import numpy as np
@@ -10,8 +12,8 @@ from PIL import Image
 
 from . import color, estilo, subidas, video
 
-MINIMO = 3
-MAXIMO = 30
+MINIMO = 1      # tú decides cuántos subes
+MAXIMO = 500
 VIDEOS = {".mp4", ".mov", ".m4v"}
 CORTES_FPS = 12
 _cerrojo = threading.Lock()
@@ -94,6 +96,9 @@ def procesar(cuenta):
         except Exception as e:
             print(f"[{cuenta.id}] no pude medir una referencia: {e}")
             m = None
+        if m:      # nombre y miniatura, para que puedas reconocerlo y quitarlo
+            m |= dict(id=ruta.stem, nombre=subidas.nombre_de(cuenta, ruta.stem) or ("Foto" if foto else "Video"))
+            _miniatura(cuenta, ruta, foto)
         with _cerrojo:
             if ruta.exists():        # si tocaste "Olvidar" mientras tanto, no cuenta
                 d = _leer(cuenta)
@@ -110,9 +115,79 @@ def procesar(cuenta):
     if hubo:
         f = _leer(cuenta)["fotos"]
         if len(f) >= estilo.MINIMO:
-            estilo.guardar(cuenta, f, "fotos")
+            _look_de(cuenta, f)
         if leer(cuenta):
             rehacer(cuenta)
+
+
+def _look_de(cuenta, f):
+    estilo.guardar(cuenta, [{k: v for k, v in m.items() if k not in ("id", "nombre")} for m in f], "fotos")
+
+
+def _ejemplos(cuenta):
+    d = cuenta.dir / "ejemplos"
+    d.mkdir(exist_ok=True)
+    return d
+
+
+def tapa(cuenta, id_):
+    return _ejemplos(cuenta) / f"{id_}.jpg"
+
+
+def _miniatura(cuenta, ruta, foto):
+    try:
+        img = color.normal(Image.open(ruta)) if foto else Image.open(io.BytesIO(video.fotos(ruta, 1, 360)[0]))
+        img = img.convert("RGB")
+        img.thumbnail((360, 360))
+        img.save(tapa(cuenta, ruta.stem), quality=80)
+    except Exception as e:
+        print(f"[{cuenta.id}] ejemplo sin miniatura: {e}")
+
+
+def ejemplos(cuenta):
+    """Lo que hay en Training, lo más nuevo primero."""
+    with _cerrojo:
+        d = _leer(cuenta)
+        sin = [m for m in d["lista"] + d["fotos"] if "id" not in m]
+        for m in sin:      # los que aprendió antes de guardar nombres
+            m["id"] = uuid.uuid4().hex
+        if sin:
+            _guardar(cuenta, d)
+    return [dict(id=m["id"], tipo=t, nombre=m.get("nombre", ""), segundos=m.get("segundos"), tapa=tapa(cuenta, m["id"]).is_file())
+            for t, xs in (("video", d["lista"]), ("foto", d["fotos"])) for m in reversed(xs)]
+
+
+def cambiar(cuenta, elegidos, destino=None):
+    """Quita ejemplos, o los pasa a otra carpeta, y vuelve a calcular el estilo de ambas."""
+    elegidos, n = set(elegidos), 0
+    with _cerrojo:
+        d = _leer(cuenta)
+        otro = _leer(destino) if destino else None
+        for campo in ("lista", "fotos"):
+            van = [m for m in d[campo] if m.get("id") in elegidos]
+            d[campo] = [m for m in d[campo] if m.get("id") not in elegidos]
+            n += len(van)
+            if destino:
+                otro[campo] = [*otro[campo], *van][-MAXIMO:]
+            for m in van:
+                a = tapa(cuenta, m["id"])
+                if destino and a.is_file():
+                    a.replace(tapa(destino, m["id"]))
+                a.unlink(missing_ok=True)
+        if destino:
+            _guardar(destino, otro)
+        _guardar(cuenta, d)
+    if not destino:      # así puedes volver a subirlo
+        with cuenta.db() as con:
+            con.executemany("DELETE FROM subidas WHERE clave=? AND clave NOT LIKE 'i%'", [(x,) for x in elegidos])
+    for c in (cuenta, destino) if destino else (cuenta,):
+        f = _leer(c)["fotos"]
+        if len(f) >= estilo.MINIMO:
+            _look_de(c, f)
+        elif (estilo.leer(c) or {}).get("origen") == "fotos":
+            estilo.olvidar(c)
+        rehacer(c)
+    return n
 
 
 def fotos(cuenta):
@@ -122,6 +197,8 @@ def fotos(cuenta):
 def olvidar(cuenta):
     with _cerrojo:
         for r in carpeta(cuenta).iterdir():
+            r.unlink(missing_ok=True)
+        for r in _ejemplos(cuenta).iterdir():
             r.unlink(missing_ok=True)
         (cuenta.dir / "estilo_video.json").unlink(missing_ok=True)
     with cuenta.db() as con:      # así puedes volver a subir las mismas

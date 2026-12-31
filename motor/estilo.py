@@ -11,7 +11,7 @@ import numpy as np
 
 PUNTOS = (2, 25, 50, 75, 98)
 FUERZA = .65          # cuánto se acerca al estilo; el resto respeta la foto
-MINIMO = 5
+MINIMO = 1
 
 
 def medir(rgb):

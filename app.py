@@ -63,6 +63,9 @@ def ciclo(cuenta):
         pendientes = con.execute("SELECT id, version FROM posts WHERE render='pendiente'"
                                  " AND estado IN ('propuesto','aprobado','listo') ORDER BY id LIMIT 3").fetchall()
     for p in pendientes:
+        with cuenta.db() as con:      # la quitaste mientras se editaba otra
+            if con.execute("SELECT estado FROM posts WHERE id=?", (p["id"],)).fetchone()[0] == "rechazado":
+                continue
         try:
             estado, aviso = "listo", edicion.renderizar(cuenta, p["id"])
         except Exception as e:
@@ -148,7 +151,7 @@ def desde_icloud():
                 albumes.traer(base.Cuenta(i).preparar(), llego)
             except Exception:
                 traceback.print_exc()
-        albumes.AHORA.wait(60)
+        albumes.AHORA.wait(30)
 
 
 # ---------- API ----------
@@ -435,6 +438,25 @@ def cambiar_carpeta(c, k):
     return jsonify(ok=True)
 
 
+@app.post("/api/<c>/carpetas/<int:k>/empezar")
+def empezar_a_editar(c, k):
+    n = carpetas.empezar(cuenta_de(c), k)
+    LLEGARON.set()
+    return jsonify(n=n)
+
+
+@app.post("/api/<c>/vaciar")
+def vaciar_revisar(c):
+    return jsonify(n=carpetas.vaciar(cuenta_de(c)))
+
+
+@app.post("/api/<c>/visto")
+def pedir_visto(c):
+    si, cuenta = (request.get_json(silent=True) or {}).get("si") is True, cuenta_de(c)
+    instagram.guardar_ajustes(cuenta, visto_bueno=si)
+    return jsonify(si=si)
+
+
 @app.post("/api/<c>/carpetas/<int:k>/referencia")
 def referencia(c, k):
     """Fotos y videos ya editados: se miden en segundo plano y se borran del PC."""
@@ -454,6 +476,29 @@ def referencia(c, k):
     return jsonify(recibidos=n)
 
 
+@app.post("/api/<c>/carpetas/<int:k>/ejemplos")
+def cambiar_ejemplos(c, k):
+    """Quitar ejemplos de Training, o pasarlos a otra carpeta."""
+    d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
+    a, destino = d.get("a"), None
+    if a is not None:
+        destino = carpetas.ambito(cuenta, carpetas.ver(cuenta, int(a))["id"])
+        if int(a) == k:
+            raise ValueError("Ya está en esa carpeta")
+    n = muestras.cambiar(carpetas.ambito(cuenta, carpetas.ver(cuenta, k)["id"]), [str(x) for x in d.get("ids", [])], destino)
+    DESPERTAR.set()
+    return jsonify(n=n)
+
+
+@app.get("/api/<c>/ejemplo/<int:k>/<id_>.jpg")
+def tapa_ejemplo(c, k, id_):
+    if not id_.replace("-", "").isalnum():
+        raise KeyError(id_)
+    cuenta = cuenta_de(c)
+    a = muestras.tapa(carpetas.ambito(cuenta, carpetas.ver(cuenta, k)["id"]), id_)
+    return send_from_directory(a.parent, a.name, max_age=86400)
+
+
 @app.post("/api/<c>/crear")
 def crear_a_mano(c):
     d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
@@ -467,7 +512,7 @@ def cambiar_elegidos(c):
     """Mover, apartar o recuperar varios de una vez."""
     d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
     ids, que = [int(x) for x in d.get("medios", [])][:600], d.get("que")
-    if que not in ("mover", "apartar", "recuperar"):
+    if que not in ("mover", "apartar", "recuperar", "borrar"):
         raise KeyError(que)
     campo, valor = ("carpeta", carpetas.ver(cuenta, int(d.get("carpeta", 0)))["id"]) if que == "mover" else \
         ("estado", "descartada" if que == "apartar" else "disponible")
@@ -477,11 +522,13 @@ def cambiar_elegidos(c):
                                  f" WHERE x.medio_id IN ({','.join('?' * len(ids))})", ids).fetchall()
             if any(p["estado"] != "propuesto" or p["tocado"] or p["nota"] for p in usados):
                 raise ValueError("Algo de lo elegido está en una publicación aprobada o que ya editaste. Rechaza esa propuesta primero.")
-            for p in usados:
-                con.execute("DELETE FROM post_medios WHERE post_id=?", (p["id"],))
-                con.execute("DELETE FROM posts WHERE id=?", (p["id"],))
-        con.execute(f"UPDATE medios SET {campo}=? WHERE id IN ({','.join('?' * len(ids))}) AND estado<>'error'"
-                    " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=medios.id)", (valor, *ids))
+            carpetas.deshacer(cuenta, con, [p["id"] for p in usados])
+        if que != "borrar":
+            con.execute(f"UPDATE medios SET {campo}=? WHERE id IN ({','.join('?' * len(ids))}) AND estado<>'error'"
+                        " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=medios.id)", (valor, *ids))
+    n, fallas = carpetas.borrar(cuenta, ids) if que == "borrar" else (0, 0)
+    if fallas:
+        raise ValueError(f"No pude borrar {fallas}: se están usando ahora. Prueba de nuevo en un minuto.")
     LLEGARON.set()
     return jsonify(ok=True)
 
@@ -527,6 +574,11 @@ def estado(c):
     with cuenta.db() as con:
         posts = [ver_post(cuenta, con, p) for p in con.execute(
             "SELECT * FROM posts WHERE estado IN ('propuesto','aprobado','listo','publicando') ORDER BY coalesce(programado, id)")]
+        en_prueba = [dict(id=r["id"], caption=r["caption"], enlace=r["enlace"], publicado=r["publicado"], modo=r["prueba"], sha=r["sha"],
+                          datos=json.loads(r["datos"] or "{}")) for r in con.execute(
+            "SELECT p.*, m.sha, (SELECT datos FROM metricas t WHERE t.post_id=p.id ORDER BY rowid DESC LIMIT 1) datos FROM posts p"
+            " JOIN post_medios x ON x.post_id=p.id AND x.orden=0 JOIN medios m ON m.id=x.medio_id WHERE p.estado='publicado'"
+            " AND p.prueba IN ('MANUAL','SS_PERFORMANCE') AND p.publicado>? ORDER BY p.publicado DESC", (time.time() - 30 * 86400,))]
         cuentas_medios = {r[0]: r[1] for r in con.execute("SELECT estado, count(*) FROM medios GROUP BY estado")}
         publicados = con.execute("SELECT count(*) FROM posts WHERE estado='publicado'").fetchone()[0]
         semana = con.execute("SELECT count(*) FROM posts WHERE estado='publicado' AND publicado>?",
@@ -534,7 +586,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"],
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, visto=carpetas.pide_visto(cuenta),
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -650,8 +702,19 @@ def accion_post(c, pid, accion):
                 raise ValueError("Todavía se está editando")
             if p["formato"] != "historia" and not p["caption"].strip():
                 raise ValueError("Falta el caption")
-            con.execute("UPDATE posts SET estado='aprobado', programado=? WHERE id=?",
-                        (agenda.siguiente_turno(cuenta, con, p["formato"]), pid))
+            prueba = str(d.get("prueba") or "") if p["formato"] == "reel" else ""
+            if prueba not in ("", "MANUAL", "SS_PERFORMANCE"):
+                raise ValueError("Esa forma de publicar no existe")
+            con.execute("UPDATE posts SET estado='aprobado', programado=?, prueba=? WHERE id=?",
+                        (agenda.siguiente_turno(cuenta, con, p["formato"]), prueba, pid))
+        elif accion == "normal":      # al final va como reel normal
+            if p["estado"] not in ("aprobado", "listo"):
+                raise ValueError("Ese reel ya salió")
+            con.execute("UPDATE posts SET prueba='', aviso='', intentos=0, reintentar=0 WHERE id=?", (pid,))
+        elif accion == "compartido":
+            if p["estado"] != "publicado" or not p["prueba"]:
+                raise ValueError("Ese reel no está en prueba")
+            con.execute("UPDATE posts SET prueba='compartido' WHERE id=?", (pid,))
         elif accion == "rechazar":
             if p["estado"] == "publicado":
                 raise ValueError("Ya está publicado")

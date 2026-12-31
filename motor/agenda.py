@@ -68,7 +68,7 @@ def _libres(con, tipo, carpeta=0):
     return con.execute(
         "SELECT * FROM medios m WHERE tipo=? AND estado='disponible'"
         " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)"
-        " AND (? IS NULL OR carpeta=?) ORDER BY rechazos, calidad DESC", (tipo, carpeta, carpeta)).fetchall()
+        " AND (? IS NULL OR carpeta=? AND retenido=0) ORDER BY rechazos, calidad DESC", (tipo, carpeta, carpeta)).fetchall()
 
 
 def juntar(videos):
@@ -146,7 +146,7 @@ def a_mano(cuenta, formato, medios):
         if formato == "reel" and (len(medios) > 12 or tipos == {"foto"} and len(medios) < 2 or
                                   tipos == {"video"} and sum(r["segundos"] or 3 for r in filas.values()) < 3):
             raise ValueError("Un reel lleva hasta 12 videos, o entre 2 y 12 fotos, y dura al menos 3 segundos")
-        con.execute(f"UPDATE medios SET estado='disponible' WHERE id IN ({','.join('?' * len(medios))})", medios)
+        con.execute(f"UPDATE medios SET estado='disponible', retenido=0 WHERE id IN ({','.join('?' * len(medios))})", medios)
         return crear(cuenta, con, formato, medios, filas[medios[0]]["carpeta"] or 0)
 
 
