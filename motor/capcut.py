@@ -137,7 +137,7 @@ def armar(cuenta, pid, plan, x, nombre, destino):
             s.update(volume=vol, last_nonzero_volume=vol)
             pista_["segments"].append(s)
         for i, dura in x["voces"].items():
-            audio(vz, montaje.ruta_voz(cuenta, pid, i), f"voz_{i + 1}.m4a", x["partes"][i]["desde"] / FPS, min(dura, x["partes"][i]["n"] / FPS), 0, 1.)
+            audio(vz, montaje.voz_de(cuenta, pid, i, plan["partes"][i]), f"voz_{i + 1}.m4a", x["partes"][i]["desde"] / FPS, min(dura, x["partes"][i]["n"] / FPS), 0, 1.)
         total = x["total"] / FPS
         if x["cancion"] and not (plan["musica"].get("guia") or plan["musica"].get("ig")):
             r = ritmo.archivo(cuenta, x["cancion"]["id"])

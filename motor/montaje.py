@@ -66,6 +66,36 @@ def ruta_voz(cuenta, pid, n):
     return cuenta.listos / str(pid) / f"voz{n}.m4a"
 
 
+def graba(p):
+    """Si esta parte espera una voz en off. Las otras usan lo que se dice en el clip, o van sin voz."""
+    return bool(p.get("guion")) and p.get("voz", "off") == "off"
+
+
+def voz_de(cuenta, pid, i, p):
+    """El archivo con la voz de esta parte, exista o no; None si va sin voz."""
+    if p.get("voz") == "nada":
+        return None
+    if p.get("voz") == "clip":
+        h = p["habla"]
+        return cuenta.listos / str(pid) / f"clipvoz_{h['s'][:12]}_{round(h['a'] * 100)}_{round(h['b'] * 100)}.m4a"
+    return ruta_voz(cuenta, pid, i)
+
+
+def sacar_voces(cuenta, pid, plan, rutas):
+    """La voz que ya está en el clip: solo se limpia. No se le quita ni un silencio, para que calce con la boca."""
+    for i, p in enumerate(plan["partes"]):
+        if p.get("voz") != "clip" or (r := voz_de(cuenta, pid, i, p)).is_file():
+            continue
+        r.parent.mkdir(parents=True, exist_ok=True)
+        tmp, h = r.with_suffix(".tmp.m4a"), p["habla"]
+        try:
+            _corre(["-ss", f"{h['a']:.3f}", "-t", f"{h['b'] - h['a']:.3f}", "-i", rutas[h["s"]].resolve(), "-vn", "-ac", "1", "-af", "highpass=f=80,afftdn=nr=10,acompressor=threshold=-20dB:ratio=2.5:attack=8:release=120,"
+                    "loudnorm=I=-16:TP=-1.5:LRA=9,aresample=48000,afade=t=in:d=0.03", "-c:a", "aac", "-b:a", "192k", tmp], espera=180)
+            tmp.replace(r)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
 def guardar_voz(cuenta, pid, n, origen):
     """Quita el silencio de los bordes, limpia y empareja el volumen. Devuelve los segundos."""
     destino = ruta_voz(cuenta, pid, n)
@@ -86,7 +116,7 @@ def guardar_voz(cuenta, pid, n, origen):
 
 def partir_voz(cuenta, pid, plan, origen):
     """Una grabación entera, con pausas entre partes: encuentra las pausas que calzan con el largo de cada texto."""
-    cuales = [i for i, p in enumerate(plan["partes"]) if p.get("guion")]
+    cuales = [i for i, p in enumerate(plan["partes"]) if graba(p)]
     x, HZ = ritmo.sonido(origen), ritmo.HZ
     paso_ = int(HZ * .02)
     n = len(x) // paso_
@@ -190,6 +220,9 @@ def tiempos(plan, largos, voces, golpes=None):
                 bordes[k] = round(g * FPS)
         for c, a, b in zip(p["cortes"], bordes, bordes[1:]):
             q, v, largo = (b - a) / FPS, float(c.get("v") or 1), largos[c["s"]] - .05
+            if c.get("sinc") and p.get("voz") == "clip":      # se ve justo cuando lo dice
+                salen.append(dict(parte=i, c=c, ini=round(max(0, min(p["habla"]["a"] + (a - t) / FPS, largo - q)), 3), v=1., desde=a, n=b - a))
+                continue
             if q * v > largo:      # el clip no alcanza: se ve más lento antes que congelarse
                 v = max(.35, largo / q)
             salen.append(dict(parte=i, c=c, ini=round(max(0, min(float(c["a"]), largo - q * v)), 3), v=round(v, 4), desde=a, n=b - a))
@@ -275,7 +308,7 @@ def escribir_ass(plan, partes, ruta, letra):
 # ---------- armar ----------
 def preparar(cuenta, plan):
     """{sha: archivo} de los clips del plan, o un error claro."""
-    shas = list(dict.fromkeys(c["s"] for p in plan["partes"] for c in p["cortes"]))
+    shas = list(dict.fromkeys([c["s"] for p in plan["partes"] for c in p["cortes"]] + [p["habla"]["s"] for p in plan["partes"] if p.get("voz") == "clip"]))
     with cuenta.db() as con:
         q = {r["sha"]: r["archivo"] for r in con.execute(f"SELECT sha,archivo FROM medios WHERE sha IN ({','.join('?' * len(shas))})", shas)}
     faltan = [s for s in shas if s not in q or not (cuenta.originales / q[s]).is_file()]
@@ -287,7 +320,8 @@ def preparar(cuenta, plan):
 def calcular(cuenta, pid, plan):
     rutas = preparar(cuenta, plan)
     datos = {s: video.info(r) for s, r in rutas.items()}
-    voces = {i: _segundos(ruta_voz(cuenta, pid, i)) for i in range(len(plan["partes"])) if ruta_voz(cuenta, pid, i).is_file()}
+    sacar_voces(cuenta, pid, plan, rutas)
+    voces = {i: _segundos(r) for i, p in enumerate(plan["partes"]) if (r := voz_de(cuenta, pid, i, p)) and r.is_file()}
     m, golpes, empieza = plan.get("musica") or {}, None, 0
     cancion = ritmo.leer(cuenta, m["id"]) if m.get("id") else None
     if cancion:
@@ -319,7 +353,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
             _corre(["-ss", q["ini"], "-t", f"{q['n'] / FPS * q['v'] + .3:.3f}", "-i", x["rutas"][c["s"]].resolve(), "-map", "0:v:0", "-vf", f, "-frames:v", q["n"], "-an", *edicion.COLOR, "-c:v", "libx264",
                     "-preset", "veryfast", "-crf", "15" if alta else "20", "-r", FPS, d / f"v{i}.mp4"])
             s = q["n"] / FPS
-            silencio = c.get("mudo") or not dato["audio"]
+            silencio = c.get("mudo") or c.get("sinc") or not dato["audio"]
             ent = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"] if silencio else ["-ss", q["ini"], "-t", f"{s * q['v'] + .2:.3f}", "-i", x["rutas"][c["s"]].resolve()]
             _corre([*ent, "-map", "0:a:0", "-af", (f"atempo={max(.5, min(2, q['v']))}," if q["v"] != 1 and not silencio else "") + f"aresample=48000,aformat=channel_layouts=mono,afade=t=in:d=0.03,apad,atrim=0:{s:.4f},"
                     f"afade=t=out:st={max(0, s - .05):.3f}:d=0.05", "-c:a", "pcm_s16le", d / f"a{i}.wav"])
@@ -337,7 +371,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
         if x["voces"]:
             vs = []
             for i in x["voces"]:
-                ent += ["-i", str(ruta_voz(cuenta, pid, i).resolve())]
+                ent += ["-i", str(voz_de(cuenta, pid, i, plan["partes"][i]).resolve())]
                 fil.append(f"[{n}:a]aresample=48000,adelay={round(x['partes'][i]['desde'] / FPS * 1000)}:all=1[z{i}]")
                 vs.append(f"[z{i}]")
                 n += 1

@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, dichos, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -105,6 +105,8 @@ def ciclo(cuenta):
     instagram.medir(cuenta)
     kpis.actualizar(cuenta)
     analisis.estudiar(cuenta)
+    if not llenas:
+        dichos.de_fondo(cuenta)
     return llenas
 
 
@@ -952,8 +954,10 @@ def aplicar_letras(c):
 @app.post("/api/<c>/ideas")
 def pedir_ideas(c):
     d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
-    k, n = carpetas.ver(cuenta, int(d.get("carpeta", 0))), max(1, min(20, int(d.get("n", 3))))
-    buzon.dejar(g.persona, cuenta.id, "idea", f"Carpeta {k['nombre']}: quiero {n} {'propuesta nueva' if n == 1 else 'propuestas nuevas'}.", "Revisar")
+    n, que = max(1, min(20, int(d.get("n", 3)))), str(d.get("texto", "")).strip()[:1500]
+    k = carpetas.ver(cuenta, int(d["carpeta"]))["nombre"] if d.get("carpeta") else ""
+    voz = dict(off="voz en off, que grabo después", clip="usa lo que ya se dice en los videos", nada="sin voz, solo música y textos", mezcla="combina lo que se dice en los videos con voz en off").get(d.get("voz"), "")
+    buzon.dejar(g.persona, cuenta.id, "idea", f"{f'Carpeta {k}: ' if k else ''}quiero {n} {'propuesta nueva' if n == 1 else 'propuestas nuevas'}.{f' Lo que busco: {que}' if que else ''}{f' Voz: {voz}.' if voz else ''}", "Revisar")
     return jsonify(ok=True)
 
 
@@ -979,6 +983,9 @@ def ver_post(cuenta, con, p):
     d["paso"] = montaje.paso((cuenta.id, p["id"]))
     if d["receta"].get("externa"):
         d["voces"] = [montaje.ruta_voz(cuenta, p["id"], i).stat().st_mtime if montaje.ruta_voz(cuenta, p["id"], i).is_file() else 0 for i in range(len(d["receta"]["externa"].get("plan", {}).get("partes", [])))]
+        shas = {c["s"] for q in d["receta"]["externa"].get("plan", {}).get("partes", []) for c in q.get("cortes_off") or q["cortes"]}
+        con_voz = {r[0] for r in con.execute(f"SELECT sha FROM medios WHERE habla=1 AND sha IN ({','.join('?' * len(shas))})", list(shas))}
+        d["hablan"] = [any(c["s"] in con_voz for c in q.get("cortes_off") or q["cortes"]) for q in d["receta"]["externa"].get("plan", {}).get("partes", [])]
     d["archivos"] = edicion.archivos(cuenta, p)
     d["medios"] = [dict(m) for m in con.execute(
         "SELECT m.id,m.sha,m.tipo,m.especie,m.animal,m.lugar,m.tomada,m.segundos,m.habla FROM post_medios x JOIN medios m ON m.id=x.medio_id"
@@ -1113,6 +1120,16 @@ def aprobar(cuenta, con, p, prueba=""):
     if cr and cr not in p["caption"]:
         con.execute("UPDATE posts SET caption=? WHERE id=?", (f"{p['caption'].rstrip()}\n\n{cr}"[:2200], p["id"]))
     con.execute("UPDATE posts SET estado='aprobado', programado=?, prueba=? WHERE id=?", (agenda.siguiente_turno(cuenta, con, p["formato"]), prueba, p["id"]))
+
+
+@app.get("/api/<c>/posts/<int:pid>/dichos")
+def que_dicen(c, pid):
+    """Lo que se dice en los clips de una propuesta, por si la persona quiere usarlo."""
+    cuenta = cuenta_de(c)
+    with cuenta.db() as con:
+        ex = propuestas.externa(propuestas._abierta(cuenta, con, pid))
+    x = propuestas.voces_posibles(cuenta, ex["plan"])
+    return jsonify(puede=oir.listo(), faltan=sum(v is None for v in x.values()), clips={s: v for s, v in x.items() if v})
 
 
 @app.post("/api/<c>/posts/<int:pid>/portada")
