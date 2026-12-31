@@ -3,6 +3,7 @@
 plan: dict(partes=[dict(titulo, guion, cortes=[dict(s=sha, a=segundo, d=peso, v=velocidad, z=[zoom,x,y], mudo)], rotulo=[líneas], alto)], musica=dict(id,desde,vol))
 Todo se calcula desde el plan: si cambia la voz, el guion o la canción, los cortes se vuelven a repartir solos.
 """
+import hashlib
 import functools
 import json
 import os
@@ -400,6 +401,19 @@ def escribir_ass(plan, partes, ruta, letra, vista=None):
 
 
 # ---------- armar ----------
+GUARDADOS = 3 << 30      # cortes ya hechos que se conservan: al cambiar un texto o una toma, el resto no se vuelve a hacer
+
+
+def _limpia_cortes(casa):
+    """Deja los usados hace menos, hasta el tope."""
+    xs = sorted(((r.stat().st_mtime, r.stat().st_size, r) for r in casa.glob("*.*")), key=lambda x: -x[0])
+    suma = 0
+    for t, n, r in xs:
+        suma += n
+        if suma > GUARDADOS or r.suffix == ".tmp" and time.time() - t > 3600:
+            r.unlink(missing_ok=True)
+
+
 FOTO = 8.      # segundos que puede durar una foto en un reel
 
 
@@ -484,6 +498,9 @@ def armar(cuenta, pid, plan, destino, alta=False):
     try:
         hechos, cual = [], "En alta" if alta else "Armando"
 
+        listos = cuenta.dir / "cortes"      # solo los de la versión liviana
+        listos.mkdir(exist_ok=True)
+
         def corta(i, q):
             c, dato = q["c"], x["datos"][q["c"]["s"]]
             z, fx, fy = c.get("z") or (1, .5, .5)
@@ -491,13 +508,28 @@ def armar(cuenta, pid, plan, destino, alta=False):
             chico = min(medidas(x["rutas"][c["s"]])) < 700
             f = (f"setpts=(PTS-STARTPTS)/{q['v']},fps={FPS},scale={zw}:{zh}:force_original_aspect_ratio=increase:flags={'lanczos' if alta else 'bilinear'},crop={W}:{H}:(iw-{W})*{fx}:(ih-{H})*{fy},setsar=1"
                  + video.a_normal(dato) + (",unsharp=5:5:0.5" if chico else "") + ",eq=saturation=1.05,tpad=stop_mode=clone:stop_duration=1,format=yuv420p")
+            silencio = c.get("mudo") or c.get("sinc") or not dato["audio"]
+            clave = hashlib.sha1(repr((x["rutas"][c["s"]].name, q["ini"], q["n"], q["v"], f, bool(silencio), 1)).encode()).hexdigest()
+            guardado = [(listos / f"{clave}.mp4", d / f"v{i}.mp4"), (listos / f"{clave}.wav", d / f"a{i}.wav")]
+            if not alta and all(a.is_file() for a, _ in guardado):
+                try:
+                    for a, b in guardado:
+                        shutil.copy(a, b)
+                        os.utime(a)
+                    hechos.append(i)
+                    return anda(f"{cual}: {len(hechos)} de {len(x['cortes'])} cortes", len(hechos))
+                except OSError:
+                    pass
             _corre(["-ss", q["ini"], "-t", f"{q['n'] / FPS * q['v'] + .3:.3f}", "-i", x["rutas"][c["s"]].resolve(), "-map", "0:v:0", "-vf", f, "-frames:v", q["n"], "-an", *edicion.COLOR, "-c:v", "libx264",
                     "-preset", "veryfast", "-crf", "13" if alta else "19", "-r", FPS, d / f"v{i}.mp4"])
             s = q["n"] / FPS
-            silencio = c.get("mudo") or c.get("sinc") or not dato["audio"]
             ent = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"] if silencio else ["-ss", q["ini"], "-t", f"{s * q['v'] + .2:.3f}", "-i", x["rutas"][c["s"]].resolve()]
             _corre([*ent, "-map", "0:a:0", "-af", (f"atempo={max(.5, min(2, q['v']))}," if q["v"] != 1 and not silencio else "") + f"aresample=48000,aformat=channel_layouts=mono,afade=t=in:d=0.03,apad,atrim=0:{s:.4f},"
                     f"afade=t=out:st={max(0, s - .05):.3f}:d=0.05", "-c:a", "pcm_s16le", d / f"a{i}.wav"])
+            if not alta:
+                for a, b in guardado:
+                    shutil.copy(b, a.with_suffix(a.suffix + ".tmp"))
+                    a.with_suffix(a.suffix + ".tmp").replace(a)
             hechos.append(i)
             anda(f"{cual}: {len(hechos)} de {len(x['cortes'])} cortes", len(hechos))
 
@@ -539,6 +571,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
                 *(["-maxrate", "18M", "-bufsize", "36M"] if alta else ["-maxrate", "5M", "-bufsize", "10M"]), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sale.mp4"], cwd=d)
         destino.unlink(missing_ok=True)
         (d / "sale.mp4").replace(destino)
+        _limpia_cortes(listos)
         return x
     finally:
         shutil.rmtree(d, ignore_errors=True)
