@@ -912,6 +912,12 @@ def cuentas():
     return jsonify([dict(id=i, nombre=base.Cuenta(i).perfil["nombre"]) for i in mias])   # la propia primero
 
 
+def _claves_por_vencer():
+    """De todas las cuentas que esta persona ve: así el aviso sale aunque esté mirando otra."""
+    xs = [(base.Cuenta(i), i) for i in base.ids() if acceso.puede(g.persona, i)]
+    return [dict(cuenta=i, nombre=c.perfil["nombre"], **x) for c, i in xs if (x := musica_ig.por_vencer(c))]
+
+
 @app.get("/api/<c>/estado")
 def estado(c):
     cuenta = cuenta_de(c)
@@ -931,7 +937,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), pedidos=buzon.estados(cuenta), oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), pedidos=buzon.estados(cuenta), oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))

@@ -85,6 +85,13 @@ def conectar(cuenta, token):
     return a["usuario"]
 
 
+def por_vencer(cuenta, antes=7):
+    """Días que le quedan a la clave, solo si ya hay que avisar. Meta la da por 60 días y no se renueva sola."""
+    vence = acceso(cuenta).get("vence") or 0
+    dias = int((vence - time.time()) // 86400)
+    return dict(dias=max(dias, 0), vencida=vence <= time.time(), fecha=vence) if vence and dias < antes else None
+
+
 def desconectar(cuenta):
     _ruta(cuenta).unlink(missing_ok=True)
 

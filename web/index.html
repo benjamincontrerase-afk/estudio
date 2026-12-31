@@ -436,6 +436,11 @@ let mu=null,tend={canciones:[]};
 async function buscaIg(){mu.igs=null;mu.ige='';const m=mu;try{m.igs=await api(`${cuenta}/musica/instagram?texto=${encodeURIComponent(m.igq||'')}&tipo=${m.igt||'music'}`)}catch(e){m.ige=e.message}if(mu===m&&$('#mv'))await hojaCancion(m.id,false)}
 $('#hoja').addEventListener('submit',e=>{if(e.target.id==='fig'){e.preventDefault();mu.igq=$('#igq').value.trim();buscaIg();hojaCancion(mu.id,false)}
   if(e.target.id==='ffb'){e.preventDefault();const b=e.target.querySelector('.fuerte');b.disabled=true;b.textContent='Conectando…';api(`${cuenta}/musica/instagram`,{token:$('#ftk').value}).then(async x=>{decir(`Lista la música de @${x.usuario}`);await cargar(true);if(mu){mu.igs=null;await hojaCancion(mu.id)}else cerrarHoja()}).catch(x=>{b.disabled=false;b.textContent='Conectar';$('#ferr').textContent=x.message;$('#ferr').hidden=false})}});
+const clave=k=>({t:k.vencida?'La música de Instagram se desconectó':`La música de Instagram vence ${k.dias<1?'hoy':k.dias===1?'mañana':`en ${k.dias} días`}`,s:`${esc(k.nombre)}, ${new Date(k.fecha*1000).toLocaleDateString('es',{day:'numeric',month:'long'})}`});
+const avisoClave=()=>(est.claves||[]).map(k=>`<button class="fila-ir" data-renueva="${k.cuenta}" style="margin-bottom:18px;box-shadow:inset 0 0 0 2px var(--alerta)"><span><b>${clave(k).t}</b><span class="suave chico">${clave(k).s}. Toca para renovarla</span></span></button>`).join('');
+function avisaClave(){const h=$('#hoja'),dia=new Date().toDateString();if(v!=='inicio'||document.querySelector('dialog[open]'))return;const k=(est.claves||[]).find(k=>{try{return localStorage['clave-'+k.cuenta]!==dia}catch{return !avisaClave.ya}});if(!k)return;avisaClave.ya=true;try{localStorage['clave-'+k.cuenta]=dia}catch{}
+  abrirHoja(`<h2>${clave(k).t}</h2><p class="suave">${clave(k).s}</p><p>${k.vencida?'Para volver a buscar canciones':'Para que no se corte'} hay que sacar una clave nueva en Facebook. Son unos 5 minutos en el computador, y los permisos ya están listos de la vez pasada.</p><p class="suave chico">Los videos programados con una canción de Instagram también usan esta clave. El resto sigue igual.</p><div class="fila"><button data-cierra>Más tarde</button><button class="fuerte" data-renueva="${k.cuenta}">Ver los pasos</button></div>`)}
+function renueva(c){mu=null;if(c!==cuenta)$(`#cuentas [data-id="${c}"]`)?.click();hojaFacebook()}
 function hojaFacebook(){abrirHoja(`<h2>Conectar la música de Instagram</h2><p class="suave">Se hace una vez, mejor en el computador, y lo hace quien maneja la página de Facebook de esta cuenta. Lo que ya está conectado sigue igual.</p>
   <ol style="padding-left:22px"><li>Abre el <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noopener">Explorador de la API Graph</a> y, a la derecha, elige la misma app de Meta que ya usaste.</li>
   <li>En <b>Permissions</b> agrega estos:${copia('instagram_basic')}${copia('instagram_content_publish')}${copia('pages_show_list')}${copia('pages_read_engagement')}${copia('business_management')}</li>
@@ -617,7 +622,7 @@ $('#hoja').addEventListener('click',async e=>{if(e.target===$('#hoja'))return ce
     if(d.publicaya){if(!confirm('¿Publicar ahora en Instagram?'))return;b.disabled=true;await api(`${cuenta}/posts/${d.publicaya}/guardar`,{caption:$('#cap1').value});await api(`${cuenta}/posts/${d.publicaya}/publicar`,{});cerrarHoja();decir('Publicando');return await cargar(true)}
     if(d.graba!==undefined){b.disabled=true;return await grabar(+$('#hoja .hoja').dataset.post,[+d.graba])}
     if('grabatodo' in d){const i=+$('#hoja .hoja').dataset.post;b.disabled=true;try{return await grabar(i,conGuion(est.posts.find(p=>p.id===i)))}catch(x){b.disabled=false;throw x}}
-    if('conectaig' in d)return hojaFacebook();
+    if(d.renueva)return renueva(d.renueva);if('conectaig' in d)return hojaFacebook();
     if(d.igtipo){mu.igt=d.igtipo;buscaIg();return hojaCancion(mu.id,false)}
     if('oido' in d){b.disabled=true;est.oido=await api(`${cuenta}/local/oido`,{});return hojaVoz(+$('#hoja .hoja').dataset.post)}
     if('sigue' in d)return gr?.sigue();if('repitegr' in d)return gr?.repite();
@@ -724,7 +729,7 @@ const V={
     :vacio('Empieza con tu contenido','Elige fotos o videos. La app los edita y tú decides qué se publica.',`<button class="fuerte" data-subir>Subir</button>`);
   const hoy=new Date;hoy.setHours(0,0,0,0);const dias=[...Array(7)].map((_,i)=>{const d=new Date(hoy);d.setDate(d.getDate()+i);const x=ap.filter(p=>new Date(p.programado*1000).toDateString()===d.toDateString());
     return `<span class="${i?'':'hoy'}">${d.toLocaleDateString('es',{weekday:'short'}).slice(0,3)}<i>${x[0]?`<img src="${mini(x[0].medios[0].sha)}" alt="">`:''}${x.length>1?`<em>${x.length}</em>`:''}</i>${d.getDate()}</span>`}).join('');
-  return `${!est.entrenada||!ps.length||est.espera.some(x=>x.en_camino)?tarjetaEspera():''}${tarea()}${est.creando?creando(est.creando.carpeta):''}${mazo}${enCurso()}${avisoViejos()}<button class="fila-ir" data-buzon><span><b>Buzón</b><span class="suave chico">${dueno&&est.buzon?cuantas(est.buzon,'mensaje nuevo','mensajes nuevos'):'Ideas, problemas o lo que te gustó'}</span></span></button>${li.length?`<button class="fila-ir" data-ir="agenda"><span><b>${li.length===1?'1 publicación lista':`${li.length} publicaciones listas`}</b><span class="suave chico">Ya es su hora</span></span></button>`:''}
+  return `${avisoClave()}${!est.entrenada||!ps.length||est.espera.some(x=>x.en_camino)?tarjetaEspera():''}${tarea()}${est.creando?creando(est.creando.carpeta):''}${mazo}${enCurso()}${avisoViejos()}<button class="fila-ir" data-buzon><span><b>Buzón</b><span class="suave chico">${dueno&&est.buzon?cuantas(est.buzon,'mensaje nuevo','mensajes nuevos'):'Ideas, problemas o lo que te gustó'}</span></span></button>${li.length?`<button class="fila-ir" data-ir="agenda"><span><b>${li.length===1?'1 publicación lista':`${li.length} publicaciones listas`}</b><span class="suave chico">Ya es su hora</span></span></button>`:''}
   <h2>Próximos 7 días</h2><button class="dias" data-ir="agenda" aria-label="Ver la agenda. ${ap.length} programadas">${dias}</button>
   ${m.videos&&!est.semanal.reel?`<button class="fila-ir" style="margin-top:26px" data-ir="agenda"><span><b>${m.videos===1?'Tienes 1 video sin usar':`Tienes ${m.videos} videos sin usar`}</b><span class="suave chico">Tu semana no incluye reels. Agrégalos aquí</span></span></button>`:''}
   ${est.instagram?'':`<button class="fila-ir" style="margin-top:26px" data-ir="ajustes"><span><b>Conecta tu Instagram</b><span class="suave chico">Mientras tanto puedes compartir a mano</span></span></button>`}
@@ -913,7 +918,7 @@ function pintar(){const uno=v==='revisar'&&est.posts.some(p=>p.id===abierto&&p.e
   const n=est.posts.filter(p=>p.estado==='propuesto').length;let q=$('nav [data-v=revisar] em');if(n){q||$('nav [data-v=revisar]').append(q=document.createElement('em'));q.textContent=n}else q?.remove();
   if((v==='ajustes'&&!ini)||(v==='kpis'&&!inf)){vista.innerHTML=cargandoYa();return}const abiertos=[...vista.querySelectorAll('.paso[open],.guia[open]')].map(x=>x.id);vista.innerHTML=V[v]();abiertos.forEach(i=>document.getElementById(i)?.setAttribute('open',''))}
 let ocupada=false;
-async function cargar(forzar){if(ocupada&&!forzar)return;ocupada=true;try{await traer(forzar)}finally{ocupada=false}}
+async function cargar(forzar){if(ocupada&&!forzar)return;ocupada=true;try{await traer(forzar)}finally{ocupada=false}if(est)avisaClave()}
 async function traer(forzar){
   const pide=v+cuenta,[e,m,i,n,ge,ca,tr,io]=await Promise.all([api(`${cuenta}/estado`),v==='fotos'?api(`${cuenta}/medios`):medios,v==='kpis'?api(`${cuenta}/informe`):inf,v==='ajustes'?api(`${cuenta}/inicio`):ini,v==='ajustes'&&dueno?api('personas'):gente,v==='fotos'||v==='revisar'?api(`${cuenta}/carpetas`):carps,v==='fotos'?api(`${cuenta}/training`):training,v==='fotos'?api(`${cuenta}/donde`):idos]);
   if(version&&e.version!==version)return location.reload();version=e.version;
@@ -1016,7 +1021,7 @@ vista.addEventListener('click',async e=>{
     if(d.nuevas){nuevas=Math.max(1,Math.min(20,nuevas+ +d.nuevas));return pintar()}
     if(d.pideideas){b.disabled=true;await api(`${cuenta}/ideas`,{carpeta:+d.pideideas,n:nuevas});return decir('Quedó en el buzón. Pásaselo a Claude')}
     if(d.iterar){b.disabled=true;await api(`${cuenta}/posts/${d.iterar}/iterar`,{});decir('Pedí otra versión. Quedó en el buzón, para pasárselo a Claude');return await cargar(true)}
-    if('conectaig' in d){mu=null;return hojaFacebook()}if('salemus' in d){await api(`${cuenta}/musica/instagram`,{salir:true});return await cargar(true)}
+    if(d.renueva)return renueva(d.renueva);if('conectaig' in d){mu=null;return hojaFacebook()}if('salemus' in d){await api(`${cuenta}/musica/instagram`,{salir:true});return await cargar(true)}
     if(d.pedircambio)return hojaCambio(+d.pedircambio);
     if(d.etapa){etapaV=d.etapa;return pintar()}
     if(d.textos)return hojaTextos(+d.textos);if(d.portadade)return hojaPortada(+d.portadade);if(d.captionde)return hojaCaption(+d.captionde);if(d.crear)return hojaCrear(+d.crear);
