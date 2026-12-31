@@ -103,6 +103,7 @@ def ciclo(cuenta):
     propuestas.recibir(cuenta)
     propuestas.completar(cuenta)
     llenas = editar_pendientes(cuenta)
+    llenas = propuestas.dar_sonido(cuenta) or llenas
     agenda.vencidos(cuenta)
     subidas.limpiar(cuenta)
     espacio.limpiar(cuenta)
@@ -1660,7 +1661,7 @@ def mini(c, sha):
 
 @app.get("/api/<c>/listo/<path:ruta>")
 def archivo_listo(c, ruta):
-    return send_from_directory(cuenta_de(c).listos, ruta, max_age=86400)
+    return send_from_directory(cuenta_de(c).listos, ruta, max_age=0 if ruta.endswith(".mp4") else 86400)      # a un video se le puede cambiar el sonido
 
 
 @app.get("/")

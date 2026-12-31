@@ -250,7 +250,7 @@ async function api(ruta,datos){
   const j=await r.json().catch(()=>({error:'El servidor no respondió bien'}));
   if(j.entrar){pedirCodigo();throw Error('')}
   if(!r.ok)throw Error(j.error||'Algo falló');return j}
-const url=a=>`/api/${cuenta}/listo/${a}`, mini=s=>`/api/${cuenta}/mini/${s}.jpg`;
+const url=a=>`/api/${cuenta}/listo/${a}${/\.mp4$/.test(a)?'?s=1':''}`, mini=s=>`/api/${cuenta}/mini/${s}.jpg`;
 
 // igual que partir() en motor/estilo_capcut.py: lo destacado entra solo, en la segunda línea, cuando se dice
 function partirC(t,a,b,v){const limpia=x=>{if(!v.signos)x=x.replace(/[.,;:…]+(?=\s|$)/g,'');return (v.minusculas?x.toLowerCase():x).replace(/\s+/g,' ').trim()};let ps=String(t).split('*').map((x,i)=>[limpia(x),i%2===1]).filter(p=>/[\p{L}\p{N}]/u.test(p[0]));if(!ps.length)return [];if(!v.dos)ps=[[ps.map(p=>p[0]).join(' '),false]];

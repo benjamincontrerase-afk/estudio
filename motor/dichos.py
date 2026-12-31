@@ -114,7 +114,7 @@ def de_fondo(cuenta):
     if not oir.listo() or _cola or not (cuenta.dir / "claude" / "catalogo.json").is_file():
         return
     with cuenta.db() as con:
-        ms = con.execute("SELECT sha,archivo FROM medios WHERE tipo='video' AND habla=1 AND sin_original=0 AND estado<>'error' ORDER BY id").fetchall()
+        ms = con.execute("SELECT sha,archivo FROM medios WHERE tipo='video' AND habla=1 AND sin_original=0 AND estado<>'error' ORDER BY (SELECT count(*) FROM posts p WHERE p.estado='propuesto' AND instr(p.receta, medios.sha)>0) DESC, id").fetchall()
     faltan = [(m["sha"], cuenta.originales / m["archivo"]) for m in ms if leer(cuenta, m["sha"]) is None and (cuenta.originales / m["archivo"]).is_file()]
     if faltan:
         pedir(cuenta, faltan[:1], antes=False)

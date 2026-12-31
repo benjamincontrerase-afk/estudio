@@ -204,6 +204,20 @@ def _carpeta(con, x):
     return 0
 
 
+def dar_sonido(cuenta):
+    """Lo ya armado sin sonido lo recupera sin volver a hacerse, uno por vuelta. Tus decisiones no cambian. Devuelve True si quedan."""
+    with cuenta.db() as con:
+        ps = [p for p in con.execute("SELECT id,version,receta FROM posts WHERE estado='propuesto' AND render='listo' AND receta LIKE '%\"externa\"%'").fetchall()
+              if not externa(p).get("final") and not (externa(p)["plan"].get("musica") or {}).get("id")]
+    for p in ps:
+        try:
+            if montaje.con_su_sonido(cuenta, p["id"], p["version"]):
+                return True
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(f"[{cuenta.id}] sonido {p['id']}: {type(e).__name__} {e}")
+    return False
+
+
 def completar(cuenta):
     """Todas las ideas quedan armadas y a la vista. Nada se guarda aparte."""
     quitar_musica_puesta(cuenta)

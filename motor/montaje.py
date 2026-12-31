@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import edicion, estilo_capcut, gustos, ritmo, video
+from . import dichos, edicion, estilo_capcut, gustos, ritmo, video
 
 FPS = 30
 A_LA_VEZ = max(1, min(3, (os.cpu_count() or 2) // 2))
@@ -400,6 +400,76 @@ def escribir_ass(plan, partes, ruta, letra, vista=None):
     ruta.write_text("\n".join(L) + "\n", "utf-8")
 
 
+# ---------- sonido del momento ----------
+def callados(cuenta, cortes):
+    """[True si ese corte va sin su sonido]. Se escucha todo, menos lo que alguien conversa: eso solo entra si la persona lo elige. cortes: [(sha, desde, segundos, sinc)]"""
+    with cuenta.db() as con:
+        habla = {s: con.execute("SELECT habla FROM medios WHERE sha=?", (s,)).fetchone() for s in {c[0] for c in cortes}}
+    sale = []
+    for s, a, dura, sinc in cortes:
+        ps = dichos.leer(cuenta, s, True)
+        if ps is None:      # todavía no se escucha: si parece que hablan, espera
+            sale.append(bool(sinc or not habla[s] or habla[s][0]))
+        else:
+            sale.append(bool(sinc or any(a <= y and x <= a + dura for x, y, _ in dichos.frases(ps))))
+    return sale
+
+
+def _nivela(wav, meta=-23.):
+    """Cada clip al mismo volumen, sin reventar los golpes ni subir de más lo que casi no suena."""
+    with wave.open(str(wav), "rb") as w:
+        pars, m = w.getparams(), np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+    fuerza = float(np.sqrt(np.mean(m * m))) if len(m) else 0
+    if fuerza < 1e-4:
+        return
+    m = m * min(10 ** (meta / 20) / fuerza, 6.)
+    m = np.where(np.abs(m) > .6, np.sign(m) * (.6 + .3 * np.tanh((np.abs(m) - .6) / .3)), m)
+    with wave.open(str(wav), "wb") as w:
+        w.setparams(pars)
+        w.writeframes((m * 32767).astype(np.int16).tobytes())
+
+
+def _suena(ruta, wav, ini, s, v, silencio):
+    """El sonido de un corte, de largo exacto."""
+    ent = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"] if silencio else ["-ss", ini, "-t", f"{s * v + .2:.3f}", "-i", ruta.resolve()]
+    _corre([*ent, "-map", "0:a:0", "-af", (f"atempo={max(.5, min(2, v))}," if v != 1 and not silencio else "") + f"aresample=48000,aformat=channel_layouts=mono,highpass=f=90,afade=t=in:d=0.06,apad,atrim=0:{s:.4f},"
+            f"afade=t=out:st={max(0, s - .08):.3f}:d=0.08", "-c:a", "pcm_s16le", wav])
+    if not silencio:
+        _nivela(wav)
+
+
+def con_su_sonido(cuenta, pid, version):
+    """A un video ya armado le cambia solo la pista de sonido. La imagen no se toca. Devuelve True si cambió."""
+    casa = cuenta.listos / str(pid)
+    listo, r = casa / str(version) / "1.mp4", casa / "linea.json"
+    if not listo.is_file() or not r.is_file():
+        return False
+    x = json.loads(r.read_text("utf-8"))
+    cs = x["cortes"]
+    quietos = callados(cuenta, [(c["s"], c["a"], c["n"] / FPS * c["v"], c.get("sinc")) for c in cs])
+    if x.get("callados") == quietos or x["voces"]:
+        return False
+    with cuenta.db() as con:
+        rutas = {s: cuenta.originales / con.execute("SELECT archivo FROM medios WHERE sha=?", (s,)).fetchone()[0] for s in {c["s"] for c in cs}}
+    con_audio = {s: q.suffix.lower() in (".mp4", ".mov", ".m4v") and video.info(q)["audio"] for s, q in rutas.items()}
+    d = casa / f"sonido_{time.time_ns()}"
+    d.mkdir()
+    try:
+        if any(con_audio[c["s"]] and not k for c, k in zip(cs, quietos)):
+            for i, (c, k) in enumerate(zip(cs, quietos)):
+                _suena(rutas[c["s"]], d / f"a{i}.wav", c["a"], c["n"] / FPS, c["v"], k or not con_audio[c["s"]])
+            (d / "a.txt").write_text("".join(f"file 'a{i}.wav'\n" for i in range(len(cs))), "ascii")
+            _corre(["-i", listo.resolve(), "-f", "concat", "-i", "a.txt", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "aformat=channel_layouts=stereo,apad", "-shortest", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sale.mp4"], cwd=d)
+            (d / "sale.mp4").replace(listo)      # si justo lo están mirando, Windows no deja: queda para la próxima vuelta
+        x["callados"] = quietos
+        tmp = r.with_suffix(".tmp")
+        tmp.write_text(json.dumps(x), "utf-8")
+        tmp.replace(r)
+        return True
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 # ---------- armar ----------
 GUARDADOS = 3 << 30      # cortes ya hechos que se conservan: al cambiar un texto o una toma, el resto no se vuelve a hacer
 
@@ -502,6 +572,9 @@ def armar(cuenta, pid, plan, destino, alta=False):
         listos = cuenta.dir / "cortes"      # solo los de la versión liviana
         listos.mkdir(exist_ok=True)
 
+        quietos = callados(cuenta, [(q["c"]["s"], q["ini"], q["n"] / FPS * q["v"], q["c"].get("sinc")) for q in x["cortes"]])
+        x["callados"] = quietos
+
         def corta(i, q):
             c, dato = q["c"], x["datos"][q["c"]["s"]]
             z, fx, fy = c.get("z") or (1, .5, .5)
@@ -509,8 +582,8 @@ def armar(cuenta, pid, plan, destino, alta=False):
             chico = min(medidas(x["rutas"][c["s"]])) < 700
             f = (f"setpts=(PTS-STARTPTS)/{q['v']},fps={FPS},scale={zw}:{zh}:force_original_aspect_ratio=increase:flags={'lanczos' if alta else 'bilinear'},crop={W}:{H}:(iw-{W})*{fx}:(ih-{H})*{fy},setsar=1"
                  + video.a_normal(dato) + (",unsharp=5:5:0.5" if chico else "") + ",eq=saturation=1.05,tpad=stop_mode=clone:stop_duration=1,format=yuv420p")
-            silencio = c.get("mudo") or c.get("sinc") or not dato["audio"]
-            clave = hashlib.sha1(repr((x["rutas"][c["s"]].name, q["ini"], q["n"], q["v"], f, bool(silencio), 1)).encode()).hexdigest()
+            silencio = quietos[i] or not dato["audio"]
+            clave = hashlib.sha1(repr((x["rutas"][c["s"]].name, q["ini"], q["n"], q["v"], f, bool(silencio), 2)).encode()).hexdigest()
             guardado = [(listos / f"{clave}.mp4", d / f"v{i}.mp4"), (listos / f"{clave}.wav", d / f"a{i}.wav")]
             if not alta and all(a.is_file() for a, _ in guardado):
                 try:
@@ -524,9 +597,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
             _corre(["-ss", q["ini"], "-t", f"{q['n'] / FPS * q['v'] + .3:.3f}", "-i", x["rutas"][c["s"]].resolve(), "-map", "0:v:0", "-vf", f, "-frames:v", q["n"], "-an", *edicion.COLOR, "-c:v", "libx264",
                     "-preset", "veryfast", "-crf", "13" if alta else "19", "-r", FPS, d / f"v{i}.mp4"])
             s = q["n"] / FPS
-            ent = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"] if silencio else ["-ss", q["ini"], "-t", f"{s * q['v'] + .2:.3f}", "-i", x["rutas"][c["s"]].resolve()]
-            _corre([*ent, "-map", "0:a:0", "-af", (f"atempo={max(.5, min(2, q['v']))}," if q["v"] != 1 and not silencio else "") + f"aresample=48000,aformat=channel_layouts=mono,afade=t=in:d=0.03,apad,atrim=0:{s:.4f},"
-                    f"afade=t=out:st={max(0, s - .05):.3f}:d=0.05", "-c:a", "pcm_s16le", d / f"a{i}.wav"])
+            _suena(x["rutas"][c["s"]], d / f"a{i}.wav", q["ini"], s, q["v"], silencio)
             if not alta:
                 for a, b in guardado:
                     shutil.copy(b, a.with_suffix(a.suffix + ".tmp"))
@@ -567,7 +638,15 @@ def armar(cuenta, pid, plan, destino, alta=False):
             mez.append("[mus2]" if x["voces"] else "[mus]")
         elif x["voces"]:
             fil.append("[llave]anullsink")
-        fil.append("".join(mez) + f"amix=inputs={len(mez)}:duration=first:normalize=0" + (",loudnorm=I=-14:TP=-1.5:LRA=11" if suena or x["voces"] or any(not (q["c"].get("mudo") or q["c"].get("sinc")) and x["datos"][q["c"]["s"]]["audio"] for q in x["cortes"]) else "") + ",aresample=48000[a]")      # nivelar un silencio total da números imposibles
+        solo = not x["voces"] and not suena      # sin voz ni música el sonido del momento va adelante, ya nivelado clip por clip
+        if solo:
+            fil[1] = fil[1].replace("volume=0.22", "volume=1")
+        # un poquito de ruido, que no se oye: nivelar un silencio total da números imposibles y el video no se arma
+        ent += [] if solo else ["-f", "lavfi", "-i", "anoisesrc=a=0.003:c=pink:r=48000"]
+        if not solo:
+            fil.append(f"[{n + bool(suena)}:a]aformat=channel_layouts=stereo[piso]")
+            mez.append("[piso]")
+        fil.append("".join(mez) + f"amix=inputs={len(mez)}:duration=first:normalize=0" + ("" if solo else ",loudnorm=I=-14:TP=-1.5:LRA=11") + ",aresample=48000[a]")
         _corre([*ent, "-filter_complex", ";".join(fil), "-map", "[v]", "-map", "[a]", "-t", f"{seg:.3f}", *edicion.COLOR, "-c:v", "libx264", "-preset", "medium" if alta else "veryfast", "-crf", "17" if alta else "22",
                 *(["-maxrate", "18M", "-bufsize", "36M"] if alta else ["-maxrate", "5M", "-bufsize", "10M"]), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sale.mp4"], cwd=d)
         destino.unlink(missing_ok=True)

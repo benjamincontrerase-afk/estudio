@@ -33,7 +33,7 @@ def _firma(cuenta, pid, plan):
 
 def anotar(cuenta, pid, plan, x):
     """Los cortes ya calculados. Volver a calcularlos es mirar cada clip, y eso demora."""
-    d = dict(firma=_firma(cuenta, pid, plan), largos={s: q["segundos"] for s, q in x["datos"].items()}, voces=[i for i, s in x["voces"].items() if s], partes=[q["n"] for q in x["partes"]],
+    d = dict(firma=_firma(cuenta, pid, plan), largos={s: q["segundos"] for s, q in x["datos"].items()}, voces=[i for i, s in x["voces"].items() if s], partes=[q["n"] for q in x["partes"]], **({"callados": x["callados"]} if "callados" in x else {}),
              cortes=[dict(p=q["parte"], s=q["c"]["s"], a=q["ini"], n=q["n"], v=q["v"], z=q["c"].get("z"), mudo=bool(q["c"].get("mudo")), sinc=bool(q["c"].get("sinc"))) for q in x["cortes"]])
     r = cuenta.listos / str(pid) / "linea.json"
     r.parent.mkdir(parents=True, exist_ok=True)
