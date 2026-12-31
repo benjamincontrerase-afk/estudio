@@ -61,11 +61,19 @@ def recibir(cuenta):
         ficha.replace(d / "recibida.json")
 
 
+def _tendencia(t):
+    fuente, vence = _t(t, "fuente", 300), _t(t, "vence", 10)
+    return dict(nombre=_t(t, "nombre", 80), como=_t(t, "como", 400), fuente=fuente if fuente.startswith("https://") else "",
+                vence=vence if re.fullmatch(r"\d{4}-\d\d-\d\d", vence) else "")
+
+
 def _ficha(cuenta, nombre, x):
     plan = _plan(x)
     montaje.preparar(cuenta, plan)
     ex = dict(nombre=nombre, titulo=_t(x, "titulo", 80) or nombre, idea=_t(x, "idea", 400), porque=_t(x, "porque", 600), falta=_t(x, "falta", 600), animo=x.get("animo") if x.get("animo") in musica_libre.ANIMOS else "alegre",
               capcut=re.sub(r"[^\w ]+", "", _t(x, "capcut", 40)) or nombre, entrega=int(x.get("entrega") or 1), pedidos=[], elegida=False, alta=False, plan=plan)
+    if isinstance(x.get("tendencia"), dict):
+        ex["tendencia"] = _tendencia(x["tendencia"])
     return ex
 
 
@@ -117,7 +125,7 @@ def reserva(cuenta):
     d = {}
     de = lambda k: d.setdefault(k, dict(nuevas=0, total=0, quiere=cuantas(cuenta, k), hay=0))
     with cuenta.db() as con:
-        for r in con.execute("SELECT coalesce(carpeta,0) k, count(*) n FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%' GROUP BY 1").fetchall():
+        for r in con.execute("SELECT coalesce(carpeta,0) k, count(*) n FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%' AND receta NOT LIKE '%\"tendencia\": {%' GROUP BY 1").fetchall():
             de(r["k"])["hay"] = r["n"]
         for x, _ in _ideas(cuenta):
             q = de(_carpeta(con, x))
@@ -131,7 +139,8 @@ def completar(cuenta):
     with cuenta.db() as con:
         ps, ideas = {}, {}
         for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%' ORDER BY id DESC").fetchall():
-            ps.setdefault(p["carpeta"] or 0, []).append((p, externa(p)))
+            if not externa(p).get("tendencia"):      # las de tendencia van aparte: vencen, y no le quitan lugar a las tuyas
+                ps.setdefault(p["carpeta"] or 0, []).append((p, externa(p)))
         for x, r in _ideas(cuenta):
             if not x["vista"]:
                 ideas.setdefault(_carpeta(con, x), []).append((x, r))
