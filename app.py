@@ -1320,6 +1320,7 @@ if __name__ == "__main__":
     registrar()
     threading.Thread(target=fondo, daemon=True).start()
     threading.Thread(target=recepcion, daemon=True).start()
+    oir.al_abrir()
     threading.Thread(target=desde_icloud, daemon=True).start()
     threading.Thread(target=servir, args=(publico, tailscale.PUERTO_PUBLICO), daemon=True).start()
     servir(app, tailscale.PUERTO)

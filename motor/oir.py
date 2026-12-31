@@ -76,6 +76,15 @@ def instalar():
     threading.Thread(target=_instalar, daemon=True).start()
 
 
+def al_abrir():
+    """El dueño pidió dejarlo listo: se activa solo la primera vez, sin tocar nada."""
+    if os.name == "nt" and not listo():
+        try:
+            instalar()
+        except ValueError as e:
+            print(f"oído: {e}")
+
+
 def _instalar():
     try:
         CASA.mkdir(exist_ok=True)
@@ -98,6 +107,7 @@ def _instalar():
                 _modelo().unlink()
                 raise OSError("el modelo llegó incompleto")
         BAJANDO.clear()
+        print("oído: listo")
     except (OSError, ValueError, KeyError, StopIteration, zipfile.BadZipFile, subprocess.SubprocessError) as e:
         print(f"oído: {type(e).__name__} {e}")
         BAJANDO.update(error=f"No se pudo activar: {e}. Toca Activar para seguir donde quedó.")
