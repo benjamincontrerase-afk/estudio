@@ -706,8 +706,6 @@ def seguir_sin_ejemplos(c):
 
 @app.post("/api/<c>/vaciar")
 def vaciar_revisar(c):
-    for k in propuestas.reserva(cuenta_de(c)):      # si no, volverían a salir de las ideas guardadas
-        propuestas.poner_cuantas(cuenta_de(c), k, 0)
     return jsonify(n=carpetas.vaciar(cuenta_de(c)))
 
 
@@ -826,18 +824,12 @@ def aplicar_letras(c):
     return jsonify(n=n)
 
 
-@app.post("/api/<c>/cuantas")
-def cuantas_propuestas(c):
+@app.post("/api/<c>/ideas")
+def pedir_ideas(c):
     d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
-    k = carpetas.ver(cuenta, int(d.get("carpeta", 0)))
-    if d.get("pedir"):
-        r = propuestas.reserva(cuenta).get(k["id"], {})
-        faltan = r.get("quiere", 0) - r.get("hay", 0) - r.get("nuevas", 0)
-        if faltan > 0:
-            buzon.dejar(g.persona, cuenta.id, "idea", f"Carpeta {k['nombre']}: quiero {r['quiere']} propuestas a la vez, faltan {faltan} ideas nuevas.", "Revisar")
-    else:
-        propuestas.poner_cuantas(cuenta, k["id"], d.get("n", 3))
-    return jsonify(propuestas.reserva(cuenta))
+    k, n = carpetas.ver(cuenta, int(d.get("carpeta", 0))), max(1, min(20, int(d.get("n", 3))))
+    buzon.dejar(g.persona, cuenta.id, "idea", f"Carpeta {k['nombre']}: quiero {n} {'propuesta nueva' if n == 1 else 'propuestas nuevas'}.", "Revisar")
+    return jsonify(ok=True)
 
 
 @app.post("/api/<c>/variar")
@@ -897,7 +889,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), reserva=propuestas.reserva(cuenta), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
