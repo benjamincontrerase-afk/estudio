@@ -491,8 +491,9 @@ VOLUMEN = dict(bajo=.12, medio=.22, alto=.42)
 def armar(cuenta, pid, plan, destino, alta=False):
     """Deja el video en destino. Devuelve los tiempos usados. La versión liviana va sin texto: la app lo dibuja encima y así se cambia al instante."""
     x, W, H = calcular(cuenta, pid, plan), *((1080, 1920) if alta else (720, 1280))
-    d = destino.parent / ("armando" + destino.stem)
-    shutil.rmtree(d, ignore_errors=True)
+    for viejo in destino.parent.glob(f"armando{destino.stem}*"):      # de un armado que se cortó al cerrar la app
+        shutil.rmtree(viejo, ignore_errors=True)
+    d = destino.parent / f"armando{destino.stem}_{time.time_ns()}"      # nombre propio: la anterior puede seguir tomada un rato
     d.mkdir(parents=True)
     anda = lambda t, va: avanza((cuenta.id, pid), t, va, round(len(x['cortes']) * (2.7 if alta else 1.6), 1))
     try:
