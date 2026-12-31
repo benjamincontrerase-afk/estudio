@@ -21,7 +21,7 @@ def semanal(cuenta):
     if elegido:
         return {f: int(elegido.get(f, 0)) for f in MINIMO}
     with cuenta.db() as con:
-        n = dict(con.execute("SELECT tipo, count(*) FROM medios WHERE estado<>'error' GROUP BY tipo").fetchall())
+        n = dict(con.execute("SELECT tipo, count(*) FROM medios WHERE estado NOT IN ('error','mapa') GROUP BY tipo").fetchall())
     if n.get("video", 0) > n.get("foto", 0):      # cuenta de videos: el reel manda
         return dict(carrusel=2 if n.get("foto", 0) >= MINIMO["carrusel"] else 0, reel=5, historia=0)
     return {f: min(TOPE[f], 7 * sum(h["formato"] == f for h in cuenta.perfil["horarios"])) for f in MINIMO}
@@ -82,6 +82,18 @@ def juntar(videos):
     return sorted(sorted(grupo, key=lambda v: -v["calidad"])[:8], key=lambda v: v["tomada"])
 
 
+def _variado(fotos, n):
+    """Las mejores que además se vean distintas entre sí. Vienen ordenadas de mejor a peor."""
+    lejos = lambda a, b: min((int(a["huella"] or "0", 16) ^ int(b["huella"] or "0", 16)).bit_count(), 256 if abs((a["tomada"] or 0) - (b["tomada"] or 0)) > 40 else 60)
+    van, resto = [], list(fotos)
+    for minimo in (95, 70, 45, -1):
+        for f in list(resto):
+            if len(van) < n and all(lejos(f, v) > minimo for v in van):
+                van.append(f)
+                resto.remove(f)
+    return van
+
+
 def _elegir(cuenta, con, formato, carpeta=0):
     if formato == "reel":
         videos = _libres(con, "video", carpeta)
@@ -96,7 +108,7 @@ def _elegir(cuenta, con, formato, carpeta=0):
     aptos = {k: g for k, g in grupos.items() if len(g) >= min(MINIMO[formato], n)}
     if not aptos and formato != "historia":     # fotos sueltas de distintos días: una selección variada
         todas = sorted((f for g in grupos.values() for f in g), key=lambda f: (f["rechazos"], -f["calidad"]))
-        return [f["id"] for f in todas[:n]] if len(todas) >= min(MINIMO[formato], n) else []
+        return [f["id"] for f in _variado(todas, n)] if len(todas) >= min(MINIMO[formato], n) else []
     if not aptos and formato == "historia":      # sin fotos, un clip sirve; los hablados se guardan para reels
         clips = [v for v in _libres(con, "video", carpeta) if not v["habla"]]
         return [clips[-1]["id"]] if len(clips) > 3 else []
@@ -106,7 +118,7 @@ def _elegir(cuenta, con, formato, carpeta=0):
     aptos = {k: g for k, g in aptos.items() if g[0]["rechazos"] == menos}
     grupo = aptos[aprendizaje.elegir_tema(con, list(aptos))]
     # Las historias usan lo más modesto: lo mejor se guarda para el feed.
-    return [grupo[-1]["id"]] if formato == "historia" else [f["id"] for f in grupo[:n]]
+    return [grupo[-1]["id"]] if formato == "historia" else [f["id"] for f in _variado(grupo, n)]
 
 
 def _turno_de_carpetas(cuenta, con):
@@ -222,7 +234,7 @@ def material(cuenta):
     s = semanal(cuenta)
     with cuenta.db() as con:
         libres, videos = len(_libres(con, "foto", None)), _libres(con, "video", None)
-        total = con.execute("SELECT count(*) FROM medios WHERE estado<>'error'").fetchone()[0]
+        total = con.execute("SELECT count(*) FROM medios WHERE estado NOT IN ('error','mapa')").fetchone()[0]
         uso = dict(con.execute("SELECT CASE WHEN p.estado='publicado' THEN 'publicados' ELSE 'en_uso' END, count(*) FROM post_medios x"
                                " JOIN posts p ON p.id=x.post_id GROUP BY 1").fetchall())
     n_reels = reels_posibles(videos)

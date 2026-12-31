@@ -105,7 +105,7 @@ def viejos(cuenta):
     """Lo que lleva mucho tiempo aquí y no está en ninguna publicación."""
     with cuenta.db() as con:
         return [dict(r) for r in con.execute(
-            "SELECT id,sha,tipo,archivo,segundos FROM medios m WHERE estado<>'error' AND creada<?"
+            "SELECT id,sha,tipo,archivo,segundos FROM medios m WHERE estado NOT IN ('error','mapa') AND creada<?"
             " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id) ORDER BY creada LIMIT 600", (time.time() - VIEJO * 86400,))]
 
 

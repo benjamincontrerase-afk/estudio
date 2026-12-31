@@ -22,6 +22,25 @@ def _catalogo(d):
         return set()
 
 
+def _rafagas(ms):
+    """De muchas fotos iguales, solo las 3 mejores. Las demás quedan anotadas junto a la primera, por si hacen falta."""
+    grupos = []
+    for m in ms:
+        a = grupos and grupos[-1][-1]
+        t = a and (m["tomada"] or 0) - (a["tomada"] or 0)
+        if a and a["carpeta"] == m["carpeta"] and a["tomada"] and (t <= 15 or t <= 600 and (int(a["huella"] or "0", 16) ^ int(m["huella"] or "0", 16)).bit_count() <= 85):
+            grupos[-1].append(m)
+        else:
+            grupos.append([m])
+    van = []
+    for g in grupos:
+        mejores = sorted(g, key=lambda m: -(m["calidad"] or 0))[:3]
+        mejores.sort(key=lambda m: m["tomada"] or 0)
+        mejores[0]["otras"] = [m["sha"] for m in g if m not in mejores]
+        van += mejores
+    return van
+
+
 def _fila(m, ruta, letra, n):
     fila = Image.new("RGB", (6 * (ANCHO + 6) + 70, ALTO + 26), "#111")
     p = ImageDraw.Draw(fila)
@@ -51,6 +70,11 @@ def preparar(cuenta):
     d = cuenta.dir / "claude"
     casa = d / "mirar"
     vistos, puestos = _catalogo(d), set()
+    try:      # {sha: la que se mostró en su lugar}
+        iguales = json.loads((d / "iguales.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        iguales = {}
+    vistos |= set(iguales)
     for r in casa.glob("hoja*.json") if casa.is_dir() else ():
         try:
             suyos = {x["sha"] for x in json.loads(r.read_text("utf-8"))}
@@ -61,12 +85,14 @@ def preparar(cuenta):
             r.unlink(missing_ok=True)
         puestos |= suyos
     with cuenta.db() as con:
-        ms = [dict(m) for m in con.execute("SELECT m.sha,m.tipo,m.archivo,m.nombre,m.segundos,m.habla,m.tomada,m.creada,m.animal,m.lugar,m.carpeta,c.nombre AS donde,c.nota,c.tipo AS clase FROM medios m LEFT JOIN carpetas c ON c.id=m.carpeta"
+        ms = [dict(m) for m in con.execute("SELECT m.sha,m.tipo,m.archivo,m.nombre,m.segundos,m.habla,m.tomada,m.creada,m.huella,m.calidad,m.animal,m.lugar,m.carpeta,c.nombre AS donde,c.nota,c.tipo AS clase FROM medios m LEFT JOIN carpetas c ON c.id=m.carpeta"
                                            " WHERE m.estado='disponible' ORDER BY m.carpeta,m.tipo,m.tomada,m.id")]
     faltan = [m for m in ms if m["sha"] not in vistos | puestos and m["sha"] not in _error and (m["tipo"] == "foto" or m["segundos"]) and (cuenta.originales / m["archivo"]).is_file()]
     if not faltan or time.time() - max(m["creada"] or 0 for m in faltan) < 180:      # todavía están llegando
         return False
     grupo = [m for m in faltan if (m["carpeta"], m["tipo"]) == (faltan[0]["carpeta"], faltan[0]["tipo"])]
+    if grupo[0]["tipo"] == "foto":
+        grupo = _rafagas(grupo)
     fotos_, grupo = grupo[0]["tipo"] == "foto", grupo[:POR_HOJA * POR_FILA if grupo[0]["tipo"] == "foto" else POR_HOJA]
     casa.mkdir(parents=True, exist_ok=True)
     if not (d / "catalogo.json").is_file():
@@ -86,7 +112,9 @@ def preparar(cuenta):
             _error[m["sha"]] = 1
             print(f"[{cuenta.id}] vista {m['sha'][:8]}: {type(e).__name__} {e}")
             continue
-        ficha.append(dict(n=len(ficha) + 1, sha=m["sha"], tipo=m["tipo"], clip=str(m["nombre"] or "").rsplit(".", 1)[0], segundos=round(m["segundos"], 1) if m["tipo"] == "video" else montaje.FOTO, habla=bool(m["habla"]),
+        if m.get("otras"):
+            iguales |= {s: m["sha"] for s in m["otras"]}
+        ficha.append(dict(iguales=len(m.get("otras") or ()), n=len(ficha) + 1, sha=m["sha"], tipo=m["tipo"], clip=str(m["nombre"] or "").rsplit(".", 1)[0], segundos=round(m["segundos"], 1) if m["tipo"] == "video" else montaje.FOTO, habla=bool(m["habla"]),
                           carpeta=m["donde"] or "General", busca=m["nota"] or "", animal=m["animal"] or "", lugar=m["lugar"] or "", tomada=time.strftime("%Y-%m-%d %H:%M", time.localtime(m["tomada"])) if m["tomada"] else ""))
     filas += [_fila_fotos(sueltas[k:k + POR_FILA], letra) for k in range(0, len(sueltas), POR_FILA)]
     if filas:
@@ -97,6 +125,8 @@ def preparar(cuenta):
             y += f.height + 8
         nombre = f"hoja{int(time.time())}"
         hoja.save(casa / f"{nombre}.jpg", quality=80)
+        if fotos_:
+            (d / "iguales.json").write_text(json.dumps(iguales), "utf-8")
         (casa / f"{nombre}.json").write_text(json.dumps(ficha, ensure_ascii=False, indent=1), "utf-8")
     sigue = estilo_capcut.sigue(cuenta)
     if sigue:

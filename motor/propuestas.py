@@ -11,7 +11,7 @@ import time
 
 from PIL import Image
 
-from . import albumes, buzon, capcut, carpetas, corrige, dichos, estilo_capcut, gustos, instagram, montaje, musica_libre, oir, previsto, ritmo, video
+from . import albumes, buzon, capcut, carpetas, corrige, dichos, estilo_capcut, gustos, instagram, mapas, montaje, musica_libre, oir, previsto, ritmo, video
 
 SOLO_LECTURA = ("normal", "edicion", "clips", "receta", "version", "quitar", "redactar", "nota", "especie")
 
@@ -42,6 +42,9 @@ def _plan(x):
             raise ValueError("una parte no tiene cortes")
         partes.append(dict(titulo=_t(q, "titulo", 60), guion=_t(q, "guion", 600), cortes=cortes, min=float(q.get("min") or 0),
                            rotulo=[str(r)[:40] for r in (q.get("rotulo") or [])[:3]], alto=int(q.get("alto") or 430), rotulo_dura=float(q.get("rotulo_dura") or 2.6)))
+        v = q.get("voz_idea")
+        if isinstance(v, dict) and _t(v, "dice", 400):      # dónde quedaría bien su voz: la persona decide
+            partes[-1]["voz_idea"] = dict(dice=_t(v, "dice", 400), porque=_t(v, "porque", 200))
         if q.get("voz") in ("off", "nada"):
             partes[-1]["voz"] = q["voz"]
         elif q.get("voz") == "clip":
@@ -56,7 +59,7 @@ def _plan(x):
 
 def recibir(cuenta):
     base = cuenta.dir / "propuestas"
-    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json")]:      # las que una versión anterior no sabría leer
+    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json")]:      # las que una versión anterior no sabría leer
         r.replace(r.with_name("propuesta.json"))
     buzon.desde_claude(cuenta)
     if not base.is_dir():
@@ -98,6 +101,7 @@ def _tendencia(t):
 
 
 def _ficha(cuenta, nombre, x):
+    mapas.poner(cuenta, x)
     plan = _plan(x)
     montaje.preparar(cuenta, plan)
     usos = [c["s"] for q in plan["partes"] for c in q["cortes"]]
@@ -204,7 +208,7 @@ def completar(cuenta):
 def _poner(con, ex, caption, tapa):
     """Crea la propuesta. Un clip basta para la portada: así los demás quedan libres para otras."""
     shas = list(dict.fromkeys([tapa, *(c["s"] for q in ex["plan"]["partes"] for c in q["cortes"])]))
-    m = next((r for s in shas if s for r in con.execute("SELECT id,carpeta FROM medios m WHERE sha=? AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", (s,))), None)
+    m = next((r for s in shas if s for r in con.execute("SELECT id,carpeta FROM medios m WHERE sha=? AND estado<>'mapa' AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", (s,))), None)
     if not m:
         raise ValueError("ninguno de sus clips está libre")
     pid = con.execute("INSERT INTO posts(formato,estado,carpeta,gancho,caption,render,receta,tocado,ia) VALUES('reel','propuesto',?,?,?,'pendiente',?,1,1)",
@@ -327,7 +331,7 @@ def _elige(q, frases, usadas):
 def fuente(cuenta, ex, d):
     """De dónde sale la voz: off, clip o nada. Para todo el video, o para una parte."""
     ps, modo = ex["plan"]["partes"], d.get("modo")
-    if modo not in ("off", "clip", "nada"):
+    if modo not in ("off", "clip", "nada", "idea"):
         raise ValueError("Elige de dónde sale la voz")
     cuales = range(len(ps)) if d.get("parte") is None else [int(d["parte"])]
     if any(not 0 <= i < len(ps) for i in cuales):
@@ -359,8 +363,14 @@ def fuente(cuenta, ex, d):
     else:
         for i in cuales:
             _a_borrador(ps[i])
-            if modo == "nada":
+            v = ps[i].get("voz_idea")
+            if modo == "idea" and v:      # lo que se lee es más largo que el texto que iba en pantalla
+                v.setdefault("antes", ps[i]["guion"])
+                ps[i]["guion"] = v["dice"]
+            elif modo == "nada" or modo == "idea":
                 ps[i]["voz"] = "nada"
+                if v and v.get("antes") and ps[i]["guion"] == v["dice"]:
+                    ps[i]["guion"] = v.pop("antes")
     ex["voz_cambio"], ex["textos_ok"] = True, False
 
 
