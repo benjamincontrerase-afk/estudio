@@ -512,7 +512,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
             mez.append("[mus2]" if x["voces"] else "[mus]")
         elif x["voces"]:
             fil.append("[llave]anullsink")
-        fil.append("".join(mez) + f"amix=inputs={len(mez)}:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]")
+        fil.append("".join(mez) + f"amix=inputs={len(mez)}:duration=first:normalize=0" + (",loudnorm=I=-14:TP=-1.5:LRA=11" if suena or x["voces"] or any(not (q["c"].get("mudo") or q["c"].get("sinc")) and x["datos"][q["c"]["s"]]["audio"] for q in x["cortes"]) else "") + ",aresample=48000[a]")      # nivelar un silencio total da números imposibles
         _corre([*ent, "-filter_complex", ";".join(fil), "-map", "[v]", "-map", "[a]", "-t", f"{seg:.3f}", *edicion.COLOR, "-c:v", "libx264", "-preset", "medium" if alta else "veryfast", "-crf", "18" if alta else "25",
                 *(["-maxrate", "14M", "-bufsize", "28M"] if alta else ["-maxrate", "3M", "-bufsize", "6M"]), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sale.mp4"], cwd=d)
         destino.unlink(missing_ok=True)
