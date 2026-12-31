@@ -38,17 +38,18 @@ CREATE TABLE IF NOT EXISTS albumes(
 CREATE TABLE IF NOT EXISTS subidas(
   clave TEXT PRIMARY KEY, nombre TEXT, tam INTEGER, carpeta INTEGER DEFAULT 0, referencia INTEGER DEFAULT 0,
   estado TEXT, sha TEXT DEFAULT '', creada REAL, movida REAL);
+CREATE TABLE IF NOT EXISTS mirado(sha TEXT, modelo TEXT, datos TEXT, PRIMARY KEY(sha, modelo));
 CREATE TABLE IF NOT EXISTS metricas(post_id INTEGER, medida REAL, datos TEXT);  -- post_id NULL = seguidores
 """
 
 COLUMNAS = dict(angulo="TEXT DEFAULT ''", ig_id="TEXT DEFAULT ''", enlace="TEXT DEFAULT ''", contenedor="TEXT DEFAULT ''",
                 intentos="INTEGER DEFAULT 0", reintentar="REAL DEFAULT 0", pedido="INTEGER DEFAULT 0",
                 ia="INTEGER DEFAULT 0", tocado="INTEGER DEFAULT 0", edicion="TEXT DEFAULT ''", receta="TEXT DEFAULT ''", nota="TEXT DEFAULT ''", carpeta="INTEGER DEFAULT 0",
-                motivo="TEXT DEFAULT ''", prueba="TEXT DEFAULT ''")      # reel de prueba: MANUAL | SS_PERFORMANCE | compartido
+                previsto="TEXT DEFAULT ''", motivo="TEXT DEFAULT ''", prueba="TEXT DEFAULT ''")      # reel de prueba: MANUAL | SS_PERFORMANCE | compartido
 
 DE_ALBUMES = dict(sin_archivo="INTEGER DEFAULT 0", cambio="REAL DEFAULT 0", detalle="TEXT DEFAULT ''")
-DE_CARPETAS = dict(marca="TEXT DEFAULT ''")
-DE_SUBIDAS = dict(hay="INTEGER DEFAULT 0")
+DE_CARPETAS = dict(marca="TEXT DEFAULT ''", brief="TEXT DEFAULT ''")
+DE_SUBIDAS = dict(hay="INTEGER DEFAULT 0", origen="INTEGER")
 DE_MEDIOS = dict(lat="REAL", lon="REAL", lugar="TEXT", gps="INTEGER DEFAULT 0", animal="TEXT DEFAULT ''", segundos="REAL", habla="INTEGER", carpeta="INTEGER DEFAULT 0", retenido="INTEGER DEFAULT 0", sin_original="INTEGER DEFAULT 0")
 
 

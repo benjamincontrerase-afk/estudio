@@ -2,6 +2,7 @@
 
 La carpeta 0 es la general y siempre existe; su estilo es el de toda la cuenta y sirve de respaldo a las demás.
 """
+import json
 import os
 import shutil
 
@@ -41,14 +42,14 @@ def estilos(cuenta, carpeta):
 
 
 def general(cuenta):
-    return dict(id=0, nombre="General", tipo="", nota="", marca="", auto=int(instagram.ajustes(cuenta).get("general_auto", True)))
+    return dict(id=0, nombre="General", tipo="", nota="", marca="", brief="", auto=int(instagram.ajustes(cuenta).get("general_auto", True)))
 
 
 def ver(cuenta, id_):
     if not id_:
         return general(cuenta)
     if id_ in TIPO_DE:
-        return dict(id=id_, nombre=TIPOS[TIPO_DE[id_]], tipo=TIPO_DE[id_], nota="", marca="", auto=0)
+        return dict(id=id_, nombre=TIPOS[TIPO_DE[id_]], tipo=TIPO_DE[id_], nota="", marca="", brief="", auto=0)
     with cuenta.db() as con:
         r = con.execute("SELECT * FROM carpetas WHERE id=? AND archivada=0", (id_,)).fetchone()
     if not r:
@@ -64,7 +65,7 @@ def ids(cuenta):
 def lista(cuenta):
     with cuenta.db() as con:
         todas = [general(cuenta)] + [
-            dict(r) for r in con.execute("SELECT id,nombre,tipo,nota,marca,auto FROM carpetas WHERE archivada=0 ORDER BY id DESC")]
+            dict(r) for r in con.execute("SELECT id,nombre,tipo,nota,marca,brief,auto FROM carpetas WHERE archivada=0 ORDER BY id DESC")]
         for c in todas:
             c["libres"] = con.execute("SELECT count(*) FROM medios m WHERE carpeta=? AND estado='disponible'"
                                       " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", (c["id"],)).fetchone()[0]
@@ -72,7 +73,9 @@ def lista(cuenta):
             c["tapas"] = [r[0] for r in con.execute("SELECT sha FROM medios WHERE carpeta=? AND estado NOT IN ('error','borrosa') ORDER BY id DESC LIMIT 1", (c["id"],))]
     for c in todas:
         a = ambito(cuenta, c["id"])
-        c["tipo_nombre"] = TIPOS.get(c["tipo"], "")
+        c["tipo_nombre"], c["brief"] = TIPOS.get(c["tipo"], ""), json.loads(c["brief"] or "{}")
+        for g in c["brief"].get("guias", []):      # a la pantalla va el comienzo, no el documento entero
+            g["largo"], g["texto"] = len(g["texto"]), g["texto"][:160]
         c["ejemplos"] = muestras.ejemplos(a)
         c["videos_ref"], c["fotos_ref"] = muestras.resumen(a), dict(n=(estilo.leer(a) or {}).get("n", 0), **muestras.fotos(a))
     return todas
@@ -210,7 +213,7 @@ def a_training(cuenta, ids, k):
     """Pasa material ya cargado a los ejemplos: sale de lo que se edita y se estudia como un video terminado."""
     destino = muestras.carpeta(ambito(cuenta, k))
     with cuenta.db() as con:
-        filas = con.execute(f"SELECT id,sha,archivo,nombre FROM medios m WHERE id IN ({','.join('?' * len(ids))}) AND estado<>'error'"
+        filas = con.execute(f"SELECT id,sha,archivo,nombre,carpeta FROM medios m WHERE id IN ({','.join('?' * len(ids))}) AND estado<>'error'"
                             " AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", ids).fetchall()
     van = []
     for m in filas:
@@ -222,6 +225,8 @@ def a_training(cuenta, ids, k):
         shutil.copy2(origen, parcial)
         os.utime(parcial)
         subidas.anotar(cuenta, clave, m["nombre"] or "Video", origen.stat().st_size, k, True, "recibido")
+        with cuenta.db() as con:
+            con.execute("UPDATE subidas SET origen=? WHERE clave=?", (m["carpeta"], clave))
         parcial.replace(destino / f"{clave}{origen.suffix}")      # recién aquí lo ve quien aprende
         van.append(m["id"])
     borrar(cuenta, van)
@@ -253,7 +258,10 @@ def duplicar(cuenta, id_):
     k = ver(cuenta, id_)
     if id_ <= 0:
         raise ValueError("Esa carpeta no se duplica")
-    return crear(cuenta, f"{k['nombre'][:43]} copia", k["tipo"], k["nota"], k["marca"])
+    n = crear(cuenta, f"{k['nombre'][:43]} copia", k["tipo"], k["nota"], k["marca"])
+    with cuenta.db() as con:
+        con.execute("UPDATE carpetas SET brief=? WHERE id=?", (k["brief"], n))
+    return n
 
 
 def eliminar(cuenta, id_, con_archivos):
@@ -277,3 +285,47 @@ def rechazos(con, carpeta=None, n=8):
     """Los últimos "no va" con su motivo: primero los de esta carpeta."""
     return [f"{r[0]}: {r[1]}" for r in con.execute(
         "SELECT formato, motivo FROM posts WHERE estado='rechazado' AND motivo<>'' ORDER BY carpeta IS ? DESC, id DESC LIMIT ?", (carpeta, n))]
+
+
+def donde_esta(cuenta):
+    """Lo que ya no se ve en su carpeta: pasó a Training, o vino de un álbum y no está en el PC."""
+    en, salen, hechos = {}, [], set()
+    for k in [0, *TIPO_DE, *ids(cuenta)[1:]]:
+        a = ambito(cuenta, k)
+        for e in muestras.ejemplos(a):
+            en[e["id"]] = (k, e)
+        for r in muestras.carpeta(a).iterdir():      # todavía se está estudiando
+            if r.suffix != ".parcial":
+                en.setdefault(r.stem, (k, dict(id=r.stem, tipo="video", nombre="", segundos=None, tapa=False)))
+    with cuenta.db() as con:
+        shas = {r[0] for r in con.execute("SELECT sha FROM medios")}
+        filas = [dict(r) for r in con.execute("SELECT clave,nombre,carpeta,referencia,estado,sha,origen FROM subidas WHERE clave LIKE 'i%' OR origen IS NOT NULL")]
+        vivos = {r[0] for r in con.execute("SELECT carpeta FROM albumes")}
+        archivadas = {r[0] for r in con.execute("SELECT id FROM carpetas WHERE archivada=1")}
+    va = lambda k, e, casa: dict(carpeta=casa, donde=TIPOS[TIPO_DE[k]] if k in TIPO_DE else "Por repartir", k=k, id=e["id"], tapa=e["tapa"], tipo=e["tipo"],
+                                 segundos=e.get("segundos"), nombre=e.get("nombre", ""), falta=False)
+    casa_de = {}
+    for f in filas:
+        if f["origen"] is not None:
+            casa_de[f["clave"]] = f["origen"]
+        elif f["sha"]:
+            casa_de.setdefault("t" + f["sha"][:31], f["carpeta"])
+    for id_, (k, e) in en.items():
+        if id_.startswith("t"):
+            casa = casa_de.get(id_, 0)
+            salen.append(va(k, e, 0 if casa in archivadas else casa))
+            hechos.add(id_)
+    for f in filas:
+        if not f["clave"].startswith("i") or f["estado"] in ("subiendo", "recibido", "revisando") or f["clave"] in en or f["sha"] in shas or f["sha"] and "t" + f["sha"][:31] in en:
+            continue
+        salen.append(dict(carpeta=0 if f["carpeta"] in archivadas else max(0, f["carpeta"]), donde="No está en el PC", id=f["clave"], tapa=False, tipo="video", segundos=None,
+                          nombre=f["nombre"] or "", falta=True, se_puede=f["carpeta"] in vivos or bool(vivos)))
+    return salen
+
+
+def recuperar(cuenta, claves):
+    """Olvida que ya se habían bajado: el álbum los trae otra vez."""
+    with cuenta.db() as con:
+        if not con.execute("SELECT 1 FROM albumes").fetchone():
+            raise ValueError("Ese álbum ya no está conectado. Conéctalo de nuevo y vuelven a bajar.")
+        con.executemany("DELETE FROM subidas WHERE clave=? AND clave LIKE 'i%'", [(str(x),) for x in claves])

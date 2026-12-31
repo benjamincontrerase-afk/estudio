@@ -1,6 +1,7 @@
 """Mide cómo editas tus videos: ritmo de cortes, transiciones, duración y color. Guarda una copia liviana de cada ejemplo."""
 import io
 import json
+import shutil
 import subprocess
 import threading
 import time
@@ -110,8 +111,12 @@ def procesar(cuenta):
                 else:
                     d["malos"] += 1
                 _guardar(cuenta, d)
-                ruta.unlink(missing_ok=True)
-                subidas.marcar(cuenta, ruta.stem, "aprendido" if m else "error")
+                if m:
+                    ruta.unlink(missing_ok=True)
+                    subidas.marcar(cuenta, ruta.stem, "aprendido")
+                else:      # no se pudo leer: nunca se pierde, vuelve a la carpeta de donde salió
+                    subidas.marcar(cuenta, ruta.stem, "recibido")
+                    shutil.move(str(ruta), str(cuenta.entrada / f"subida-{ruta.stem}-c{subidas.origen_de(cuenta, ruta.stem)}-{ruta.name}"))
                 hubo = True
     if hubo:
         f = _leer(cuenta)["fotos"]

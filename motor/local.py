@@ -23,7 +23,7 @@ MODELOS = {"gemma4:e2b": dict(nombre="Gemma 4 E2B", hace="Ve y escucha", oye=Tru
            "qwen3-vl:4b-instruct": dict(nombre="Qwen3-VL 4B", hace="Solo ve, con más detalle", oye=False, gb=4, ram=7)}
 CUADROS, FRASES = 10, 14        # tope de la prueba, para que no tome horas
 _sin_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # es este mismo PC: nunca por un proxy
-_equipo, BAJANDO, PROBANDO = {}, {}, {}
+_equipo, BAJANDO, PROBANDO, INSTALANDO = {}, {}, {}, {}
 
 
 class SinModelo(RuntimeError):
@@ -79,9 +79,56 @@ def estado(cuenta):
     except (SinModelo, ValueError, KeyError):
         tiene, abierto = [], False
     e = equipo()
-    return dict(equipo=e, abierto=abierto, recomendado=recomendado(), bajando=dict(BAJANDO), probando=PROBANDO.get(cuenta.id), prueba=leer(cuenta),
+    return dict(equipo=e, abierto=abierto, recomendado=recomendado(), bajando=dict(BAJANDO), instalando=dict(INSTALANDO), auto=bool(shutil.which("winget")), probando=PROBANDO.get(cuenta.id), prueba=leer(cuenta),
                 modelos=[dict(id=k, nombre=m["nombre"], hace=m["hace"], gb=m["gb"], listo=k in tiene, justo=bool(e["ram"]) and e["ram"] < m["ram"])
                          for k, m in MODELOS.items()])
+
+
+def _abierto():
+    try:
+        _http("/api/version", espera=2).close()
+        return True
+    except SinModelo:
+        return False
+
+
+def instalar():
+    """Un solo toque: instala Ollama con el instalador de Windows, lo abre y descarga el modelo recomendado."""
+    if INSTALANDO and not INSTALANDO.get("error") or BAJANDO and not BAJANDO.get("error"):
+        raise ValueError("Ya se está instalando")
+    if not _abierto() and not shutil.which("winget"):
+        raise ValueError("Este PC no trae el instalador automático. Descarga Ollama a mano con el enlace.")
+    INSTALANDO.clear()
+    INSTALANDO.update(paso="Instalando Ollama")
+    threading.Thread(target=_instalar, daemon=True).start()
+
+
+def _instalar():
+    try:
+        if not _abierto():
+            r = subprocess.run(["winget", "install", "--id", "Ollama.Ollama", "-e", "--source", "winget", "--silent", "--disable-interactivity",
+                                "--accept-source-agreements", "--accept-package-agreements"], capture_output=True, timeout=3600, creationflags=video.VENTANA)
+            INSTALANDO["paso"] = "Abriendo Ollama"
+            app = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama app.exe")
+            for i in range(40):
+                if _abierto():
+                    break
+                if i == 5 and os.path.isfile(app):
+                    subprocess.Popen([app], creationflags=video.VENTANA)
+                time.sleep(3)
+            else:
+                print(f"winget terminó con {r.returncode}")
+                raise SinModelo("Ollama no quedó abierto. En el PC, descárgalo con el enlace e instálalo a mano.")
+        INSTALANDO.clear()
+        with _http("/api/tags") as r:
+            tiene = [m["name"] for m in json.load(r).get("models", [])]
+        if not any(m in tiene for m in MODELOS):
+            descargar(recomendado())
+    except (SinModelo, ValueError) as e:
+        INSTALANDO.update(error=str(e))
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"instalar Ollama: {type(e).__name__}")
+        INSTALANDO.update(error="No se pudo instalar solo. En el PC, descárgalo con el enlace.")
 
 
 def descargar(modelo):

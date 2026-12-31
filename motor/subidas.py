@@ -87,3 +87,9 @@ def limpiar(cuenta, todo=False):
     for r in _llegando(cuenta).glob("*.parcial"):
         if r.stat().st_mtime < viejo:
             r.unlink(missing_ok=True)
+
+
+def origen_de(cuenta, clave):
+    with cuenta.db() as con:
+        r = con.execute("SELECT origen FROM subidas WHERE clave=?", (clave,)).fetchone()
+    return max(0, r[0] or 0) if r else 0

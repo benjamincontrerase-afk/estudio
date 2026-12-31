@@ -93,9 +93,93 @@ def de(m, ms):
         haria.append("Dale a la gente un motivo para mandárselo a alguien: una sorpresa, un dato útil o “mándaselo a quien siempre…”.")
     if not haria:
         haria.append("Rindió como siempre. En el próximo cambia una sola cosa, la apertura o la duración, y así sabrás qué influye.")
-    return dict(score=puntos, nivel="alto" if puntos >= 62 else "bajo" if puntos < 40 else "normal", nuevo=time.time() - m["publicado"] < 2 * kpis.DIA,
+    es = etapas(m, r, filas, pares)
+    parecidos = sorted(pares, key=lambda x: -_rinde(x, normal))
+    return dict(etapas=es, veredicto=veredicto(es, puntos), patrones=patrones(ms, m), modelo=parecidos[0]["id"] if _rinde(parecidos[0], normal) > _rinde(m, normal) else "",
+                score=puntos, nivel="alto" if puntos >= 62 else "bajo" if puntos < 40 else "normal", nuevo=time.time() - m["publicado"] < 2 * kpis.DIA,
                 filas=[{k: f[k] for k in ("nombre", "valor", "normal")} | dict(va="sube" if f["r"] >= 1.15 else "baja" if f["r"] <= .87 else "") for f in filas],
                 porque=porque, pistas=pistas[:2], haria=haria[:3], comparado=len(pares))
+
+
+def _seg(x):
+    return f"{kpis._coma(x)} segundos"
+
+
+RASGOS = (("Duración", lambda m: m["video"].get("segundos"), lambda v: f"{round(v)} segundos"),
+          ("Primera toma", lambda m: m["video"].get("primera"), _seg),
+          ("Cambio de toma", lambda m: m["video"].get("toma") if m["video"].get("tomas", 1) > 1 else None, lambda v: f"cada {_seg(v)}"))
+DICHOS = (("Habla a cámara", lambda m: m["video"].get("habla") if m.get("video") else None), ("Parte con una pregunta", lambda m: "?" in (m.get("caption") or "").split("\n")[0]),
+          ("Número en la primera línea", lambda m: any(x.isdigit() for x in (m.get("caption") or "").split("\n")[0])))
+
+
+def patrones(ms, m=None):
+    """En qué se diferencian los que mejor rinden de los que peor. Con m, además a cuál se parece. Son pistas, no pruebas."""
+    ms = [x for x in ms if x.get("alcance") and time.time() - x["publicado"] > 2 * kpis.DIA and (not m or x["formato"] == m["formato"] and x["id"] != m["id"])]
+    if len(ms) < 9:
+        return []
+    todos = [_valores(x) for x in ms]
+    normal = {k: median(v[k] for v in todos if k in v) for k in PESOS if sum(k in v for v in todos) >= PARES}
+    orden = sorted(ms, key=lambda x: -_rinde(x, normal))
+    k, salen = max(3, len(ms) // 3), []
+    mejores, peores = orden[:k], orden[-k:]
+    for nombre, f, escribe in RASGOS:
+        a, b = ([v for x in xs if x.get("video") and (v := f(x))] for xs in (mejores, peores))
+        if len(a) < 3 or len(b) < 3 or max(median(a), median(b)) / max(.1, min(median(a), median(b))) < 1.35:
+            continue
+        a, b = median(a), median(b)
+        d = dict(nombre=nombre, mejores=escribe(a), peores=escribe(b))
+        v = f(m) if m and m.get("video") else None
+        if v:
+            d |= dict(este=escribe(v), va="bien" if abs(math.log(v / a)) < abs(math.log(v / b)) else "mal")
+        salen.append(d)
+    for nombre, f in DICHOS:
+        a, b = ([bool(v) for x in xs if (v := f(x)) is not None] for xs in (mejores, peores))
+        if len(a) < 3 or len(b) < 3 or abs(sum(a) / len(a) - sum(b) / len(b)) < .4:
+            continue
+        d = dict(nombre=nombre, mejores=f"{sum(a)} de {len(a)}", peores=f"{sum(b)} de {len(b)}")
+        v = f(m) if m else None
+        if v is not None:
+            d |= dict(este="Sí" if v else "No", va="bien" if bool(v) == (sum(a) / len(a) > sum(b) / len(b)) else "mal")
+        salen.append(d)
+    return salen
+
+
+def etapas(m, r, filas, pares):
+    """El recorrido de quien ve la publicación: dónde enganchó y dónde se perdió la gente."""
+    f = {x["clave"]: x for x in filas}
+    est = lambda x: "bien" if x >= 1.2 else "mal" if x <= .83 else "normal"
+    salen = []
+    if m.get("salto") and sum(bool(x.get("salto")) for x in pares) >= PARES:
+        s = median(x["salto"] for x in pares if x.get("salto"))
+        e = est(s / max(1, m["salto"]))
+        salen.append(dict(nombre="Se detuvieron a mirar", estado=e, texto=f"{round(100 - m['salto'])}% no lo pasó de largo; lo tuyo es {round(100 - s)}%. " + dict(
+            bien="La apertura hizo su trabajo.", mal="Puede ser que los primeros segundos no dejaran claro qué iban a ver.", normal="La apertura cumplió, sin destacar.")[e]))
+    if "retencion" in f:
+        e = est(r["retencion"])
+        salen.append(dict(nombre="Se quedaron", estado=e, texto=f"Vieron {f['retencion']['valor']} del video; lo tuyo es {f['retencion']['normal']}. " + dict(
+            bien="El ritmo sostuvo la atención.", mal="La gente se fue antes: suele pasar cuando lo prometido tarda en llegar o sobra una parte.", normal="Aguantó lo de siempre.")[e]))
+    e = est((r["interes"] * r["guardados"]) ** .5)
+    salen.append(dict(nombre="Les importó", estado=e, texto=f"{f['guardados']['valor']} guardados y {f['interes']['valor']} reacciones cada 100 personas. " + dict(
+        bien="Les sirvió o les tocó algo.", mal="Lo vieron, pero no les dejó algo para guardar o comentar.", normal="Reaccionaron como siempre.")[e]))
+    e = est(r["envios"])
+    salen.append(dict(nombre="Lo mandaron a alguien", estado=e, texto=f"{f['envios']['valor']} envíos cada 100 personas; lo tuyo es {f['envios']['normal']}. " + dict(
+        bien="Es de lo que más ayuda a llegar a gente nueva.", mal="No dio un motivo claro para compartirlo.", normal="Se compartió lo habitual.")[e]))
+    e = est(r["alcance"])
+    salen.append(dict(nombre="Llegó lejos", estado=e, texto=f"{f['alcance']['valor']} personas; lo tuyo es {f['alcance']['normal']}. " + dict(
+        bien="Instagram lo mostró más de lo habitual.", mal="Instagram lo mostró menos de lo habitual.", normal="Llegó a lo de siempre.")[e]))
+    return salen
+
+
+def veredicto(es, puntos):
+    mal, bien = [e["nombre"].lower() for e in es[:-1] if e["estado"] == "mal"], [e["nombre"].lower() for e in es[:-1] if e["estado"] == "bien"]
+    lejos = es[-1]["estado"]
+    if bien and mal:
+        return f"Lo mejor: {bien[0]}. Donde se perdió: {mal[0]}."
+    if mal:
+        return f"Se frenó en un punto: {mal[0]}." + (" Aun así llegó lejos." if lejos == "bien" else "")
+    if bien:
+        return f"Funcionó sobre todo porque {bien[0]}." + (" Le faltó alcance: a quien le llegó, le gustó." if lejos == "mal" else "")
+    return "Se comportó como la mayoría de los tuyos, sin un punto que destaque." if lejos == "normal" else "La gente reaccionó como siempre; lo que cambió fue a cuántos se lo mostró Instagram."
 
 
 def _rinde(x, normal):
@@ -187,9 +271,9 @@ def estudiar(cuenta):
         PEDIDOS[cuenta.id].discard(m["id"])
 
 
-def _cuadros(ruta, dura):
+def _cuadros(ruta, dura, tiempos=None):
     import subprocess
-    tiempos = [t for t in (0, 1, 2, 3) if t < dura - .1] + [dura * k / 8 for k in range(2, 8) if dura * k / 8 > 3.5] + ([dura - .4] if dura > 5 else [])
+    tiempos = tiempos or [t for t in (0, 1, 2, 3) if t < dura - .1] + [dura * k / 8 for k in range(2, 8) if dura * k / 8 > 3.5] + ([dura - .4] if dura > 5 else [])
     salen = []
     for t in tiempos:
         r = subprocess.run([video.exe(), "-v", "error", "-ss", f"{t:.2f}", "-i", str(ruta), "-frames:v", "1", "-vf",

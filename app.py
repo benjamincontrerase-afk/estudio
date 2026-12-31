@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, espacio, estilo, ingesta, instagram, kit, kpis, local, lugar, muestras, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, ingesta, instagram, kit, kpis, local, lugar, muestras, previsto, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -71,7 +71,17 @@ def ciclo(cuenta):
         except Exception as e:
             traceback.print_exc()
             estado, aviso = "error", f"No pude editarlo: {e}"
+        previo = ""
+        if estado == "listo":
+            try:
+                with cuenta.db() as con:
+                    q = dict(con.execute("SELECT * FROM posts WHERE id=?", (p["id"],)).fetchone()) | dict(render="listo")
+                x = previsto.prever(cuenta, q)
+                previo = json.dumps(x) if x else ""
+            except Exception as e:
+                print(f"[{cuenta.id}] score previsto {p['id']}: {type(e).__name__} {e}")
         with cuenta.db() as con:  # si cambió mientras tanto, se vuelve a editar en la próxima vuelta
+            con.execute("UPDATE posts SET previsto=? WHERE id=? AND version=?", (previo, p["id"], p["version"]))
             con.execute("UPDATE posts SET render=?, aviso=CASE WHEN ?='' AND estado<>'propuesto' THEN aviso ELSE ? END WHERE id=? AND version=?",
                         (estado, aviso, aviso, p["id"], p["version"]))
     agenda.vencidos(cuenta)
@@ -353,6 +363,63 @@ def automatico(c):
     return jsonify(auto=si)
 
 
+@app.post("/api/<c>/carpetas/<int:k>/brief")
+def guardar_brief(c, k):
+    editor.guardar_brief(cuenta_de(c), k, request.get_json(silent=True) or {})
+    return jsonify(ok=True)
+
+
+@app.post("/api/<c>/carpetas/<int:k>/documento")
+def subir_documento(c, k):
+    f, cuenta = request.files.get("archivo"), cuenta_de(c)
+    if not f:
+        raise ValueError("No llegó el documento")
+    datos = f.read(20 * 1024 ** 2 + 1)
+    if len(datos) > 20 * 1024 ** 2:
+        raise ValueError("Ese documento pesa más de 20 MB")
+    editor.guardar_brief(cuenta, k, dict(guia=dict(nombre=f.filename, texto=editor.leer_documento(f.filename or "", datos), clase=request.form.get("clase"))))
+    return jsonify(ok=True)
+
+
+@app.post("/api/<c>/carpetas/<int:k>/crear")
+def crear_con_ia(c, k):
+    editor.crear(cuenta_de(c), k)
+    return jsonify(ok=True)
+
+
+@app.post("/api/<c>/creando/parar")
+def parar_creacion(c):
+    x = editor.EN_MARCHA.get(cuenta_de(c).id)
+    if x and not x.get("fin"):
+        x["parar"] = True
+    elif x:
+        editor.EN_MARCHA.pop(c, None)
+    return jsonify(ok=True)
+
+
+@app.get("/api/buzon")
+def ver_buzon():
+    return jsonify(dueno=g.persona["dueno"], mensajes=buzon.ver(g.persona))
+
+
+@app.post("/api/buzon")
+def usar_buzon():
+    d = request.get_json(silent=True) or {}
+    if d.get("texto") is not None:
+        cuenta = str(d.get("cuenta", ""))
+        if cuenta not in base.ids() or not acceso.puede(g.persona, cuenta):
+            raise ValueError("Esa cuenta no existe")
+        buzon.dejar(g.persona, cuenta, d.get("clase"), d["texto"], d.get("donde", ""))
+        return jsonify(ok=True)
+    ids = [str(x) for x in d.get("ids", [])]
+    if d.get("mensaje"):
+        if not g.persona["dueno"]:
+            raise ValueError("Esto lo prepara quien tiene la app en su PC")
+        return jsonify(mensaje=buzon.mensaje(ids))
+    buzon.marcar(g.persona, ids, d.get("estado"))
+    return jsonify(ok=True)
+
+
 @app.get("/api/<c>/musica")
 def ver_musica(c):
     return jsonify(ritmo.lista(cuenta_de(c)))
@@ -399,7 +466,11 @@ def ver_local(c):
 @app.post("/api/<c>/local/<que>")
 def usar_local(c, que):
     cuenta, d = cuenta_de(c), request.get_json(silent=True) or {}
-    if que == "descargar":
+    if que == "instalar":
+        if not g.persona["dueno"]:
+            raise ValueError("Lo instala quien tiene la app en su PC")
+        local.instalar()
+    elif que == "descargar":
         if not g.persona["dueno"]:
             raise ValueError("Lo descarga quien tiene la app en su PC")
         local.descargar(str(d.get("modelo", "")))
@@ -501,6 +572,19 @@ def album_ahora(c):
 @app.post("/api/<c>/albumes/<int:n>/quitar")
 def quitar_album(c, n):
     albumes.quitar(cuenta_de(c), n)
+    return jsonify(ok=True)
+
+
+@app.get("/api/<c>/donde")
+def ver_donde(c):
+    return jsonify(carpetas.donde_esta(cuenta_de(c)))
+
+
+@app.post("/api/<c>/recuperar")
+def recuperar_del_album(c):
+    cuenta = cuenta_de(c)
+    carpetas.recuperar(cuenta, (request.get_json(silent=True) or {}).get("claves", []))
+    albumes.pedir_ahora(cuenta)
     return jsonify(ok=True)
 
 
@@ -681,7 +765,7 @@ def cuenta_de(id_):
 
 def ver_post(cuenta, con, p):
     d = {k: p[k] for k in p.keys()}
-    d["opciones"], d["receta"] = json.loads(p["opciones"]), json.loads(p["receta"] or "{}")
+    d["opciones"], d["receta"], d["previsto"] = json.loads(p["opciones"]), json.loads(p["receta"] or "{}"), json.loads(p["previsto"] or "null")
     fila = con.execute("SELECT nombre FROM carpetas WHERE id=?", (p["carpeta"],)).fetchone()
     d["proyecto"] = fila[0] if fila else ""
     d["archivos"] = edicion.archivos(cuenta, p)
@@ -718,7 +802,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -886,7 +970,7 @@ def accion_post(c, pid, accion):
             con.execute("DELETE FROM post_medios WHERE post_id=?", (pid,))
             con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, m, i) for i, m in enumerate(nuevos)])
             con.executemany("UPDATE medios SET estado='disponible' WHERE id=?", [(m,) for m in nuevos])
-            con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE id=?", (pid,))
+            con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?", (json.dumps({k: v for k, v in json.loads(p["receta"] or "{}").items() if k not in ("linea", "versiones", "va")}), pid))
         elif accion == "nota":
             con.execute("UPDATE posts SET nota=? WHERE id=?", (str(d.get("nota", ""))[:600].strip(), pid))
             if p["estado"] == "propuesto" and not p["tocado"]:
@@ -897,6 +981,12 @@ def accion_post(c, pid, accion):
             medio = con.execute("SELECT m.tipo,m.habla FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=? ORDER BY x.orden", (pid,)).fetchone()
             con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?",
                         (variar.cambiar(cuenta, p, medio, d.get("clave"), d.get("valor")), pid))
+        elif accion == "version":
+            r, n = json.loads(p["receta"] or "{}"), int(d.get("n", 0))
+            if p["estado"] != "propuesto" or not 0 <= n < len(r.get("versiones", [])):
+                raise ValueError("Esa versión ya no está")
+            r |= dict(va=n, linea=r["versiones"][n]["linea"])
+            con.execute("UPDATE posts SET receta=?, gancho=?, version=version+1, render='pendiente' WHERE id=?", (json.dumps(r), r["versiones"][n]["gancho"], pid))
         elif accion == "musica":
             if p["estado"] != "propuesto" or p["formato"] != "reel":
                 raise ValueError("Solo se cambia en un reel sin aprobar")

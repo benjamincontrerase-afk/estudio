@@ -337,6 +337,19 @@ def reel_de_video(clips, destino, gancho, toma=None, total=15, union="corte", me
 VOLUMEN = dict(bajo=.16, medio=.32, alto=.7)
 
 
+def reel_de_linea(cuenta, medios, linea, destino, gancho, meta, fuerte, golpes):
+    por = {m["id"]: cuenta.originales / m["archivo"] for m in medios}
+    linea = [t for t in linea if t["m"] in por]
+    if not linea:
+        raise ValueError("Esa edición ya no tiene clips")
+    bordes = ritmo.calzar_linea([(t["a"], t["b"], t.get("libre", 0)) for t in linea], golpes) if golpes is not None else [(t["a"], t["b"]) for t in linea]
+    unir([(por[t["m"]], a, b - a, False) for t, (a, b) in zip(linea, bordes)], destino, gancho, "corte", meta, fuerte)
+    if golpes is None or len(bordes) < 2:
+        return ""
+    cortes = np.cumsum([b - a for a, b in bordes])[:-1]
+    return f"{ritmo.en_golpe(cortes, golpes)} de {len(cortes)} cortes caen sobre la música."
+
+
 def poner_musica(ruta, cancion, desde, volumen, habla):
     """Suma la canción desde ese segundo. Cuando ella habla, la música baja sola."""
     tmp, dura = ruta.with_name("conmusica.mp4"), video.info(ruta)["segundos"]
@@ -396,7 +409,11 @@ def renderizar(cuenta, post_id):
         golpes, empieza = None, 0
         if cancion:
             empieza, golpes = ritmo.desde(cancion, receta.get("desde", "inicio"))
-        aviso = reel_de_video([cuenta.originales / m["archivo"] for m in medios], carpeta / "1.mp4", post["gancho"], toma, max(total, 5),
+        if receta.get("linea"):      # edición pensada tramo a tramo
+            hablado = any(m["habla"] for m in medios)
+            aviso = reel_de_linea(cuenta, medios, receta["linea"], carpeta / "1.mp4", post["gancho"], look, fuerte and modo != "original", golpes)
+        else:
+            aviso = reel_de_video([cuenta.originales / m["archivo"] for m in medios], carpeta / "1.mp4", post["gancho"], toma, max(total, 5),
                               receta.get("union") or (suyo or {}).get("union") or "corte", look, fuerte and modo != "original", hablado, golpes)
         if cancion and receta.get("vol", "medio") != "solo":
             poner_musica(carpeta / "1.mp4", ritmo.archivo(cuenta, cancion["id"]), empieza, receta.get("vol", "medio"), bool(hablado))

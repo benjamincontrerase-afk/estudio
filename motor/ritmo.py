@@ -85,7 +85,7 @@ def lista(cuenta):
     for r in _carpeta(cuenta).glob("*.json"):
         try:
             d = json.loads(r.read_text("utf-8"))
-            salen.append({k: d[k] for k in ("id", "nombre", "segundos", "pulso", "fecha")})
+            salen.append({k: d[k] for k in ("id", "nombre", "segundos", "pulso", "fecha")} | dict(inicio=d["golpes"][0], fuerte=d["golpes"][d["fuerte"]]))
         except (OSError, ValueError, KeyError):
             pass
     return sorted(salen, key=lambda d: -d["fecha"])
@@ -167,6 +167,18 @@ def calzar_voz(trozos, g, fin, parte=0., fps=30, estira=.3, recorta=.12):
         meta = round(_cerca(g, (t + b - a) / fps) * fps)
         mueve = meta - (t + b - a)
         if -recorta * fps <= mueve <= min(estira * fps, libre):
+            b += mueve
+        salen.append((a, b))
+        t += b - a
+    return salen
+
+
+def calzar_linea(linea, g, estira=.35):
+    """Edición con tramos elegidos: cada final se alarga dentro del silencio que lo sigue hasta el golpe. linea: [(a, b, libre)]"""
+    salen, t = [], 0.
+    for a, b, libre in linea:
+        mueve = _cerca(g, t + b - a) - (t + b - a)
+        if -.1 <= mueve <= min(estira, libre) and b - a + mueve > .4:
             b += mueve
         salen.append((a, b))
         t += b - a

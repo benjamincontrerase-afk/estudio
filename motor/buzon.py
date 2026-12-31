@@ -1,0 +1,69 @@
+"""El buzón: quien usa la app deja ideas y problemas, y el dueño los recibe listos para pasárselos a Claude."""
+import json
+import threading
+import time
+
+from . import base, version
+
+CLASES = dict(idea="Idea", problema="Algo falla", cambio="Cambiaría algo", gusta="Me gusta")
+_cerrojo = threading.Lock()
+
+
+def _ruta():
+    return base.CUENTAS / "_buzon.json"
+
+
+def leer():
+    try:
+        return json.loads(_ruta().read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _guardar(xs):
+    tmp = _ruta().with_suffix(".tmp")
+    tmp.write_text(json.dumps(xs[-300:], ensure_ascii=False), "utf-8")
+    tmp.replace(_ruta())
+
+
+def dejar(persona, cuenta, clase, texto, donde=""):
+    texto = str(texto).strip()[:2000]
+    if len(texto) < 3:
+        raise ValueError("Escribe tu mensaje")
+    with _cerrojo:
+        xs = leer()
+        xs.append(dict(id=str(int(time.time() * 1000)), de=persona["nombre"], persona=persona["id"], cuenta=cuenta, clase=clase if clase in CLASES else "idea", texto=texto,
+                       donde=str(donde)[:60], fecha=time.time(), version=version.actual(), estado="nuevo"))
+        _guardar(xs)
+
+
+def ver(persona):
+    """El dueño ve todo; los demás, lo suyo."""
+    return [dict(x, clase_nombre=CLASES[x["clase"]], mio=x["persona"] == persona["id"]) for x in reversed(leer()) if persona["dueno"] or x["persona"] == persona["id"]]
+
+
+def marcar(persona, ids, estado):
+    if estado not in ("nuevo", "enviado", "listo", "borrar"):
+        raise ValueError("Ese estado no existe")
+    with _cerrojo:
+        xs = leer()
+        suyo = lambda x: x["id"] in ids and (persona["dueno"] or x["persona"] == persona["id"])
+        if estado == "borrar":
+            xs = [x for x in xs if not suyo(x)]
+        elif persona["dueno"]:
+            for x in xs:
+                if suyo(x):
+                    x["estado"] = estado
+        _guardar(xs)
+
+
+def mensaje(ids):
+    """El texto para pegarle a Claude y que haga la siguiente versión."""
+    xs = [x for x in leer() if x["id"] in ids]
+    if not xs:
+        raise ValueError("Elige al menos un mensaje")
+    fecha = lambda x: time.strftime("%d/%m", time.localtime(x["fecha"]))
+    filas = [f"{n}. [{CLASES[x['clase']]}] {x['de']}, {fecha(x)}, versión {x['version']}, cuenta {x['cuenta']}{', en ' + x['donde'] if x['donde'] else ''}:\n\"{x['texto']}\"" for n, x in enumerate(xs, 1)]
+    return (f"Estos son mensajes del buzón de Estudio. La app está en la versión {version.actual()}. Úsalos para preparar la siguiente versión.\n\n" + "\n\n".join(filas)
+            + "\n\nPara cada uno: dime qué entendiste, qué cambiarías y si algo choca con lo que ya pedimos. Primero lo que falla, después lo demás. "
+              "Si algo no está claro, pregúntame antes de construirlo. Cuando esté, publica la versión y dame una respuesta corta para mandarle a quien escribió.")
