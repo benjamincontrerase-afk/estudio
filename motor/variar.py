@@ -115,7 +115,7 @@ def cambiar(cuenta, post, medio, clave, valor):
     """Cambio a mano en una propuesta. También cuenta al medir."""
     r = _receta(post["receta"])
     if clave == "modo" and post["formato"] == "reel" and medio["tipo"] == "video" and valor in ("habla", "visual"):
-        return json.dumps(dict(modo=valor))      # las opciones de un tipo no sirven para el otro
+        return json.dumps({k: r[k] for k in ("musica", "desde", "vol") if k in r} | dict(modo=valor))      # las opciones de un tipo no sirven para el otro
     g = grupo(post["formato"], medio["tipo"], medio["habla"], r)
     ops = opciones(cuenta, g, post["carpeta"])
     if clave not in ops or valor not in ops[clave] + (["completa"] if (g, clave) == ("habla", "duracion") else []):

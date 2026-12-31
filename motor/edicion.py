@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import carpetas, color, estilo, muestras, variar, video, voz
+from . import carpetas, color, estilo, muestras, ritmo, variar, video, voz
 
 FPS = 30
 FUENTES = ["C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/arialbd.ttf", "/System/Library/Fonts/Helvetica.ttc",
@@ -207,12 +207,17 @@ def _look(origen, datos, meta, fuerte, lut):
 COLOR = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
 
 
-def sin_pausas(origen, destino, corte=.45, maximo=90, meta=None, fuerte=False, acercar=True):
+def sin_pausas(origen, destino, corte=.45, maximo=90, meta=None, fuerte=False, acercar=True, golpes=None, parte=0., cortes=None):
     """Video hablado: quita las pausas sin cortar frases y empareja el volumen. Devuelve los segundos que quedaron fuera."""
     datos = video.info(origen)
     todas = voz.frases(voz.sonido(origen), corte) if datos["audio"] else [(0., datos["segundos"])]
     # Bordes en cuadros exactos (1/30 s): imagen y sonido se cortan en el mismo punto y nunca se desfasan.
     trozos = [(round(a * FPS), round(min(b, datos["segundos"]) * FPS)) for a, b in voz.recortar(todas, maximo)]
+    if golpes is not None:      # el final de cada frase se mueve dentro de la pausa hasta el golpe más cercano
+        trozos = ritmo.calzar_voz(trozos, golpes, int(datos["segundos"] * FPS), parte, FPS)
+    if cortes is not None:
+        suma = np.cumsum([b - a for a, b in trozos]) / FPS + parte
+        cortes += [float(s) for s in suma]
     fuera = sum(b - a for a, b in todas) - sum(b - a for a, b in trozos) / FPS
     dentro = "+".join(f"between(n,{a},{b - 1})" for a, b in trozos)
     lut = destino.parent / f"{destino.stem}.cube"
@@ -244,6 +249,7 @@ def sin_pausas(origen, destino, corte=.45, maximo=90, meta=None, fuerte=False, a
 
 def unir(partes, destino, gancho, union="corte", meta=None, fuerte=False):
     """partes: [(archivo, inicio, segundos, ya_editado)] en el orden en que se ven."""
+    partes = [(o, a, max(1, round(d * FPS)) / FPS, x) for o, a, d, x in partes]      # cuadros exactos: los cortes no se corren
     carpeta, cruce = destino.parent, .25 if union == "fundido" and len(partes) > 1 and min(p[2] for p in partes) > .8 else 0
     datos, looks, luts, entradas, filtro = {}, {}, [], [], []
     try:
@@ -252,8 +258,8 @@ def unir(partes, destino, gancho, union="corte", meta=None, fuerte=False):
                 datos[origen] = video.info(origen)
                 luts.append(carpeta / f"color{len(luts)}.cube")
                 looks[origen] = "null" if lista else _look(origen, datos[origen], meta, fuerte, luts[-1])
-            entradas += ["-ss", f"{ini:.3f}", "-t", f"{dura:.3f}", "-i", str(origen.resolve())]
-            filtro.append(f"[{i}:v:0]{looks[origen]},fps={FPS},settb=AVTB,format=yuv420p[v{i}]")
+            entradas += ["-ss", f"{ini:.3f}", "-t", f"{dura + .2:.3f}", "-i", str(origen.resolve())]
+            filtro.append(f"[{i}:v:0]{looks[origen]},fps={FPS},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={round(dura * FPS)},setpts=N/{FPS}/TB,settb=AVTB,format=yuv420p[v{i}]")
             sonido = f"[{i}:a:0]" if datos[origen]["audio"] else "anullsrc=r=48000:cl=stereo,"
             filtro.append(f"{sonido}aresample=48000:async=1,aformat=channel_layouts=stereo,apad,atrim=0:{dura:.3f},asetpts=PTS-STARTPTS"
                           + (f",afade=t=in:d=0.04,afade=t=out:st={dura - .04:.3f}:d=0.04" if len(partes) > 1 else "") + f"[a{i}]")
@@ -283,9 +289,9 @@ def unir(partes, destino, gancho, union="corte", meta=None, fuerte=False):
             x.unlink(missing_ok=True)
 
 
-def reel_de_video(clips, destino, gancho, toma=None, total=15, union="corte", meta=None, fuerte=False, hablado=None):
+def reel_de_video(clips, destino, gancho, toma=None, total=15, union="corte", meta=None, fuerte=False, hablado=None, golpes=None):
     """clips: archivos en orden. hablado: ajustes para quitar pausas, o None si el video es visual. Devuelve un aviso o ''."""
-    temporales, aviso = [], ""
+    temporales, aviso, cortes = [], "", []
     try:
         if hablado:
             partes, resto = [], hablado["maximo"]
@@ -295,7 +301,7 @@ def reel_de_video(clips, destino, gancho, toma=None, total=15, union="corte", me
                     break
                 tmp = destino.parent / f"voz{i}.mp4"
                 temporales.append(tmp)
-                fuera = sin_pausas(origen, tmp, hablado["corte"], resto, meta, fuerte, hablado["acercar"])
+                fuera = sin_pausas(origen, tmp, hablado["corte"], resto, meta, fuerte, hablado["acercar"], golpes, sum(x[2] for x in partes), cortes)
                 dura = video.info(tmp)["segundos"]
                 resto -= dura
                 partes.append((tmp, 0, dura, True))
@@ -312,11 +318,39 @@ def reel_de_video(clips, destino, gancho, toma=None, total=15, union="corte", me
                 largo = video.info(origen)["segundos"]
                 trozos = tramos(origen, largo, cada, cada * veces) if veces > 1 else tramos(origen, largo, None, min(cada, largo))
                 partes += [(origen, a, d, False) for a, d in sorted(trozos)]
+        if golpes is not None:
+            if not hablado:
+                if len(partes) == 1 and toma is None:      # una sola toma: la música igual marca cambios
+                    partes = [(o, a, d, x) for o, a0, d0, x in partes for a, d in tramos(o, video.info(o)["segundos"], 2.2, d0)]
+                partes = ritmo.calzar_visual(partes, golpes, video.info)
+                cortes = [float(s) for s in np.cumsum([x[2] for x in partes])]
+            union = "corte"      # un fundido borraría el golpe
+            if len(cortes) > 1:
+                aviso = f"{aviso} {ritmo.en_golpe(cortes[:-1], golpes)} de {len(cortes) - 1} cortes caen sobre la música.".strip()
         unir(partes, destino, gancho, "corte" if hablado else union, meta, fuerte)
     finally:
         for x in temporales:
             x.unlink(missing_ok=True)
     return aviso
+
+
+VOLUMEN = dict(bajo=.16, medio=.32, alto=.7)
+
+
+def poner_musica(ruta, cancion, desde, volumen, habla):
+    """Suma la canción desde ese segundo. Cuando ella habla, la música baja sola."""
+    tmp, dura = ruta.with_name("conmusica.mp4"), video.info(ruta)["segundos"]
+    m = f"[1:a]aformat=channel_layouts=stereo,volume={VOLUMEN[volumen]},afade=t=out:st={max(0, dura - .6):.2f}:d=0.6[m]"
+    if habla:
+        f = f"{m};[0:a]asplit[v][k];[m][k]sidechaincompress=threshold=0.03:ratio=5:attack=60:release=350[b];[v][b]amix=inputs=2:duration=first:normalize=0[s]"
+    else:      # en un video visual el sonido propio queda de ambiente
+        f = f"{m};[0:a]volume=0.45[v];[v][m]amix=inputs=2:duration=first:normalize=0[s]"
+    try:
+        _ffmpeg(["-i", str(ruta.resolve()), "-ss", f"{desde:.3f}", "-i", str(cancion.resolve()), "-filter_complex", f + ";[s]alimiter=limit=0.95[a]",
+                 "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{dura:.3f}", "-movflags", "+faststart", tmp.name], cwd=ruta.parent)
+        tmp.replace(ruta)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def renderizar(cuenta, post_id):
@@ -347,19 +381,25 @@ def renderizar(cuenta, post_id):
         return revelar(img, ajustes)
 
     if post["formato"] == "reel" and medios[0]["tipo"] == "video":
-        ritmo, toma = receta.get("ritmo", "base"), suyo and suyo["toma"]
+        paso, toma = receta.get("ritmo", "base"), suyo and suyo["toma"]
         if toma:
-            toma = max(.7, toma * {"rapido": .65, "lento": 1.5}.get(ritmo, 1))
-        elif ritmo in ("cortes", "rapido"):
+            toma = max(.7, toma * {"rapido": .65, "lento": 1.5}.get(paso, 1))
+        elif paso in ("cortes", "rapido"):
             toma = 2.2
         total = (suyo["segundos"] if suyo else 15 if len(medios) == 1 else min(30, 3 * len(medios))) * (.55 if receta.get("duracion") == "corta" else 1)
         look = None if modo == "original" else suyo["color"] if suyo else meta
         hablado = None
         if variar.grupo("reel", "video", medios[0]["habla"], receta) == "habla":
-            hablado = dict(corte=.3 if ritmo == "rapido" else .45, maximo={"corta": 45, "completa": 600}.get(receta.get("duracion"), 90),
+            hablado = dict(corte=.3 if paso == "rapido" else .45, maximo={"corta": 45, "completa": 600}.get(receta.get("duracion"), 90),
                            acercar=receta.get("movimiento") != "plano")
+        cancion = ritmo.leer(cuenta, receta["musica"]) if receta.get("musica") else None
+        golpes, empieza = None, 0
+        if cancion:
+            empieza, golpes = ritmo.desde(cancion, receta.get("desde", "inicio"))
         aviso = reel_de_video([cuenta.originales / m["archivo"] for m in medios], carpeta / "1.mp4", post["gancho"], toma, max(total, 5),
-                              receta.get("union") or (suyo or {}).get("union") or "corte", look, fuerte and modo != "original", hablado)
+                              receta.get("union") or (suyo or {}).get("union") or "corte", look, fuerte and modo != "original", hablado, golpes)
+        if cancion and receta.get("vol", "medio") != "solo":
+            poner_musica(carpeta / "1.mp4", ritmo.archivo(cuenta, cancion["id"]), empieza, receta.get("vol", "medio"), bool(hablado))
     elif post["formato"] == "reel":
         fotos = [(vertical(editar(m), m["foco_x"], m["foco_y"]), .5, .5) for m in medios]
         toma = (suyo and suyo["toma"] or 2.2) * {"rapido": .65, "lento": 1.5}.get(receta.get("ritmo"), 1)

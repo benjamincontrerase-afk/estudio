@@ -15,7 +15,7 @@ import wave
 
 import numpy as np
 
-from . import analisis, base, carpetas, muestras, video, voz
+from . import analisis, base, carpetas, instagram, muestras, video, voz
 
 URL = "http://127.0.0.1:11434"
 MODELOS = {"gemma4:e2b": dict(nombre="Gemma 4 E2B", hace="Ve y escucha", oye=True, gb=8, ram=7.5),
@@ -147,21 +147,40 @@ def _transcribir(modelo, x):
         return str(json.load(r).get("text", "")).strip()
 
 
+SELLO = """Habla como con una amiga, con humor y espontaneidad.
+Ritmo rápido. Cortes, palabras y efectos van sincronizados con la música.
+Imagen linda y cuidada.
+Nunca: transiciones llamativas, mucho texto en pantalla ni filtros marcados."""
+
+
+def sello(cuenta):
+    """Las reglas de la persona. Mandan sobre lo que se aprende midiendo."""
+    s = instagram.ajustes(cuenta).get("sello")
+    return s if s is not None else "" if cuenta.perfil.get("animales", True) else SELLO
+
+
 _txt = dict(type="string")
 VER = dict(type="object", required=["se_ve", "plano", "texto"], properties=dict(se_ve=_txt, texto=_txt, plano=dict(type="string", enum=["cerca", "medio", "abierto"])))
 PIDE_VER = """Mira este cuadro de un video. Responde en español.
 se_ve: qué se ve y qué está pasando, en una frase corta. Solo lo que se ve, sin suponer.
 plano: cerca, medio o abierto.
 texto: las palabras escritas en la imagen, o vacío."""
-DECIDIR = dict(type="object", required=["trata_de", "apertura", "motivo_apertura", "tramos", "falta"], properties=dict(
-    trata_de=_txt, apertura=dict(type="number"), motivo_apertura=_txt, falta=_txt,
-    tramos=dict(type="array", items=dict(type="object", required=["desde", "hasta", "funcion", "motivo"], properties=dict(
-        desde=dict(type="number"), hasta=dict(type="number"), motivo=_txt,
-        funcion=dict(type="string", enum=["apertura", "idea", "prueba", "momento", "reaccion", "remate", "cierre"]))))))
+_parte = lambda **k: dict(type="object", required=[*k], properties=k)
+_seg = dict(type="number")
+DECIDIR = _parte(trata_de=_txt, aperturas=dict(type="array", items=_parte(segundo=_seg, motivo=_txt)), graciosos=dict(type="array", items=_parte(segundo=_seg, motivo=_txt)),
+                 tramos=dict(type="array", items=_parte(desde=_seg, hasta=_seg, motivo=_txt, funcion=dict(
+                     type="string", enum=["apertura", "idea", "prueba", "momento", "reaccion", "remate", "cierre"]))), avisos=_txt, falta=_txt)
 GUIA = dict(contenido="Experiencia o aventura: abre con la imagen más fuerte, deja respirar los paisajes, acelera los traslados.",
             educativo="Educativo: abre con el problema o el resultado, una idea por tramo, nunca quites una condición o cantidad de un consejo de salud.",
+            marcas="Colaboración con una marca: el producto aparece dentro de la historia, no como aviso. Cumple lo que pidió la marca sin perder la voz de ella. No inventes beneficios.",
             lifestyle="Sketch o comedia: abre dentro de la situación, conserva la pausa antes del remate y termina apenas cae.")
-PIDE_DECIDIR = """Eres editor de reels. Este es el contenido de un video de {dura} segundos, con el segundo de cada cosa.
+PIDE_DECIDIR = """Eres el editor de una creadora de contenido. Le ahorras horas sin que el video deje de sentirse suyo. Ella elige la apertura, la música y
+los momentos graciosos: tú buscas y ofreces opciones. Este es el contenido de un video de {dura} segundos, con el segundo de cada cosa.
+
+SU SELLO (manda sobre lo demás)
+{sello}
+
+TIPO DE VIDEO
 {guia}
 
 {no_van}LO QUE SE VE
@@ -170,12 +189,21 @@ PIDE_DECIDIR = """Eres editor de reels. Este es el contenido de un video de {dur
 LO QUE SE DICE
 {dice}
 
-Arma un reel más corto usando solo este material. Responde en español.
+REGLAS
+- Usa solo este material. No inventes nada que no esté arriba.
+- Nunca cortes una frase por la mitad ni cambies el sentido de lo que dijo. Si es un consejo de salud, conserva cantidades, condiciones y los "depende".
+- La pausa antes de un chiste se conserva.
+- Si una parte se quita y no se pierde nada, sobra: errores, repeticiones, relleno.
+- Cada decisión lleva un motivo concreto de este video, no una frase genérica.
+
+RESPONDE EN ESPAÑOL
 trata_de: de qué trata, en una frase.
-apertura: el segundo donde conviene empezar. motivo_apertura: por qué engancha.
-tramos: entre 2 y 6 partes para conservar, en el orden en que se verían. No cortes una frase por la mitad. En motivo di por qué se queda.
+aperturas: 3 comienzos distintos entre sí, con su segundo. Por ejemplo el resultado final, una pregunta, algo divertido o en medio de la acción.
+graciosos: momentos que podrían dar risa, o vacío.
+tramos: entre 2 y 6 partes para conservar, en el orden en que se verían.
+avisos: lo que ella debe revisar porque podría cambiar el sentido, o vacío.
 falta: qué toma convendría grabar, o vacío.
-Todos los segundos deben estar entre 0 y {dura}."""
+Todos los segundos están entre 0 y {dura}."""
 
 
 def _ruta(cuenta):
@@ -260,7 +288,7 @@ def _probar(cuenta, modelo, ruta, nombre, tipo):
             no_van = carpetas.rechazos(con)
         no_van = "LO QUE ELLA RECHAZÓ ANTES (no lo repitas)\n" + "\n".join(no_van) + "\n\n" if no_van else ""
         t0 = time.time()
-        r = _pedir(modelo, PIDE_DECIDIR.format(dura=dura, guia=GUIA.get(tipo, ""), no_van=no_van, ve="\n".join(f"{v['t']}: {v['se_ve']}" for v in d["ve"]),
+        r = _pedir(modelo, PIDE_DECIDIR.format(dura=dura, sello=sello(cuenta) or "(todavía sin definir)", guia=GUIA.get(tipo, "Sin definir"), no_van=no_van, ve="\n".join(f"{v['t']}: {v['se_ve']}" for v in d["ve"]),
                                                dice="\n".join(f"{v['desde']} a {v['hasta']}: {v['texto']}" for v in d["dice"]) or "(no se oye voz)"), forma=DECIDIR, contexto=8192)
         tramos, malos = [], 0
         for x in r.get("tramos") or []:
@@ -269,7 +297,8 @@ def _probar(cuenta, modelo, ruta, nombre, tipo):
                 tramos.append(dict(desde=round(a, 1), hasta=round(min(b, dura), 1), funcion=str(x.get("funcion", "")), motivo=str(x.get("motivo", ""))[:240]))
             else:
                 malos += 1
-        d["decide"] = dict(trata_de=str(r.get("trata_de", ""))[:300], apertura=round(float(r.get("apertura") or 0), 1), motivo=str(r.get("motivo_apertura", ""))[:300],
+        puntos = lambda k, n: [dict(t=round(float(x["segundo"]), 1), motivo=str(x.get("motivo", ""))[:240]) for x in r.get(k) or [] if 0 <= float(x["segundo"]) <= dura][:n]
+        d["decide"] = dict(trata_de=str(r.get("trata_de", ""))[:300], aperturas=puntos("aperturas", 3), graciosos=puntos("graciosos", 5), avisos=str(r.get("avisos", ""))[:300],
                            falta=str(r.get("falta", ""))[:300], tramos=tramos[:8], malos=malos)
         d["seg_decidir"] = round(time.time() - t0)
     except SinModelo as e:

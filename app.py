@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, espacio, estilo, ingesta, instagram, kit, kpis, local, lugar, muestras, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, captions, carpetas, edicion, espacio, estilo, ingesta, instagram, kit, kpis, local, lugar, muestras, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -353,6 +353,44 @@ def automatico(c):
     return jsonify(auto=si)
 
 
+@app.get("/api/<c>/musica")
+def ver_musica(c):
+    return jsonify(ritmo.lista(cuenta_de(c)))
+
+
+@app.post("/api/<c>/musica")
+def subir_musica(c):
+    """Una canción, o un video del que se toma la música."""
+    cuenta, f = cuenta_de(c), request.files.get("archivo")
+    ext = Path(f.filename or "").suffix.lower() if f else ""
+    if ext not in ritmo.AUDIOS:
+        raise ValueError("Sube un audio o un video con la música")
+    tmp = cuenta.dir / f"musica-{uuid.uuid4().hex}{ext}"
+    try:
+        f.save(tmp)
+        d = ritmo.agregar(cuenta, tmp, Path(f.filename).stem)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return jsonify({k: d[k] for k in ("id", "nombre", "segundos", "pulso")})
+
+
+@app.post("/api/<c>/musica/<id_>/quitar")
+def quitar_musica(c, id_):
+    ritmo.quitar(cuenta_de(c), id_)
+    return jsonify(ok=True)
+
+
+@app.get("/api/<c>/sello")
+def ver_sello(c):
+    return jsonify(sello=local.sello(cuenta_de(c)))
+
+
+@app.post("/api/<c>/sello")
+def guardar_sello(c):
+    instagram.guardar_ajustes(cuenta_de(c), sello=str((request.get_json(silent=True) or {}).get("sello", ""))[:2500].strip())
+    return jsonify(ok=True)
+
+
 @app.get("/api/<c>/local")
 def ver_local(c):
     return jsonify(local.estado(cuenta_de(c)))
@@ -393,7 +431,7 @@ def analizar_publicacion(c, id_):
 
 
 @app.post("/api/<c>/ritmo")
-def ritmo(c):
+def guardar_ritmo(c):
     cuenta = cuenta_de(c)
     n = agenda.elegir_semana(cuenta, request.get_json(silent=True) or {})
     LLEGARON.set()
@@ -859,6 +897,16 @@ def accion_post(c, pid, accion):
             medio = con.execute("SELECT m.tipo,m.habla FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=? ORDER BY x.orden", (pid,)).fetchone()
             con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?",
                         (variar.cambiar(cuenta, p, medio, d.get("clave"), d.get("valor")), pid))
+        elif accion == "musica":
+            if p["estado"] != "propuesto" or p["formato"] != "reel":
+                raise ValueError("Solo se cambia en un reel sin aprobar")
+            r = json.loads(p["receta"] or "{}")
+            r = {k: v for k, v in r.items() if k not in ("musica", "desde", "vol")}
+            if d.get("musica"):
+                if not ritmo.leer(cuenta, d["musica"]) or d.get("desde") not in ("inicio", "fuerte") or d.get("vol") not in ("solo", "bajo", "medio", "alto"):
+                    raise ValueError("Esa canción ya no está")
+                r |= dict(musica=d["musica"], desde=d["desde"], vol=d["vol"])
+            con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?", (json.dumps(r), pid))
         elif accion == "quitar":
             if p["estado"] != "propuesto":
                 raise ValueError("Solo se cambia antes de aprobar")

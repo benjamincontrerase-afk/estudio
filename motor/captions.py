@@ -178,7 +178,7 @@ def escribir(cuenta, post_id, forzar=True):
                  formato=post["formato"], enfoque=aprendizaje.ANGULOS.get(post["angulo"], ""),
                  tendencias=dict(ideas=t.get("ideas", []), hashtags=t.get("hashtags", [])),
                  resultados_anteriores=rendimiento,
-                 rechazado_antes_y_por_que=no_van,
+                 rechazado_antes_y_por_que=no_van, sello_de_edicion=instagram.ajustes(cuenta).get("sello", ""),
                  no_repitas_estas_ideas=recientes + ig.get("recientes", [])[:8])
     contenido = []
     for i, m in enumerate(medios, 1):
