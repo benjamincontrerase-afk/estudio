@@ -3,7 +3,7 @@ import json
 import math
 import re
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
 from . import aprendizaje, estilo_capcut, instagram, variar
@@ -240,17 +240,42 @@ def elegidas(con):
     return xs
 
 
+PARTE = re.compile(r"(.+), parte (\d+)")
+
+
 def ordenar(ps):
-    """Que no salgan seguidas dos del mismo formato ni del mismo viaje, y que las partes vayan en orden."""
+    """Una mezcla pareja: cada viaje se reparte a lo largo de toda la agenda, sin repetir tema ni formato de un día para otro.
+
+    Las partes de una historia van en orden y cerca, con dos o tres días entre una y otra: quien vio la primera todavía se acuerda.
+    """
     quedan, van = [*ps], []
+    total, puestas, serie = Counter(p["carpeta"] for p in ps), Counter(), {}      # serie: {historia: (última parte, en qué lugar quedó)}
+    de = lambda p: (lambda m: (m[1], int(m[2])) if m else None)(PARTE.fullmatch(p["gancho"] or ""))
+    resumen = lambda p: "resumen" in str(((json.loads(p["receta"] or "{}").get("externa") or {}).get("nombre", ""))).lower()
     while quedan:
+        n, u = len(van), van[-1] if van else None
+
         def puede(p):
-            m = re.fullmatch(r"(.+), parte (\d+)", p["gancho"] or "")
-            return not m or not any((x := re.fullmatch(r"(.+), parte (\d+)", q["gancho"] or "")) and x[1] == m[1] and int(x[2]) < int(m[2]) for q in quedan)
-        u = van[-1] if van else None
-        p = min(filter(puede, quedan), key=lambda p: ((u is not None and p["formato"] == u["formato"]) * 2 + (u is not None and p["carpeta"] == u["carpeta"]) if u is not None else p["formato"] != "reel", p["id"]))
+            x = de(p)
+            if not resumen(p) and any(resumen(y) and y["carpeta"] == p["carpeta"] for y in quedan):      # el resumen abre el viaje: promete lo que viene
+                return False
+            return not x or not any(y and y[0] == x[0] and y[1] < x[1] for y in map(de, quedan))
+
+        def nota(p):
+            x = de(p)
+            lejos = n - serie[x[0]][1] if x and x[0] in serie else 0
+            return (lejos == 1,      # la parte que sigue, nunca al otro día
+                    lejos < 2,      # ya toca la parte que sigue
+                    bool(u) and p["carpeta"] == u["carpeta"],
+                    (puestas[p["carpeta"]] + .5) / total[p["carpeta"]] + (.25 if u and p["formato"] == u["formato"] else 0) if u else p["formato"] != "reel",
+                    p["id"])
+
+        p = min(filter(puede, quedan), key=nota)
         quedan.remove(p)
         van.append(p)
+        puestas[p["carpeta"]] += 1
+        if x := de(p):
+            serie[x[0]] = (x[1], n)
     return van
 
 
