@@ -56,7 +56,7 @@ def _plan(x):
 
 def recibir(cuenta):
     base = cuenta.dir / "propuestas"
-    for r in base.glob("*/propuesta_35.json"):      # las que una versión anterior no sabría leer
+    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json")]:      # las que una versión anterior no sabría leer
         r.replace(r.with_name("propuesta.json"))
     buzon.desde_claude(cuenta)
     if not base.is_dir():
@@ -77,6 +77,20 @@ def recibir(cuenta):
         ficha.replace(d / "recibida.json")
 
 
+def traer_demo(cuenta, original):
+    """El video de juguete también aparece en el modo de prueba, aunque ya estuviera abierto."""
+    for r in (original.dir / "propuestas").glob("*/recibida.json"):
+        suyo = cuenta.dir / "propuestas" / r.parent.name
+        try:
+            if suyo.exists() or json.loads(r.read_text("utf-8")).get("demo") is not True:
+                continue
+            suyo.mkdir(parents=True)
+            shutil.copy2(r, suyo / "propuesta.json")
+        except (OSError, ValueError):
+            continue
+        recibir(cuenta)
+
+
 def _tendencia(t):
     fuente, vence = _t(t, "fuente", 300), _t(t, "vence", 10)
     return dict(nombre=_t(t, "nombre", 80), como=_t(t, "como", 400), fuente=fuente if fuente.startswith("https://") else "",
@@ -87,7 +101,9 @@ def _ficha(cuenta, nombre, x):
     plan = _plan(x)
     montaje.preparar(cuenta, plan)
     ex = dict(nombre=nombre, titulo=_t(x, "titulo", 80) or nombre, idea=_t(x, "idea", 400), porque=_t(x, "porque", 600), falta=_t(x, "falta", 600), animo=x.get("animo") if x.get("animo") in musica_libre.ANIMOS else "alegre",
-              capcut=re.sub(r"[^\w ]+", "", _t(x, "capcut", 40)) or nombre, entrega=int(x.get("entrega") or 1), pedidos=[], elegida=False, alta=False, plan=plan)
+              capcut=re.sub(r"[^\w ]+", "", _t(x, "capcut", 40)) or nombre, entrega=int(x.get("entrega") or 1), pedidos=[], elegida=x.get("demo") is True, alta=x.get("demo") is True, plan=plan)
+    if x.get("demo") is True:      # un video de juguete para probar CapCut: llega creado y no se puede publicar
+        ex["demo"] = True
     if isinstance(x.get("tendencia"), dict):
         ex["tendencia"] = _tendencia(x["tendencia"])
     return ex

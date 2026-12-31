@@ -55,6 +55,7 @@ def editar_pendientes(cuenta):
 
 def ciclo_prueba(cuenta):
     """La copia del modo de prueba: arma sus videos, y nada sale del PC."""
+    propuestas.traer_demo(cuenta, prueba.original(cuenta))
     propuestas.completar(cuenta)
     llenas = editar_pendientes(cuenta)
     prueba.publicar(cuenta)
@@ -1108,6 +1109,8 @@ def limpiar_subidas(c):
 
 def aprobar(cuenta, con, p, prueba=""):
     """Le da el próximo turno libre de la agenda."""
+    if (propuestas.externa(p) or {}).get("demo"):
+        raise ValueError("Este es solo para probar CapCut. No se publica.")
     if p["estado"] != "propuesto":
         raise ValueError("Ese contenido ya fue revisado")
     if p["render"] != "listo":

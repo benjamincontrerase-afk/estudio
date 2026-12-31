@@ -9,6 +9,8 @@ from . import oir, video
 
 _cola, _cerrojo, _hilo = [], threading.Lock(), [None]
 TOPE = 180
+# lo que el transcriptor escribe cuando solo hay ruido o música
+INVENTA = r"(suscr[ií]bete al canal|suscr[ií]bete|suscr[ií]bete al|al canal|canal|m[uú]sica|gracias por ver.*|subt[ií]tulos.*|aplausos|risas)"
 
 
 def _ruta(cuenta, sha):
@@ -57,7 +59,9 @@ def frases(ps):
             cierra()
         hay.append((w, a, b))
     cierra()
-    return [f for f in salen if re.search(r"\w", f[2])]
+    salen = [f for f in salen if re.search(r"\w", f[2]) and len(f[2].split()) / max(.3, f[1] - f[0]) > .45]
+    llano = lambda t: re.sub(r"[^a-záéíóúñ ]", "", t.lower()).strip()
+    return [] if re.fullmatch(INVENTA, llano(" ".join(f[2] for f in salen))) else [f for f in salen if not re.fullmatch(INVENTA, llano(f[2]))]
 
 
 def tramo(ps, a, b):
