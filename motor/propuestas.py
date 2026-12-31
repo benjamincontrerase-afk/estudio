@@ -59,7 +59,7 @@ def _plan(x):
 
 def recibir(cuenta):
     base = cuenta.dir / "propuestas"
-    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json"), *base.glob("*/propuesta_72.json"), *base.glob("*/propuesta_81.json")]:      # las que una versión anterior no sabría leer
+    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json"), *base.glob("*/propuesta_72.json"), *base.glob("*/propuesta_81.json"), *base.glob("*/propuesta_88.json")]:      # las que una versión anterior no sabría leer
         r.replace(r.with_name("propuesta.json"))
     buzon.desde_claude(cuenta)
     if not base.is_dir():
@@ -249,19 +249,34 @@ def letreros(d):
     return sal
 
 
+def reveladas(d):
+    """{foto: ajustes} para edicion.a_mano. Solo pasa lo que se entiende."""
+    sal = {}
+    for s, t in d.items():
+        r = {k: min(max(float(t[k]), -1.5), 1.5) for k in ("luz", "sombras", "altas", "contraste", "color", "calido", "nitidez", "suave", "orilla") if k in t}
+        for k, n in (("recorte", 3), ("foco", 4)):
+            if k in t:
+                r[k] = [min(max(float(v), -1.5), 1.5) for v in t[k]]
+                if len(r[k]) != n or k == "foco" and r[k][2] <= .02:
+                    raise ValueError("la edición de una foto no se entiende")
+        sal[s] = r
+    return sal
+
+
 def _fotos(cuenta, nombre, x):
     """Un post, un carrusel o una historia pensados por Claude: qué fotos, en qué orden y por qué."""
     shas = list(dict.fromkeys(x["medios"]))
     if not 1 <= len(shas) <= (10 if x["formato"] == "carrusel" else 1):
         raise ValueError("un post lleva entre 1 y 10 fotos")
     textos = letreros(dict(zip(x["medios"], x.get("textos") or [])))
+    fotos = reveladas({s: t for s, t in (x.get("fotos") or {}).items() if s in shas})
     with cuenta.db() as con:
         for p in con.execute("SELECT id,receta FROM posts WHERE estado='propuesto' AND receta LIKE '%\"pensado\"%'").fetchall():      # la misma idea, corregida
             r = json.loads(p["receta"])
             if r["pensado"]["nombre"] == nombre:
                 suyas = [q[0] for q in con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=? ORDER BY x.orden", (p["id"],))]
                 if suyas == shas and not x.get("caption_nuevo"):      # las mismas fotos: solo cambian los textos, y lo que ya decidiste queda igual
-                    r["pensado"].update(textos=textos, titulo=_t(x, "titulo", 80) or nombre, pedidos=[dict(q, listo=True) for q in r["pensado"].get("pedidos", [])])
+                    r["pensado"].update(textos=textos, fotos=fotos or r["pensado"].get("fotos", {}), titulo=_t(x, "titulo", 80) or nombre, pedidos=[dict(q, listo=True) for q in r["pensado"].get("pedidos", [])])
                     con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?", (json.dumps(r), p["id"]))
                     return
                 con.execute("DELETE FROM post_medios WHERE post_id=?", (p["id"],))
@@ -272,7 +287,7 @@ def _fotos(cuenta, nombre, x):
             if not m or m["tipo"] != "foto":
                 raise ValueError("una foto ya se usa o no está")
             ms.append(m)
-        r = dict(pensado=dict(nombre=nombre, titulo=_t(x, "titulo", 80) or nombre, porque=_t(x, "porque", 600), falta=_t(x, "falta", 400), textos=textos))
+        r = dict(pensado=dict(nombre=nombre, titulo=_t(x, "titulo", 80) or nombre, porque=_t(x, "porque", 600), falta=_t(x, "falta", 400), textos=textos, fotos=fotos))
         pid = con.execute("INSERT INTO posts(formato,estado,carpeta,gancho,caption,hashtags,render,receta,tocado,ia) VALUES(?,'propuesto',?,?,?,?,'pendiente',?,1,1)",
                           (x["formato"], ms[0]["carpeta"], _t(x, "titulo", 80), _t(x, "caption", 2200), _t(x, "hashtags", 200), json.dumps(r))).lastrowid
         con.executemany("INSERT INTO post_medios VALUES(?,?,?)", [(pid, m["id"], i) for i, m in enumerate(ms)])

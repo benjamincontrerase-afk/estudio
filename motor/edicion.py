@@ -367,6 +367,53 @@ def poner_musica(ruta, cancion, desde, volumen, habla):
         tmp.unlink(missing_ok=True)
 
 
+def a_mano(img, r):
+    """Edición pensada para una foto: encuadre 4:5 y un revelado corto. No agrega ni borra nada.
+
+    recorte [cx, cy, ancho] en partes de 0 a 1 · luz, en pasos de cámara · sombras y altas de -1 a 1 · contraste, color y nitidez, 0 es nada
+    calido de -1 a 1 · suave quita ruido · orilla oscurece los bordes · foco [x, y, radio, luz] aclara una zona del recorte."""
+    H, W = img.shape[:2]
+    cx, cy, a = r.get("recorte") or (.5, .5, 1)
+    w = min(W * min(1, max(.15, a)), W, H * .8)
+    h = w * 1.25
+    x, y = min(max(cx * W - w / 2, 0), W - w), min(max(cy * H - h / 2, 0), H - h)
+    img = img[int(y):int(y + h), int(x):int(x + w)]
+    ancho = 1440 if w >= 1300 else 1080
+    img = cv2.resize(img, (ancho, ancho * 5 // 4), interpolation=cv2.INTER_AREA if w > ancho else cv2.INTER_LANCZOS4)
+    if r.get("suave"):
+        q = cv2.fastNlMeansDenoisingColored(img, None, 3, 7, 5, 15)
+        img = cv2.addWeighted(q, min(1, r["suave"]), img, 1 - min(1, r["suave"]), 0)
+    f = img.astype(np.float32) / 255
+    lin = np.power(f, 2.2) * 2 ** r.get("luz", 0)
+    if r.get("foco"):
+        fx, fy, radio, luz = r["foco"]
+        yy, xx = np.mgrid[0:img.shape[0], 0:img.shape[1]]
+        d = np.hypot((xx / img.shape[1] - fx), (yy / img.shape[0] - fy) * 1.25) / radio
+        lin *= (2 ** (luz * np.exp(-d * d)))[..., None].astype(np.float32)
+    t = r.get("calido", 0)
+    lin *= np.array([1 + .13 * t, 1 + .02 * t, 1 - .13 * t], np.float32)
+    lin = np.where(lin > .8, .8 + .2 * np.tanh((lin - .8) / .2), lin)      # las luces no se queman de golpe
+    f = np.power(np.clip(lin, 0, 1), 1 / 2.2)
+    lab = cv2.cvtColor(f, cv2.COLOR_RGB2LAB)
+    l_ = lab[..., 0] / 100
+    base = cv2.GaussianBlur(l_, (0, 0), ancho / 45)
+    l_ = l_ + r.get("sombras", 0) * .45 * np.clip(1 - base * 2, 0, 1) ** 1.3 * (.25 + l_) + r.get("altas", 0) * .35 * np.clip(base * 2 - 1, 0, 1) * l_
+    c = r.get("contraste", 0)
+    l_ = np.clip(l_, 0, 1)
+    l_ = l_ * (1 - c) + c * (l_ * l_ * (3 - 2 * l_))
+    n = r.get("nitidez", 0)
+    if n:
+        l_ = l_ + n * (l_ - cv2.GaussianBlur(l_, (0, 0), 1.1)) + n * .35 * (l_ - cv2.GaussianBlur(l_, (0, 0), ancho / 60))
+    if r.get("orilla"):
+        yy, xx = np.mgrid[0:img.shape[0], 0:img.shape[1]]
+        d = np.hypot(xx / img.shape[1] - .5, yy / img.shape[0] - .5) / .707
+        l_ = l_ * (1 - r["orilla"] * np.clip(d - .35, 0, 1) ** 1.6)
+    lab[..., 0] = np.clip(l_, 0, 1) * 100
+    croma = np.hypot(lab[..., 1], lab[..., 2])
+    lab[..., 1:] *= (1 + r.get("color", 0) * np.clip(1.25 - croma / 90, .1, 1))[..., None]      # lo que ya tiene mucho color sube menos
+    return (np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB), 0, 1) * 255 + .5).astype(np.uint8)
+
+
 def texto_en_foto(cuenta, img, t, y=.8, grande=False):
     """Una frase corta sobre la foto, con las letras de la cuenta. *Así* sale destacado, igual que en los videos."""
     from . import gustos      # aquí para no cruzar las importaciones
@@ -476,12 +523,13 @@ def renderizar(cuenta, post_id):
         reel_de_video([cuenta.originales / medios[0]["archivo"]], carpeta / "1.mp4", "", None, 15, meta=None if modo == "original" else meta)
     else:
         for i, m in enumerate(medios, 1):
-            img = editar(m)
-            img = vertical(img, m["foco_x"], m["foco_y"]) if post["formato"] == "historia" \
+            propia = (receta.get("pensado") or {}).get("fotos", {}).get(m["sha"])
+            img = editar(m) if modo == "original" or not propia or post["formato"] == "historia" else a_mano(abrir(cuenta.originales / m["archivo"]), propia)
+            img = img if propia and modo != "original" and post["formato"] != "historia" else vertical(img, m["foco_x"], m["foco_y"]) if post["formato"] == "historia" \
                 else recortar(img, m["foco_x"], m["foco_y"], 1080, 1350)
             if letrero := (receta.get("pensado") or {}).get("textos", {}).get(m["sha"]):
                 img = texto_en_foto(cuenta, img, letrero[0], letrero[1], i == 1 and len(medios) > 1)
-            Image.fromarray(img).save(carpeta / f"{i}.jpg", quality=93, subsampling=0)  # JPEG sin EXIF ni GPS
+            Image.fromarray(img).save(carpeta / f"{i}.jpg", quality=95, subsampling=0)  # JPEG sin EXIF ni GPS
     return aviso
 
 

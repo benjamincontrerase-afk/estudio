@@ -57,6 +57,8 @@ def no_van(cuenta):
 def desde_claude(cuenta):
     """Claude deja claude/estados.json con {id: enviado o listo}."""
     r = cuenta.dir / "claude" / "estados.json"
+    if (nuevo := r.with_name("estados_88.json")).is_file() and not r.exists():      # lo que recién queda hecho con esta versión
+        nuevo.replace(r)
     if not r.is_file():
         return
     try:
