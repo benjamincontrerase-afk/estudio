@@ -496,7 +496,7 @@ def parar_creacion(c):
 
 @app.get("/api/buzon")
 def ver_buzon():
-    return jsonify(dueno=g.persona["dueno"], mensajes=buzon.ver(g.persona))
+    return jsonify(dueno=g.persona["dueno"], mensajes=buzon.ver(g.persona), tareas=ahora.por_cuenta() if g.persona["dueno"] else [])
 
 
 @app.post("/api/buzon")
