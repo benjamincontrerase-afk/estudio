@@ -466,7 +466,7 @@ def quitar_voz(cuenta, pid, n):
     montaje.ruta_voz(cuenta, pid, n).unlink(missing_ok=True)
 
 
-def final(cuenta, pid, archivo):
+def final(cuenta, pid, archivo, con_ig=False):
     """El video terminado en CapCut reemplaza al de la propuesta."""
     d = video.info(archivo)
     if not 3 <= d["segundos"] <= 900:
@@ -481,6 +481,6 @@ def final(cuenta, pid, archivo):
     with cuenta.db() as con:
         r = json.loads(p["receta"])
         ex = r["externa"]
-        ex.update(final=True, alta=True, elegida=True, tapa=f"tapa{n}.jpg")
+        ex.update(final=True, final_ig=con_ig and bool(ex["plan"].get("musica", {}).get("ig")), alta=True, elegida=True, tapa=f"tapa{n}.jpg")
         ex["info"] = dict(ex.get("info", {}), dura=round(d["segundos"], 1), parecidos=previsto.parecidos(cuenta, d["segundos"], True, 2))
         con.execute("UPDATE posts SET receta=?, version=?, render='listo' WHERE id=?", (json.dumps(r), n, pid))

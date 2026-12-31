@@ -185,7 +185,7 @@ def _crear(a, post, urls, portada=""):
         if ex.get("colab") and not prueba:
             extra["collaborators"] = json.dumps(ex["colab"])
         m = (ex.get("plan") or {}).get("musica") or {}
-        if m.get("ig") and not ex.get("final"):
+        if m.get("ig") and (not ex.get("final") or ex.get("final_ig")):
             from . import musica_ig      # aquí para no cruzar las importaciones
             extra["audio_configuration"] = musica_ig.configuracion(m, any(ex.get("info", {}).get("voces", [])))
         extra |= dict(cover_url=portada) if portada else dict(thumb_offset="1000")
@@ -223,7 +223,7 @@ def publicar(cuenta, pid):
     with cuenta.db() as con:
         post = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
     ex = json.loads(post["receta"] or "{}").get("externa") or {}
-    if ((ex.get("plan") or {}).get("musica") or {}).get("ig") and not ex.get("final"):      # la música va por el acceso de Facebook
+    if ((ex.get("plan") or {}).get("musica") or {}).get("ig") and (not ex.get("final") or ex.get("final_ig")):      # la música va por el acceso de Facebook
         from . import musica_ig
         f = musica_ig.acceso(cuenta)
         if not f:
