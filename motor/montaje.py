@@ -5,9 +5,11 @@ Todo se calcula desde el plan: si cambia la voz, el guion o la canción, los cor
 """
 import functools
 import json
+import os
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import time
 import wave
 from collections import defaultdict
@@ -18,6 +20,7 @@ import numpy as np
 from . import edicion, estilo_capcut, gustos, ritmo, video
 
 FPS = 30
+A_LA_VEZ = max(1, min(3, (os.cpu_count() or 2) // 2))
 LETRAS = Path(__file__).parent / "letras"
 PASO = {}      # (cuenta, post) -> lo que está haciendo ahora
 
@@ -447,7 +450,8 @@ def preparar(cuenta, plan):
     faltan = [s for s in shas if s not in q or not (cuenta.originales / q[s]).is_file()]
     if faltan:
         raise ValueError(f"Faltan {len(faltan)} de los {len(shas)} clips en el PC. Tráelos de nuevo desde Contenido.")
-    return {s: foto_viva(cuenta, ms[s]) if ms[s]["tipo"] == "foto" else cuenta.originales / a for s, a in q.items()}
+    with ThreadPoolExecutor(A_LA_VEZ) as grupo:
+        return dict(zip(q, grupo.map(lambda s: foto_viva(cuenta, ms[s]) if ms[s]["tipo"] == "foto" else cuenta.originales / q[s], q)))
 
 
 def calcular(cuenta, pid, plan):
@@ -478,13 +482,14 @@ def armar(cuenta, pid, plan, destino, alta=False):
     d.mkdir(parents=True)
     anda = lambda t, va: avanza((cuenta.id, pid), t, va, round(len(x['cortes']) * (2.7 if alta else 1.6), 1))
     try:
-        for i, q in enumerate(x["cortes"]):
-            anda(f"{'En alta' if alta else 'Armando'}: corte {i + 1} de {len(x['cortes'])}", i)
+        hechos, cual = [], "En alta" if alta else "Armando"
+
+        def corta(i, q):
             c, dato = q["c"], x["datos"][q["c"]["s"]]
             z, fx, fy = c.get("z") or (1, .5, .5)
             zw, zh = int(W * z / 2) * 2, int(H * z / 2) * 2
             chico = min(medidas(x["rutas"][c["s"]])) < 700
-            f = (f"setpts=(PTS-STARTPTS)/{q['v']},fps={FPS},scale={zw}:{zh}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}:(iw-{W})*{fx}:(ih-{H})*{fy},setsar=1"
+            f = (f"setpts=(PTS-STARTPTS)/{q['v']},fps={FPS},scale={zw}:{zh}:force_original_aspect_ratio=increase:flags={'lanczos' if alta else 'bilinear'},crop={W}:{H}:(iw-{W})*{fx}:(ih-{H})*{fy},setsar=1"
                  + video.a_normal(dato) + (",unsharp=5:5:0.5" if chico else "") + ",eq=saturation=1.05,tpad=stop_mode=clone:stop_duration=1,format=yuv420p")
             _corre(["-ss", q["ini"], "-t", f"{q['n'] / FPS * q['v'] + .3:.3f}", "-i", x["rutas"][c["s"]].resolve(), "-map", "0:v:0", "-vf", f, "-frames:v", q["n"], "-an", *edicion.COLOR, "-c:v", "libx264",
                     "-preset", "veryfast", "-crf", "13" if alta else "19", "-r", FPS, d / f"v{i}.mp4"])
@@ -493,6 +498,12 @@ def armar(cuenta, pid, plan, destino, alta=False):
             ent = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"] if silencio else ["-ss", q["ini"], "-t", f"{s * q['v'] + .2:.3f}", "-i", x["rutas"][c["s"]].resolve()]
             _corre([*ent, "-map", "0:a:0", "-af", (f"atempo={max(.5, min(2, q['v']))}," if q["v"] != 1 and not silencio else "") + f"aresample=48000,aformat=channel_layouts=mono,afade=t=in:d=0.03,apad,atrim=0:{s:.4f},"
                     f"afade=t=out:st={max(0, s - .05):.3f}:d=0.05", "-c:a", "pcm_s16le", d / f"a{i}.wav"])
+            hechos.append(i)
+            anda(f"{cual}: {len(hechos)} de {len(x['cortes'])} cortes", len(hechos))
+
+        anda(f"{cual}: {len(x['cortes'])} cortes", 0)
+        with ThreadPoolExecutor(A_LA_VEZ) as grupo:      # varios a la vez: leer un original en 4K usa un solo núcleo casi todo el rato
+            list(grupo.map(corta, range(len(x["cortes"])), x["cortes"]))
         anda("Sumando voz, música y texto", len(x["cortes"]))
         for k in "va":
             (d / f"{k}.txt").write_text("".join(f"file '{k}{i}.{'mp4' if k == 'v' else 'wav'}'\n" for i in range(len(x["cortes"]))), "ascii")

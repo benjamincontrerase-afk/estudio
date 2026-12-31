@@ -162,6 +162,12 @@ def fondo():
             DESPERTAR.wait(30)
 
 
+def editando(cuenta):
+    """Hay videos esperando turno: lo que llega de los álbumes puede esperar, tu video no."""
+    with cuenta.db() as con:
+        return bool(con.execute("SELECT 1 FROM posts WHERE formato='reel' AND render='pendiente' AND estado IN ('propuesto','aprobado','listo')").fetchone())
+
+
 def recepcion():
     """Hilo aparte: las fotos entran enseguida aunque se esté editando un reel."""
     while True:
@@ -170,7 +176,7 @@ def recepcion():
         for i in base.ids():
             try:
                 cuenta = base.Cuenta(i).preparar()
-                ingesta.revisar(cuenta)
+                ingesta.revisar(cuenta, lambda: editando(cuenta))
                 capcut_pc.turno(cuenta)
                 if time.time() - ULTIMA_SUBIDA[i] < 12 or i in albumes.ACTIVO or ingesta.en_cola(cuenta):
                     pronto = True      # siguen llegando: esperar para elegir entre todas

@@ -30,8 +30,8 @@ def en_cola(cuenta):
     return sum(1 for r in cuenta.entrada.glob("subida-*") if r.suffix != ".parcial") if cuenta.entrada.is_dir() else 0
 
 
-def revisar(cuenta):
-    """Procesa lo nuevo. Devuelve cuántos archivos entraron."""
+def revisar(cuenta, pausa=lambda: False):
+    """Procesa lo nuevo. Devuelve cuántos archivos entraron. Con pausa() deja el resto para después."""
     if not cuenta.entrada.is_dir():
         return 0
     nuevos = 0
@@ -39,6 +39,8 @@ def revisar(cuenta):
         ext = ruta.suffix.lower()
         if ext not in FOTOS | VIDEOS or not ruta.is_file():
             continue
+        if pausa():
+            break
         st = ruta.stat()
         propia = ruta.name.startswith("subida-") and ruta.parent == cuenta.entrada
         if not propia and time.time() - st.st_mtime < 8:
