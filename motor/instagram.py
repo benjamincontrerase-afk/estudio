@@ -184,10 +184,16 @@ def _crear(a, post, urls, portada=""):
             extra["user_tags"] = json.dumps([dict(username=u) for u in ex["etiquetas"]])
         if ex.get("colab") and not prueba:
             extra["collaborators"] = json.dumps(ex["colab"])
+        m = (ex.get("plan") or {}).get("musica") or {}
+        if m.get("ig") and not ex.get("final"):
+            from . import musica_ig      # aquí para no cruzar las importaciones
+            extra["audio_configuration"] = musica_ig.configuracion(m, any(ex.get("info", {}).get("voces", [])))
         extra |= dict(cover_url=portada) if portada else dict(thumb_offset="1000")
         try:
             return _pedir(a, "POST", ruta, media_type="REELS", video_url=urls[0], caption=texto, **extra)["id"]
         except ErrorIG as e:
+            if "audio_configuration" in extra and not e.dudoso:
+                raise ErrorIG(f"Instagram no aceptó el video con esa canción o sus etiquetas. Prueba con otra canción. Dijo: {e}") from None
             if (ex.get("etiquetas") or ex.get("colab")) and not e.dudoso:
                 raise ErrorIG(f"Instagram no aceptó el video con sus etiquetas. Revisa que esas cuentas existan, sean públicas y dejen etiquetarse. Dijo: {e}") from None
             raise      # la portada lleva el texto en pantalla
@@ -216,6 +222,13 @@ def publicar(cuenta, pid):
         raise ErrorIG("Primero conecta Instagram en Ajustes")
     with cuenta.db() as con:
         post = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+    ex = json.loads(post["receta"] or "{}").get("externa") or {}
+    if ((ex.get("plan") or {}).get("musica") or {}).get("ig") and not ex.get("final"):      # la música va por el acceso de Facebook
+        from . import musica_ig
+        f = musica_ig.acceso(cuenta)
+        if not f:
+            raise ErrorIG("Este video lleva una canción de Instagram. Conéctala de nuevo en Música.")
+        a = f | dict(token=f["pagina"])
     if post["estado"] not in ("aprobado", "listo", "publicando"):
         raise ErrorIG("Ese contenido no está aprobado")
     llaves = []

@@ -291,7 +291,8 @@ def calcular(cuenta, pid, plan):
     m, golpes, empieza = plan.get("musica") or {}, None, 0
     cancion = ritmo.leer(cuenta, m["id"]) if m.get("id") else None
     if cancion:
-        empieza, golpes = ritmo.desde(cancion, m.get("desde", "inicio"))
+        # la de Instagram siempre parte del segundo cero
+        empieza, golpes = (0, np.array(cancion["golpes"])) if m.get("ig") else ritmo.desde(cancion, m.get("desde", "inicio"))
     cortes, partes, total = tiempos(plan, {s: d["segundos"] for s, d in datos.items()}, voces, golpes)
     return dict(rutas=rutas, datos=datos, cancion=cancion, empieza=empieza, cortes=cortes, partes=partes, total=total, voces=voces)
 
@@ -342,7 +343,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
                 n += 1
             fil.append("".join(vs) + f"amix=inputs={len(vs)}:duration=longest:normalize=0,apad,atrim=0:{seg:.3f},aformat=channel_layouts=stereo,asplit[voz][llave]")
             mez.append("[voz]")
-        suena = x["cancion"] and not (alta and (plan.get("musica") or {}).get("guia"))      # de guía: calza los cortes, pero se agrega en Instagram
+        suena = x["cancion"] and not (alta and (plan["musica"].get("guia") or plan["musica"].get("ig")))      # de guía: calza los cortes, pero se agrega en Instagram
         if suena:
             ent += ["-stream_loop", "-1", "-ss", f"{x['empieza']:.3f}", "-i", str(ritmo.archivo(cuenta, x["cancion"]["id"]).resolve())]
             vol = VOLUMEN.get((plan.get("musica") or {}).get("vol"), .22) * (1.5 if x["voces"] else 2.4)

@@ -85,7 +85,7 @@ def _ficha(cuenta, nombre, x):
 
 
 def _cancion(cuenta, ex, n):
-    suyas = [c for c in ritmo.lista(cuenta) if not c.get("credito")] if gustos.leer(cuenta)["mia"] else []
+    suyas = [c for c in ritmo.lista(cuenta) if not c.get("credito") and not c.get("ig")] if gustos.leer(cuenta)["mia"] else []
     if suyas:      # primero lo que a ustedes les gusta, por el pulso que pide el video
         _, _, lento, rapido = musica_libre.ANIMOS[ex["animo"]]
         suyas.sort(key=lambda c: (min(abs(p - (lento + rapido) / 2) for p in (c["pulso"], c["pulso"] * 2, c["pulso"] / 2)), c["id"]))
@@ -259,7 +259,7 @@ def renderizar(cuenta, post, destino):
         info["tomas"] = [montaje.ubica(x, t) for t in montaje.tomas(destino, x, m["sha"] if m else "") or [1.]]
         for k, u in enumerate(info["tomas"]):
             montaje.cuadro(x["rutas"], x["datos"], u, casa / f"toma{k}.jpg", 270)
-    _portada(cuenta, plan, ex.get("portada") or info["tomas"][0], casa, tapa)
+    _portada(cuenta, plan, ex["portada"] if isinstance(ex.get("portada"), dict) else info["tomas"][0], casa, tapa)
     if ex.get("alta"):
         (casa / "capcut.zip").unlink(missing_ok=True)
         if capcut.hay_muestra(cuenta):
@@ -411,10 +411,10 @@ def accion(cuenta, con, p, que, d, persona):
         vol = d.get("vol") if d.get("vol") in montaje.VOLUMEN else "medio"
         if not d.get("id"):
             ex["plan"]["musica"] = {}
-        elif not ritmo.leer(cuenta, d["id"]):
+        elif not (c := ritmo.leer(cuenta, d["id"])):
             raise ValueError("Esa canción ya no está")
         else:
-            ex["plan"]["musica"] = dict(id=d["id"], desde="fuerte" if d.get("desde") == "fuerte" else "inicio", vol=vol, guia=d.get("guia") is True)
+            ex["plan"]["musica"] = dict(id=d["id"], desde="fuerte" if d.get("desde") == "fuerte" else "inicio", vol=vol, guia=d.get("guia") is True and not c.get("ig"), **({"ig": c["ig"]} if c.get("ig") else {}))
         rehacer = True
     elif que == "rearmar":
         rehacer = True

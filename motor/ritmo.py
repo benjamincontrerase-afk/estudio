@@ -85,7 +85,7 @@ def lista(cuenta):
     for r in _carpeta(cuenta).glob("*.json"):
         try:
             d = json.loads(r.read_text("utf-8"))
-            salen.append({k: d[k] for k in ("id", "nombre", "segundos", "pulso", "fecha")} | dict(credito=d.get("credito", ""), inicio=d["golpes"][0], fuerte=d["golpes"][d["fuerte"]]))
+            salen.append({k: d[k] for k in ("id", "nombre", "segundos", "pulso", "fecha")} | dict(credito=d.get("credito", ""), ig=d.get("ig", ""), inicio=d["golpes"][0], fuerte=d["golpes"][d["fuerte"]]))
         except (OSError, ValueError, KeyError):
             pass
     return sorted(salen, key=lambda d: -d["fecha"])
@@ -126,6 +126,10 @@ def agregar(cuenta, ruta, nombre, credito=""):
              golpes=[round(float(a), 3) for a in t], fuerte=int(m.argmax()))
     (_carpeta(cuenta) / f"{id_}.json").write_text(json.dumps(d), "utf-8")
     return d
+
+
+def anotar(cuenta, d):
+    (_carpeta(cuenta) / f"{d['id']}.json").write_text(json.dumps(d), "utf-8")
 
 
 def quitar(cuenta, id_):
