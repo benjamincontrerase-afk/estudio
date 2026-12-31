@@ -667,6 +667,7 @@ def accion(cuenta, con, p, que, d, persona):
             if len(texto) < 3:
                 raise ValueError("Cuenta qué cambiarías")
             w["pedidos"] = [*w.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time(), id=buzon.dejar(persona, cuenta.id, "cambio", f"Fotos \"{w['titulo']}\" ({w['nombre']}): {texto}", "Revisar"))][-20:]
+            r["va"] = False      # queda esperando el cambio, y cuando llega se vuelve a decidir
             con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
             return True
         antes, suyas = w.get("textos", {}), {q[0] for q in con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=?", (p["id"],))}
@@ -761,6 +762,7 @@ def accion(cuenta, con, p, que, d, persona):
         if len(texto) < 3:
             raise ValueError("Cuenta qué cambiarías")
         ex["pedidos"] = [*ex.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time(), id=buzon.dejar(persona, cuenta.id, "cambio", f"Propuesta \"{ex['titulo']}\" ({ex['nombre']}, entrega {ex['entrega']}): {texto}{_como_va(ex)}{_cortes_suyos(ex)}", "Revisar"))][-20:]
+        ex["gusta"] = ex["agendar"] = False      # queda esperando el cambio, y cuando llega se vuelve a decidir
     if rehacer:
         ex.pop("final", None)
         ex.pop("voz_cambio", None)
