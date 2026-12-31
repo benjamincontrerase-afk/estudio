@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -29,6 +29,37 @@ IA = defaultdict(lambda: dict(error="", hasta=0))      # si Claude falla, se avi
 
 
 # ---------- trabajo de fondo ----------
+def editar_pendientes(cuenta):
+    with cuenta.db() as con:
+        pendientes = con.execute("SELECT id, version FROM posts WHERE render='pendiente'"
+                                 " AND estado IN ('propuesto','aprobado','listo') ORDER BY id LIMIT 3").fetchall()
+    for p in pendientes:
+        with cuenta.db() as con:      # la quitaste mientras se editaba otra
+            if con.execute("SELECT estado FROM posts WHERE id=?", (p["id"],)).fetchone()[0] == "rechazado":
+                continue
+        try:
+            estado, aviso = "listo", edicion.renderizar(cuenta, p["id"])
+        except Exception as e:
+            traceback.print_exc()
+            estado, aviso = "error", f"No pude editarlo: {e}"
+        with cuenta.db() as con:  # si cambió mientras tanto, se vuelve a editar en la próxima vuelta
+            con.execute("UPDATE posts SET render=?, aviso=CASE WHEN ?='' AND estado<>'propuesto' THEN aviso ELSE ? END WHERE id=? AND version=?",
+                        (estado, aviso, aviso, p["id"], p["version"]))
+            q = con.execute("SELECT * FROM posts WHERE id=?", (p["id"],)).fetchone()
+            ex = propuestas.externa(q)
+            if estado == "listo" and ex and ex.get("agendar") and q["estado"] == "propuesto" and q["version"] == p["version"] and not ex["info"].get("baja") and q["caption"].strip():
+                aprobar(cuenta, con, q)      # ya diste el visto bueno al crearla
+    return len(pendientes) == 3
+
+
+def ciclo_prueba(cuenta):
+    """La copia del modo de prueba: arma sus videos, y nada sale del PC."""
+    propuestas.completar(cuenta)
+    llenas = editar_pendientes(cuenta)
+    prueba.publicar(cuenta)
+    return llenas
+
+
 def ciclo(cuenta):
     for k in [*carpetas.TIPO_DE, *carpetas.ids(cuenta)]:
         muestras.procesar(carpetas.ambito(cuenta, k))
@@ -61,25 +92,7 @@ def ciclo(cuenta):
             IA[cuenta.id] = dict(error=str(e), hasta=time.time() + 900)
     propuestas.recibir(cuenta)
     propuestas.completar(cuenta)
-    with cuenta.db() as con:
-        pendientes = con.execute("SELECT id, version FROM posts WHERE render='pendiente'"
-                                 " AND estado IN ('propuesto','aprobado','listo') ORDER BY id LIMIT 3").fetchall()
-    for p in pendientes:
-        with cuenta.db() as con:      # la quitaste mientras se editaba otra
-            if con.execute("SELECT estado FROM posts WHERE id=?", (p["id"],)).fetchone()[0] == "rechazado":
-                continue
-        try:
-            estado, aviso = "listo", edicion.renderizar(cuenta, p["id"])
-        except Exception as e:
-            traceback.print_exc()
-            estado, aviso = "error", f"No pude editarlo: {e}"
-        with cuenta.db() as con:  # si cambió mientras tanto, se vuelve a editar en la próxima vuelta
-            con.execute("UPDATE posts SET render=?, aviso=CASE WHEN ?='' AND estado<>'propuesto' THEN aviso ELSE ? END WHERE id=? AND version=?",
-                        (estado, aviso, aviso, p["id"], p["version"]))
-            q = con.execute("SELECT * FROM posts WHERE id=?", (p["id"],)).fetchone()
-            ex = propuestas.externa(q)
-            if estado == "listo" and ex and ex.get("agendar") and q["estado"] == "propuesto" and q["version"] == p["version"] and not ex["info"].get("baja") and q["caption"].strip():
-                aprobar(cuenta, con, q)      # ya diste el visto bueno al crearla
+    llenas = editar_pendientes(cuenta)
     agenda.vencidos(cuenta)
     subidas.limpiar(cuenta)
     espacio.limpiar(cuenta)
@@ -92,11 +105,12 @@ def ciclo(cuenta):
     instagram.medir(cuenta)
     kpis.actualizar(cuenta)
     analisis.estudiar(cuenta)
-    return len(pendientes) == 3
+    return llenas
 
 
 def conectado(cuenta):
     """(usuario de Instagram, si ya se puede publicar)"""
+    cuenta = prueba.original(cuenta)      # en la prueba se ve igual, pero publicar solo lo marca
     b = buffer.acceso(cuenta)
     if b:
         return b["usuario"], True
@@ -122,6 +136,14 @@ def fondo():
         for i in base.ids():
             try:
                 queda |= bool(ciclo(base.Cuenta(i).preparar()))
+            except Exception:
+                traceback.print_exc()
+        prueba.limpiar()
+        for i in prueba.activas():
+            try:
+                queda |= bool(ciclo_prueba(base.Cuenta(i).preparar()))
+            except KeyError:      # saliste mientras tanto
+                pass
             except Exception:
                 traceback.print_exc()
         if not queda:
@@ -163,6 +185,8 @@ def desde_icloud():
 
 
 # ---------- API ----------
+# en modo de prueba se trabaja en los videos; lo demás queda quieto
+EN_PRUEBA = {"accion_post", "cambiar_portada", "subir_voz_entera", "grabar_voz", "subir_final", "subir_musica", "traer_musica", "usar_de_instagram", "quitar_musica", "revisar_ahora"}
 SOLO_DUENO = {"actualizar", "conectar_ahora", "activar_enlace", "cambiar_arranque", "clave_claude", "ver_personas", "agregar_persona", "quitar_persona"}
 
 
@@ -185,6 +209,12 @@ def proteger():
         return jsonify(error="Falta el código", entrar=True), 401
     if cuenta is not None and not acceso.puede(g.persona, cuenta):
         return jsonify(error="No existe"), 404
+    if cuenta is not None and prueba.es(cuenta) and request.method != "GET":
+        d = request.get_json(silent=True) or {}
+        if request.endpoint not in EN_PRUEBA or "token" in d or d.get("salir") or (request.view_args or {}).get("accion") == "redactar":
+            return jsonify(error="Eso no se puede en modo de prueba. Sal de la prueba para hacerlo."), 400
+        if request.endpoint == "revisar_ahora":
+            return jsonify(error="En modo de prueba no se le avisa a Claude."), 400
     if request.endpoint in SOLO_DUENO and not g.persona["dueno"]:
         return jsonify(error="Eso lo maneja quien tiene la app en su PC"), 403
     return None
@@ -259,6 +289,21 @@ def cambiar_arranque():
 @app.get("/api/yo")
 def yo():
     return jsonify(nombre=g.persona["nombre"], dueno=g.persona["dueno"])
+
+
+@app.get("/api/prueba")
+def ver_prueba():
+    return jsonify(prueba.de(g.persona))
+
+
+@app.post("/api/prueba")
+def usar_prueba():
+    d = request.get_json(silent=True) or {}
+    if d.get("salir"):
+        return jsonify(prueba.salir(g.persona))
+    if d.get("cuenta") not in base.ids() or not acceso.puede(g.persona, d["cuenta"]):
+        raise KeyError(d.get("cuenta"))
+    return jsonify(prueba.entrar(g.persona, d["cuenta"]))
 
 
 @app.get("/api/personas")
@@ -975,8 +1020,8 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), pedidos=buzon.estados(cuenta), oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
-                   ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), pedidos=buzon.estados(cuenta), oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   prueba=prueba.es(cuenta.id), ia=captions.disponible() and not prueba.es(cuenta.id), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
 

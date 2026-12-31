@@ -441,4 +441,4 @@ def archivos(cuenta, post):
     if post["render"] != "listo" or not carpeta.is_dir():
         return []
     return [f"{post['id']}/{post['version']}/{f.name}"
-            for f in sorted(carpeta.iterdir(), key=lambda f: int(f.stem)) if f.suffix in (".jpg", ".mp4")]
+            for f in sorted((x for x in carpeta.iterdir() if x.stem.isdigit()), key=lambda f: int(f.stem)) if f.suffix in (".jpg", ".mp4")]

@@ -59,6 +59,8 @@ def quien(campo, valor):
 
 
 def puede(persona, cuenta):
+    if str(cuenta).startswith("_"):      # la copia del modo de prueba es solo de quien la abrió
+        return str(cuenta).startswith(f"_prueba-{persona['id']}-")
     return persona["dueno"] or persona.get("todas", False) or cuenta in persona["cuentas"]
 
 

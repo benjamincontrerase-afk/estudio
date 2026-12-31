@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import instagram, ritmo, video
+from . import instagram, prueba, ritmo, video
 from .instagram import ErrorIG, _escribir, _leer, _pedir
 
 PERMISOS = ("instagram_basic", "instagram_content_publish", "pages_show_list")
@@ -18,7 +18,7 @@ VOLUMEN = dict(bajo=10, medio=20, alto=35)
 
 
 def _ruta(cuenta):
-    return cuenta.dir / "instagram_musica.json"
+    return prueba.original(cuenta).dir / "instagram_musica.json"
 
 
 def acceso(cuenta):

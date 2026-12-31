@@ -63,6 +63,8 @@ def dejar(persona, cuenta, clase, texto, donde=""):
     texto = str(texto).strip()[:2000]
     if len(texto) < 3:
         raise ValueError("Escribe tu mensaje")
+    if str(cuenta).startswith("_prueba-"):      # en modo de prueba no le llega a nadie
+        return "prueba"
     with _cerrojo:
         xs = leer()
         xs.append(dict(id=str(int(time.time() * 1000)), de=persona["nombre"], persona=persona["id"], cuenta=cuenta, clase=clase if clase in CLASES else "idea", texto=texto,

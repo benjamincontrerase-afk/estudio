@@ -34,7 +34,7 @@ def poner_limite(clave, valor):
 def ocupado():
     """Lo que pesan todas las cuentas de Estudio en el disco."""
     if time.time() - _todo["fecha"] > 30:
-        _todo.update(bytes=sum(_peso(f) for f in base.CUENTAS.rglob("*") if f.is_file()), fecha=time.time())
+        _todo.update(bytes=sum(_peso(f) for f in base.CUENTAS.rglob("*") if f.is_file() and not f.relative_to(base.CUENTAS).parts[0].startswith(("_prueba-", "_armando-"))), fecha=time.time())
     return _todo["bytes"]
 
 
