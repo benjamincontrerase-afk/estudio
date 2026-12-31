@@ -23,6 +23,32 @@ def acceso(cuenta):
     return _leer(_ruta(cuenta))
 
 
+def _intentar(a, ruta, **datos):
+    try:
+        return _pedir(a, "GET", ruta, **datos)
+    except ErrorIG as e:
+        if e.dudoso:
+            raise
+        return {}
+
+
+def _escondidas(a, d):
+    """Páginas que Meta no lista en me/accounts: las que se marcaron al dar permiso y las de un negocio."""
+    campos = "name,access_token,instagram_business_account{id,username}"
+    ids = {g.get("scope"): g.get("target_ids") or [] for g in d.get("granular_scopes") or []}
+    paginas = [_intentar(a, str(i), fields=campos) for i in dict.fromkeys(ids.get("pages_show_list", []) + ids.get("pages_read_engagement", []))]
+    if not any(x.get("instagram_business_account") for x in paginas):
+        for n in _intentar(a, "me/businesses", fields="id", limit=20).get("data", []):
+            for lado in ("owned_pages", "client_pages"):
+                paginas += _intentar(a, f"{n['id']}/{lado}", fields=campos, limit=50).get("data", [])
+    if not any(x.get("instagram_business_account") for x in paginas):      # el Instagram marcado, aunque no se vea su página
+        for i in ids.get("instagram_basic", []):
+            x = _intentar(a, str(i), fields="id,username")
+            if x.get("username"):
+                paginas.append(dict(name="", instagram_business_account=dict(id=x["id"], username=x["username"])))
+    return [x for x in paginas if x]
+
+
 def conectar(cuenta, token):
     token = "".join(str(token).split())
     if len(token) < 30:
@@ -34,18 +60,19 @@ def conectar(cuenta, token):
         if e.dudoso:
             raise
         raise ErrorIG("Facebook no aceptó ese token. Tiene que salir del Explorador de la API Graph, entrando con el Facebook que maneja la página.") from None
+    d = _intentar(a, "debug_token", input_token=token).get("data", {})      # qué permisos trae, para qué páginas y cuánto dura
+    if not any(x.get("instagram_business_account") for x in paginas):
+        paginas = paginas + _escondidas(a, d)
     cuentas = {x["instagram_business_account"]["username"].lower(): x for x in paginas if x.get("instagram_business_account")}
     if not cuentas:
-        raise ErrorIG("Ese Facebook no muestra una página con Instagram. Al generar el token hay que marcar la página y el Instagram." if not paginas else
-                      "La página " + ", ".join(x.get("name", "") for x in paginas) + " no tiene un Instagram unido. Únelo en la configuración de la página.")
+        quien = _intentar(a, "me", fields="name").get("name")
+        quien = "Entraste con el Facebook de " + quien if quien else "Entraste a Facebook"
+        raise ErrorIG(f"{quien} y no entregó ninguna página. O esa persona no maneja la página, o faltó marcarla al generar el token." if not paginas else
+                      "La página " + ", ".join(dict.fromkeys(x.get("name", "") for x in paginas)) + " no tiene un Instagram unido. Únelo en la configuración de la página.")
     quiere = instagram.acceso(cuenta).get("usuario", "").lower()
     x = cuentas.get(quiere) or (next(iter(cuentas.values())) if len(cuentas) == 1 and not quiere else None)
     if not x:
         raise ErrorIG(f"Ese token abre {', '.join('@' + u for u in cuentas)}, y aquí está conectada @{quiere}.")
-    try:      # dice qué permisos trae y cuánto dura
-        d = _pedir(a, "GET", "debug_token", input_token=token).get("data", {})
-    except ErrorIG:
-        d = {}
     faltan = [p for p in PERMISOS if d.get("scopes") and p not in d["scopes"]]
     if faltan:
         raise ErrorIG("Al token le faltan permisos: " + ", ".join(faltan))
