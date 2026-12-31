@@ -3,15 +3,39 @@ import copy
 import json
 import re
 
-from . import prueba
+from . import base, prueba
 
 PX = 6.      # un punto de tamaño en CapCut, en pixeles de un lienzo de 1080
 _memoria = {}
 
 
+def _de_quien(cuenta, que):
+    """La carpeta capcut de donde sale: la propia o, mientras no haya, la de la otra cuenta de esta app que ya la tenga."""
+    propia = prueba.original(cuenta)
+    for c in [propia, *(base.Cuenta(i) for i in base.ids() if i != propia.id)]:
+        if any((c.dir / "capcut").glob(que)):
+            return c
+    return None
+
+
+def molde(cuenta):
+    """Donde está la muestra con que se arman los proyectos, o None."""
+    c = _de_quien(cuenta, "draft_info.json")
+    return c and c.dir / "capcut"
+
+
+def sigue(cuenta):
+    """La cuenta cuyo estilo se está usando, si no es el propio."""
+    c = _de_quien(cuenta, "estilo/*.json")
+    return c if c and c.id != prueba.original(cuenta).id else None
+
+
 def leer(cuenta):
     """dict o None. Se toma el último proyecto que sirva."""
-    casa = prueba.original(cuenta).dir / "capcut" / "estilo"
+    c = _de_quien(cuenta, "estilo/*.json")
+    if not c:
+        return None
+    casa = c.dir / "capcut" / "estilo"
     rs = sorted(casa.glob("*.json"), reverse=True) if casa.is_dir() else []
     if not rs:
         return None

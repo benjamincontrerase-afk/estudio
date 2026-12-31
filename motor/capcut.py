@@ -18,7 +18,7 @@ FPS = montaje.FPS
 
 
 def hay_muestra(cuenta):
-    return (cuenta.dir / "capcut" / "draft_info.json").is_file()
+    return bool(estilo_capcut.molde(cuenta))
 
 
 def _texto(base, texto, grande=False):
@@ -77,7 +77,7 @@ def _como_titulo(e, texto):
 
 def armar(cuenta, pid, plan, x, nombre, destino):
     """x: lo que devolvió montaje.armar. Escribe destino (zip) con la carpeta del proyecto adentro."""
-    M = cuenta.dir / "capcut"
+    M = estilo_capcut.molde(cuenta)
     d = json.loads((M / "draft_info.json").read_text("utf-8"))
     meta = json.loads((M / "draft_meta_info.json").read_text("utf-8"))
     S, T, N = copy.deepcopy(d["materials"]), copy.deepcopy(d["tracks"]), {k: [] for k in d["materials"]}

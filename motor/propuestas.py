@@ -100,6 +100,11 @@ def _tendencia(t):
 def _ficha(cuenta, nombre, x):
     plan = _plan(x)
     montaje.preparar(cuenta, plan)
+    usos = [c["s"] for q in plan["partes"] for c in q["cortes"]]
+    with cuenta.db() as con:      # una foto repetida se nota siempre, aunque sea otro momento
+        fotos = {r[0] for r in con.execute(f"SELECT sha FROM medios WHERE tipo='foto' AND sha IN ({','.join('?' * len(usos))})", usos)}
+    if any(usos.count(s) > 1 for s in fotos):
+        raise ValueError("una foto se repite")
     ex = dict(nombre=nombre, titulo=_t(x, "titulo", 80) or nombre, idea=_t(x, "idea", 400), porque=_t(x, "porque", 600), falta=_t(x, "falta", 600), animo=x.get("animo") if x.get("animo") in musica_libre.ANIMOS else "alegre",
               capcut=re.sub(r"[^\w ]+", "", _t(x, "capcut", 40)) or nombre, entrega=int(x.get("entrega") or 1), pedidos=[], elegida=x.get("demo") is True, alta=x.get("demo") is True, plan=plan)
     if x.get("demo") is True:      # un video de juguete para probar CapCut: llega creado y no se puede publicar

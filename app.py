@@ -16,7 +16,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video, vistas
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -109,6 +109,7 @@ def ciclo(cuenta):
     revisa.recibir(cuenta)
     if not llenas:
         revisa.publicados(cuenta)
+        llenas = vistas.preparar(cuenta) or llenas
         dichos.de_fondo(cuenta)
     return llenas
 
@@ -1002,7 +1003,16 @@ def ver_post(cuenta, con, p):
 def cuentas():
     ajenas = {c for p in acceso.personas() if p["id"] != g.persona["id"] for c in p["cuentas"]}
     mias = sorted((i for i in base.ids() if acceso.puede(g.persona, i)), key=lambda i: (i not in g.persona["cuentas"], i in ajenas, i))
-    return jsonify([dict(id=i, nombre=base.Cuenta(i).perfil["nombre"]) for i in mias])   # la propia primero
+    return jsonify([dict(id=i, nombre=(c := base.Cuenta(i)).perfil["nombre"], usuario=conectado(c)[0], dibujo=_dibujo(c)) for i in mias])   # la propia primero
+
+
+DIBUJOS = dict(ave=r"\baves?\b|p[aá]jar|birds?", comida=r"nutri|comida|receta|cocina|salud|wellness|holistic", camara=r"foto|viaje|travel|aventura|lens")
+
+
+def _dibujo(cuenta):
+    """El dibujo de su círculo, según de qué se trata la cuenta."""
+    t = f"{cuenta.id} {cuenta.perfil.get('nombre', '')} {cuenta.perfil.get('tema', '')}".lower()
+    return next((k for k, r in DIBUJOS.items() if re.search(r, t)), "")
 
 
 def _claves_por_vencer():

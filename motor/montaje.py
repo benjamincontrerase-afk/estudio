@@ -317,7 +317,7 @@ def trozos(guion):
     """El guion en pedazos de 2 a 4 palabras, sin partir en las comas."""
     salen = []
     for frase in re.findall(r"[^,.;:!?…]+[,.;:!?…]*", re.sub(r"\s+", " ", guion).strip()):
-        ps, hay = frase.split(), []
+        ps, hay = re.findall(r"\*[^*]+\*\S*|\S+", frase), []      # lo destacado no se parte
         for w in ps:
             if hay and (len(hay) >= 4 or len(" ".join(hay + [w])) > 24):
                 salen.append(" ".join(hay))
@@ -397,15 +397,46 @@ def escribir_ass(plan, partes, ruta, letra, vista=None):
 
 
 # ---------- armar ----------
+FOTO = 8.      # segundos que puede durar una foto en un reel
+
+
+def foto_viva(cuenta, m):
+    """Una foto como toma: llena la pantalla alrededor de lo importante y se acerca, o se aleja, muy despacio."""
+    from PIL import Image
+    from . import color
+    fx, fy = (.5 if m[k] is None else m[k] for k in ("foco_x", "foco_y"))
+    r = cuenta.dir / "fotos_video" / f"{m['sha'][:32]}_{round(fx * 100)}_{round(fy * 100)}.mp4"
+    if r.is_file():
+        return r
+    r.parent.mkdir(exist_ok=True)
+    j, tmp = r.with_suffix(".jpg"), r.with_suffix(".tmp.mp4")
+    try:
+        with Image.open(cuenta.originales / m["archivo"]) as i:
+            i = color.normal(i)
+            w = min(i.width, i.height * 9 / 16)
+            h = w * 16 / 9
+            x, y = max(0, min(i.width - w, fx * i.width - w / 2)), max(0, min(i.height - h, fy * i.height - h / 2))
+            i.crop(tuple(map(round, (x, y, x + w, y + h)))).resize((2160, 3840), Image.LANCZOS).save(j, quality=94)
+        n = round(FOTO * FPS)
+        z = f"1+0.09*on/{n}" if int(m["sha"][:2], 16) % 2 else f"1.09-0.09*on/{n}"
+        _corre(["-i", j.resolve(), "-vf", f"zoompan=z='{z}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={n}:s=1080x1920:fps={FPS},format=yuv420p", "-frames:v", n, "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", *edicion.COLOR, tmp], espera=300)
+        tmp.replace(r)
+    finally:
+        j.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
+    return r
+
+
 def preparar(cuenta, plan):
     """{sha: archivo} de los clips del plan, o un error claro."""
     shas = list(dict.fromkeys([c["s"] for p in plan["partes"] for c in p["cortes"]] + [p["habla"]["s"] for p in plan["partes"] if p.get("voz") == "clip"]))
     with cuenta.db() as con:
-        q = {r["sha"]: r["archivo"] for r in con.execute(f"SELECT sha,archivo FROM medios WHERE sha IN ({','.join('?' * len(shas))})", shas)}
+        ms = {r["sha"]: r for r in con.execute(f"SELECT sha,tipo,archivo,foco_x,foco_y FROM medios WHERE sha IN ({','.join('?' * len(shas))})", shas)}
+    q = {s: r["archivo"] for s, r in ms.items()}
     faltan = [s for s in shas if s not in q or not (cuenta.originales / q[s]).is_file()]
     if faltan:
         raise ValueError(f"Faltan {len(faltan)} de los {len(shas)} clips en el PC. Tráelos de nuevo desde Contenido.")
-    return {s: cuenta.originales / a for s, a in q.items()}
+    return {s: foto_viva(cuenta, ms[s]) if ms[s]["tipo"] == "foto" else cuenta.originales / a for s, a in q.items()}
 
 
 def calcular(cuenta, pid, plan):

@@ -61,11 +61,11 @@ def ver(cuenta, pid):
     with cuenta.db() as con:
         shas = list(x["largos"])
         carps = [r[0] for r in con.execute(f"SELECT DISTINCT carpeta FROM medios WHERE sha IN ({','.join('?' * len(shas))})", shas)]
-        ms = con.execute(f"SELECT sha,archivo,nombre,segundos FROM medios WHERE tipo='video' AND (carpeta IN ({','.join('?' * len(carps))}) OR sha IN ({','.join('?' * len(shas))})) ORDER BY tomada,id", carps + shas).fetchall()
+        ms = con.execute(f"SELECT sha,tipo,archivo,nombre,segundos FROM medios WHERE estado<>'error' AND (carpeta IN ({','.join('?' * len(carps))}) OR sha IN ({','.join('?' * len(shas))})) ORDER BY tomada,id", carps + shas).fetchall()
     clips, vistos = [], set()
     for m in sorted(ms, key=lambda m: m["sha"] not in x["largos"]):
         clave = f"{str(m['nombre'] or m['sha']).rsplit('.', 1)[0].lower()} {round(m['segundos'] or 0)}"
-        largo = x["largos"][m["sha"]] if m["sha"] in x["largos"] else m["segundos"] or 0
+        largo = x["largos"][m["sha"]] if m["sha"] in x["largos"] else montaje.FOTO if m["tipo"] == "foto" else m["segundos"] or 0
         if m["sha"] not in x["largos"] and (clave in vistos or largo < .6 or not (cuenta.originales / m["archivo"]).is_file()):      # el mismo en otra calidad, o el archivo no está
             continue
         vistos.add(clave)
@@ -94,7 +94,7 @@ def guardar(cuenta, con, p, ex, d):
     shas = {str(c["s"]) for c in d["cortes"]}
     if not all(re.fullmatch(r"[0-9a-f]{64}", s) for s in shas) or not 0 < len(d["cortes"]) <= 300:
         raise ValueError("No entendí esos cortes")
-    ms = {r["sha"]: r for r in con.execute(f"SELECT sha,archivo,segundos FROM medios WHERE tipo='video' AND sha IN ({','.join('?' * len(shas))})", list(shas))}
+    ms = {r["sha"]: r for r in con.execute(f"SELECT sha,archivo,segundos FROM medios WHERE sha IN ({','.join('?' * len(shas))})", list(shas))}
     if len(ms) < len(shas) or any(not (cuenta.originales / m["archivo"]).is_file() for m in ms.values()):
         raise ValueError("Una de esas tomas ya no está en el PC")
     for c in d["cortes"]:
@@ -117,10 +117,10 @@ def guardar(cuenta, con, p, ex, d):
 
 def _clip(cuenta, sha):
     with cuenta.db() as con:
-        m = con.execute("SELECT archivo FROM medios WHERE sha=? AND tipo='video'", (sha,)).fetchone()
+        m = con.execute("SELECT sha,tipo,archivo,foco_x,foco_y FROM medios WHERE sha=?", (sha,)).fetchone()
     if not m or not (cuenta.originales / m["archivo"]).is_file():
         raise KeyError(sha)
-    return cuenta.originales / m["archivo"]
+    return montaje.foto_viva(cuenta, m) if m["tipo"] == "foto" else cuenta.originales / m["archivo"]
 
 
 def _z(z):

@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 
-from . import estilo, instagram, muestras, subidas
+from . import estilo, estilo_capcut, instagram, muestras, subidas
 
 # las claves internas son las de la versión 20: así lo ya clasificado queda en su lugar al cambiar los nombres
 TIPOS = dict(contenido="Experiencia / Aventura", educativo="Educativo", lifestyle="Sketch / Comedia", marcas="Marcas")
@@ -194,7 +194,7 @@ def borrar(cuenta, ids):
 # ---------- primero, tus ejemplos ----------
 def entrenada(cuenta):
     """Hay al menos un ejemplo aprendido, en la cuenta o en alguna carpeta, o decidiste seguir sin ejemplos."""
-    if instagram.ajustes(cuenta).get("sin_entrenar"):
+    if instagram.ajustes(cuenta).get("sin_entrenar") or estilo_capcut.sigue(cuenta):      # sigue el estilo de otra cuenta
         return True
     return any(d["lista"] or d["fotos"] for d in (muestras._leer(ambito(cuenta, k)) for k in [*TIPO_DE, *ids(cuenta)]))
 
