@@ -59,7 +59,7 @@ def _plan(x):
 
 def recibir(cuenta):
     base = cuenta.dir / "propuestas"
-    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json"), *base.glob("*/propuesta_72.json"), *base.glob("*/propuesta_81.json"), *base.glob("*/propuesta_88.json"), *base.glob("*/propuesta_90.json")]:      # las que una versión anterior no sabría leer
+    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json"), *base.glob("*/propuesta_72.json"), *base.glob("*/propuesta_81.json"), *base.glob("*/propuesta_88.json"), *base.glob("*/propuesta_90.json"), *base.glob("*/propuesta_91.json")]:      # las que una versión anterior no sabría leer
         r.replace(r.with_name("propuesta.json"))
     buzon.desde_claude(cuenta)
     if not base.is_dir():
@@ -337,7 +337,7 @@ def _guardar(cuenta, nombre, x):
                 if q["guion"] == v:
                     q.update({k: w[k] for k in ("guion", "borrador", "dicho", "oido", "oyo") if k in w})
             plan["musica"] = e.get("plan", {}).get("musica", {})
-            ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab") if e.get(k)}
+            ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab") if e.get(k) and not (k == "gusta" and x.get("revisar") is True)}      # si cambió mucho, se vuelve a decidir
         else:
             pid, n = _poner(con, ex, _t(x, "caption", 2200), x.get("tapa")), 0
     with cuenta.db() as con:
