@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import edicion, gustos, ritmo, video
+from . import edicion, estilo_capcut, gustos, ritmo, video
 
 FPS = 30
 LETRAS = Path(__file__).parent / "letras"
@@ -371,13 +371,23 @@ def _ass(texto, grande, letra):
     return "".join(sal)
 
 
-def escribir_ass(plan, partes, ruta, letra):
+def _caption(x, a, b, d, v, letra):
+    """Un caption con el estilo de su proyecto de CapCut."""
+    q, i = v["acento" if d else "base"], int(d)
+    c = q["color"]
+    return (f"Dialogue: 0,{_hms(a)},{_hms(b)},C,,0,0,0,,{{\\pos(540,{q['y']})\\blur6{letra[i]}\\fs{round(q['px'] / letra[2][i])}\\fsp{round(q['junto'] * q['px'], 1)}\\c&H{c[5:7]}{c[3:5]}{c[1:3]}&}}"
+            + x.replace("\\", "").replace("{", "(").replace("}", ")"))
+
+
+def escribir_ass(plan, partes, ruta, letra, vista=None):
     L = ["[Script Info]", "ScriptType: v4.00+", "PlayResX: 1080", "PlayResY: 1920", "WrapStyle: 0", "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
          "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-         "Style: S,Inter Display,76,&H00FFFFFF,&H00FFFFFF,&H78000000,&H00000000,1,0,0,0,100,100,-1,0,1,3,0,5,90,90,0,1", "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+         "Style: S,Inter Display,76,&H00FFFFFF,&H00FFFFFF,&H78000000,&H00000000,1,0,0,0,100,100,-1,0,1,3,0,5,90,90,0,1", "Style: C,Inter,84,&H00FFFFFF,&H00FFFFFF,&HB0000000,&HB0000000,1,0,0,0,100,100,-4,0,1,2,3,5,90,90,0,1", "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     linea = lambda a, b, y, x, g=False: L.append(f"Dialogue: 0,{_hms(a)},{_hms(b)},S,,0,0,0,,{{\\pos(540,{y})\\blur5}}{_ass(x, g, letra)}")
     for x in lineas(plan, partes):
-        if x["t"].strip():
+        if vista and not x["g"]:
+            L += [_caption(*y, vista, letra) for y in estilo_capcut.partir(x["t"], x["a"], x["b"], vista)]
+        elif x["t"].strip():
             linea(x["a"], x["b"], x["y"], x["t"], x["g"])
     ruta.write_text("\n".join(L) + "\n", "utf-8")
 
@@ -442,7 +452,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
             (d / f"{k}.txt").write_text("".join(f"file '{k}{i}.{'mp4' if k == 'v' else 'wav'}'\n" for i in range(len(x["cortes"]))), "ascii")
         *letra, propias = gustos.elegidas(cuenta)
         letra.append([x[1] for x in gustos.archivos(cuenta)])
-        escribir_ass(plan, x["partes"], d / "texto.ass", letra)
+        escribir_ass(plan, x["partes"], d / "texto.ass", letra, estilo_capcut.vista(cuenta))
         shutil.copytree(LETRAS, d / "letras")
         for r in propias:
             shutil.copy(r, d / "letras")

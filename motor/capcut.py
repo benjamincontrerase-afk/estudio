@@ -10,7 +10,7 @@ import time
 import uuid
 import zipfile
 
-from . import edicion, montaje, ritmo, video
+from . import edicion, estilo_capcut, montaje, ritmo, video
 
 nid = lambda: str(uuid.uuid4()).upper()
 us = lambda s: round(s * 1e6)
@@ -34,6 +34,44 @@ def _texto(base, texto, grande=False):
                        size=(15 if cur else 13) if grande else (9.5 if cur else 8), bold=not cur, italic=cur, font=letra))
     m["content"] = json.dumps(dict(styles=st, text=plano), ensure_ascii=False, separators=(",", ":"))
     m.update(font_size=float(st[0]["size"]), is_rich_text=len(st) > 1, has_shadow=True, shadow_color="#000000", shadow_alpha=.45)
+    return m
+
+
+def _pinta(q, texto, tam=0, desde=0):
+    """Un tramo con la letra, el color y la sombra de su caption."""
+    n = len(texto.encode("utf-16-le")) // 2
+    return copy.deepcopy(q["st"]) | dict(range=[desde, desde + n], size=tam or q["tam"]), desde + n
+
+
+def _como_caption(q, texto, a, b, grupo):
+    """El mismo material que hace CapCut al generar captions: así se editan todos juntos en su panel de captions."""
+    m, ws = copy.deepcopy(q["m"]), texto.split()
+    st, _ = _pinta(q, texto)
+    c = json.dumps(dict(styles=[st], text=texto), ensure_ascii=False, separators=(",", ":"))
+    paso_, t, salen = (b - a) * 1000 / max(1, sum(len(w) + 1 for w in ws)), 0., dict(start_time=[], end_time=[], text=[])
+    for i, w in enumerate(ws):
+        for y, n in ([(" ", 1)] if i else []) + [(w, len(w))]:
+            salen["start_time"].append(round(t))
+            t += n * paso_
+            salen["end_time"].append(round(t))
+            salen["text"].append(y)
+    m.update(id=nid(), content=c, base_content=c, recognize_text=texto, words=salen, recognize_task_id="", group_id=grupo)
+    return m
+
+
+def _como_titulo(e, texto):
+    """El título, con sus dos letras y más grande. Va como texto normal, aparte de los captions."""
+    b, a = e["base"], e["acento"] or e["base"]
+    m, plano, st, n = copy.deepcopy(b["m"]), "", [], 0
+    for i, x in enumerate(texto.split("*")):
+        if x:
+            q = a if i % 2 else b
+            y, n = _pinta(q, x, round(q["tam"] * 1.3, 1), n)
+            st.append(y)
+            plano += x
+    c = json.dumps(dict(styles=st, text=plano), ensure_ascii=False, separators=(",", ":"))
+    m.update(id=nid(), type="text", content=c, base_content="", recognize_text="", recognize_task_id="", group_id="", add_type=0, language="", font_size=st[0]["size"], is_rich_text=len(st) > 1,
+             words=dict(start_time=[], end_time=[], text=[]), fonts=[f for q in ((b, a) if len(st) > 1 else (b,)) for f in copy.deepcopy(q["m"]["fonts"])])
     return m
 
 
@@ -119,14 +157,43 @@ def armar(cuenta, pid, plan, x, nombre, destino):
             s["clip"]["transform"] = dict(x=0., y=round(-(y - 960) / 960, 4))
             s["render_index"] = 14000 + len(N["texts"])
             pista_["segments"].append(s)
-        cambios = plan.get("cambios") or {}
-        for q in montaje.lineas(plan, x["partes"]):
-            if not q["g"] and q["t"].strip():
+        cambios, estilo = plan.get("cambios") or {}, estilo_capcut.leer(cuenta)
+        v, at = estilo and estilo_capcut.vista(cuenta), nueva("text")
+        cuadro = lambda t: round(t * FPS) / FPS
+
+        def suyo(pista_, m, q, a, b, y, orden):      # con el segmento de su proyecto, no con el de la muestra
+            N["texts"].append(m)
+            an = (q["anim"] or dict(type="sticker_animation", animations=[], multi_language_current="none")) | dict(id=nid())
+            N["material_animations"].append(an)
+            s = copy.deepcopy(q["s"])
+            s.update(id=nid(), material_id=m["id"], target_timerange=dict(start=us(a), duration=us(b - a)), extra_material_refs=[an["id"]], render_index=14000 + orden)
+            s["clip"]["transform"] = dict(x=0., y=y)
+            mapa.append(s["id"])
+            pista_["segments"].append(s)
+        if estilo:
+            tt, at = ({**copy.deepcopy(q["pista"]), "id": nid(), "segments": []} for q in (estilo["base"], estilo["acento"] or estilo["base"]))
+            grupo = f"es-MX_{int(time.time() * 1000)}"
+        for n, q in enumerate(montaje.lineas(plan, x["partes"])):
+            if q["g"] or not q["t"].strip():
+                continue
+            if not estilo:
                 poner(tt, q["t"], q["a"], q["b"], 1330)
+                continue
+            for texto, a, b, fuerte in estilo_capcut.partir(q["t"], q["a"], q["b"], v):
+                a, b = cuadro(a), max(cuadro(b), cuadro(a) + 2 / FPS)
+                pista_, e = (at, estilo["acento"]) if fuerte else (tt, estilo["base"])
+                if pista_["segments"]:      # en una misma pista no puede haber dos a la vez
+                    antes = pista_["segments"][-1]["target_timerange"]
+                    antes["duration"] = min(antes["duration"], us(a) - antes["start"])
+                suyo(pista_, _como_caption(e, texto, a, b, grupo), e, a, b, e["y"], n)
         for p, q in zip(plan["partes"], x["partes"]):
             if any(cambios.get(r, r).strip() for r in p.get("rotulo") or []):
-                a = q["desde"] / FPS
-                poner(rt, "\n".join(cambios.get(r, r) for r in p["rotulo"] if cambios.get(r, r).strip()), a, min(a + float(p.get("rotulo_dura", 2.6)), a + q["n"] / FPS), int(p.get("alto", 430)) + 67 * (len(p["rotulo"]) - 1), True)
+                a, t = q["desde"] / FPS, "\n".join(cambios.get(r, r) for r in p["rotulo"] if cambios.get(r, r).strip())
+                b, y = min(a + float(p.get("rotulo_dura", 2.6)), a + q["n"] / FPS), int(p.get("alto", 430)) + 67 * (len(p["rotulo"]) - 1)
+                if estilo:
+                    suyo(rt, _como_titulo(estilo, t), estilo["base"], a, b, round(-(y - 960) / 960, 4), 900)
+                else:
+                    poner(rt, t, a, b, y, True)
 
         def audio(pista_, archivo, nombre_, ini, dura, fuente, vol):
             shutil.copy2(archivo, out / "clips" / nombre_)
@@ -142,7 +209,7 @@ def armar(cuenta, pid, plan, x, nombre, destino):
         if x["cancion"] and not (plan["musica"].get("guia") or plan["musica"].get("ig")):
             r = ritmo.archivo(cuenta, x["cancion"]["id"])
             audio(mu, r, "musica.m4a", 0, min(total, montaje._segundos(r) - x["empieza"] - .1), x["empieza"], .25 if x["voces"] else .5)
-        d["tracks"] = [t for t in (vt, tt, rt, vz, mu) if t["segments"]]
+        d["tracks"] = [t for t in (vt, tt, at, rt, vz, mu) if t["segments"]]
         for i, t in enumerate(d["tracks"]):
             for s in t["segments"]:
                 s["track_render_index"] = i

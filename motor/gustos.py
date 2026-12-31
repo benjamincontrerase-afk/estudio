@@ -13,7 +13,7 @@ from pathlib import Path
 
 FABRICA = Path(__file__).parent / "letras"
 # clave: (nombre a la vista, archivo, cómo la llama el dibujante de subtítulos)
-BASE = {"inter": ("Inter", "InterDisplay-Bold.otf", r"\fnInter Display\b1\i0"), "poppins": ("Poppins", "Estudio-Poppins.ttf", r"\fnEstudio Poppins\b0\i0"),
+BASE = {"inter": ("Inter", "Inter-Bold.otf", r"\fnInter\b1\i0"), "poppins": ("Poppins", "Estudio-Poppins.ttf", r"\fnEstudio Poppins\b0\i0"),
         "montserrat": ("Montserrat", "Estudio-Montserrat.ttf", r"\fnEstudio Montserrat\b0\i0"), "archivo": ("Archivo Black", "Estudio-ArchivoBlack.ttf", r"\fnEstudio Archivo Black\b0\i0"),
         "anton": ("Anton", "Estudio-Anton.ttf", r"\fnEstudio Anton\b0\i0"), "bitter": ("Bitter", "Estudio-Bitter.ttf", r"\fnEstudio Bitter\b0\i0")}
 ACENTO = {"crimson": ("Crimson", "CrimsonText-SemiBoldItalic.ttf", r"\fnCrimson Text SemiBold\b0\i1"), "lora": ("Lora", "Estudio-LoraCursiva.ttf", r"\fnEstudio Lora Cursiva\b0\i0"),
