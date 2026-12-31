@@ -377,6 +377,9 @@ def renderizar(cuenta, post_id):
     aviso = ""
     ajustes, (suyo, meta) = cuenta.perfil.get("edicion", {}), carpetas.estilos(cuenta, post["carpeta"])
     receta = json.loads(post["receta"] or "{}")
+    if receta.get("externa"):
+        from . import propuestas      # aquí para no cruzar las importaciones
+        return propuestas.renderizar(cuenta, post, carpeta / "1.mp4")
     fuerte = receta.get("color") == "intenso"
     modo = post["edicion"] or ("perfil" if meta else "suave")
 

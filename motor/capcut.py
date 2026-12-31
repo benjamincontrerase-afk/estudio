@@ -1,0 +1,191 @@
+"""Proyecto de CapCut para Mac desde un plan: clips separados, textos, voz y música en sus pistas.
+
+CapCut no publica este formato. Se copia de una muestra hecha por la dueña de la cuenta (cuentas/<cuenta>/capcut/), que nunca sale del PC.
+"""
+import copy
+import json
+import re
+import shutil
+import time
+import uuid
+import zipfile
+
+from . import edicion, montaje, ritmo, video
+
+nid = lambda: str(uuid.uuid4()).upper()
+us = lambda s: round(s * 1e6)
+FPS = montaje.FPS
+
+
+def hay_muestra(cuenta):
+    return (cuenta.dir / "capcut" / "draft_info.json").is_file()
+
+
+def _texto(base, texto, grande=False):
+    m = copy.deepcopy(base)
+    m["id"], plano, st = nid(), "", []
+    letra = json.loads(base["content"])["styles"][0]["font"]
+    for i, x in enumerate(re.split(r"\*", texto)):
+        if not x:
+            continue
+        a, cur = len(plano.encode("utf-16-le")) // 2, bool(i % 2)
+        plano += x
+        st.append(dict(fill=dict(content=dict(solid=dict(color=[1, .933, .745] if cur else [1, 1, 1]), render_type="solid")), range=[a, len(plano.encode("utf-16-le")) // 2],
+                       size=(15 if cur else 13) if grande else (9.5 if cur else 8), bold=not cur, italic=cur, font=letra))
+    m["content"] = json.dumps(dict(styles=st, text=plano), ensure_ascii=False, separators=(",", ":"))
+    m.update(font_size=float(st[0]["size"]), is_rich_text=len(st) > 1, has_shadow=True, shadow_color="#000000", shadow_alpha=.45)
+    return m
+
+
+def armar(cuenta, pid, plan, x, nombre, destino):
+    """x: lo que devolvió montaje.armar. Escribe destino (zip) con la carpeta del proyecto adentro."""
+    M = cuenta.dir / "capcut"
+    d = json.loads((M / "draft_info.json").read_text("utf-8"))
+    meta = json.loads((M / "draft_meta_info.json").read_text("utf-8"))
+    S, T, N = copy.deepcopy(d["materials"]), copy.deepcopy(d["tracks"]), {k: [] for k in d["materials"]}
+    d["materials"] = N
+    por = {q["id"]: (k, q) for k, v in S.items() for q in v if isinstance(q, dict)}
+    raiz = f"{meta['draft_root_path']}/{nombre}"
+    base = destino.parent / f"capcut{pid}"
+    shutil.rmtree(base, ignore_errors=True)
+    out = base / nombre
+    (out / "clips").mkdir(parents=True)
+    mapa = []
+
+    def seg(b, mat, ini, dura, fuente, v=1.):
+        s = copy.deepcopy(b)
+        s.update(id=nid(), material_id=mat, speed=float(v), target_timerange=dict(start=us(ini), duration=us(dura)),
+                 source_timerange=fuente and dict(start=us(fuente[0]), duration=us(fuente[1])))
+        refs = []
+        for r in b["extra_material_refs"]:
+            tipo, q = por[r]
+            if tipo == "beats":
+                continue
+            q = copy.deepcopy(q) | dict(id=nid())
+            if tipo == "speeds":
+                q["speed"] = float(v)
+            N[tipo].append(q)
+            refs.append(q["id"])
+        s["extra_material_refs"] = refs
+        mapa.append(s["id"])
+        return s
+    try:
+        pista = {q: next(t for t in T if t["type"] == q) for q in ("video", "text", "audio")}
+        molde = {q: t["segments"][0] for q, t in pista.items()}
+        nueva = lambda q: copy.deepcopy(pista[q]) | dict(id=nid(), segments=[])
+        vt, tt, rt, vz, mu = nueva("video"), nueva("text"), nueva("text"), nueva("audio"), nueva("audio")
+        # cada clip va una vez, solo la parte que se usa y con 2 segundos de aire a cada lado para poder alargarla
+        usos = {}
+        for q in x["cortes"]:
+            a, b = usos.get(q["c"]["s"], (1e9, 0))
+            usos[q["c"]["s"]] = (min(a, q["ini"]), max(b, q["ini"] + q["n"] / FPS * q["v"]))
+        with cuenta.db() as con:
+            nombres = {r[0]: r[1] for r in con.execute(f"SELECT sha,nombre FROM medios WHERE sha IN ({','.join('?' * len(usos))})", list(usos))}
+        clips, usados = {}, set()
+        for i, (s, (a, b)) in enumerate(usos.items()):
+            montaje.avanza((cuenta.id, pid), f"Proyecto de CapCut: clip {i + 1} de {len(usos)}", i, len(usos))
+            a, b = max(0, a - 2), min(x["datos"][s]["segundos"], b + 2)
+            f = re.sub(r"[^\w-]+", "_", (nombres.get(s) or "clip").rsplit(".", 1)[0])[:40] or "clip"
+            f = f if f not in usados else f"{f}_{i}"
+            usados.add(f)
+            r = out / "clips" / f"{f}.mov"
+            dato = x["datos"][s]
+            montaje._corre(["-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", x["rutas"][s].resolve(), "-map", "0:v:0", "-map", "0:a:0?", "-vf",
+                            f"fps={FPS},scale='min(1080,iw)':-2" + video.a_normal(dato) + ",format=yuv420p", *edicion.COLOR, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-maxrate", "16M", "-bufsize", "32M",
+                            "-c:a", "aac", "-b:a", "160k", "-map_metadata", "-1", "-movflags", "+faststart", r])
+            w, h = montaje.medidas(r)
+            largo, li = montaje._segundos(r), str(uuid.uuid4())
+            v = copy.deepcopy(S["videos"][0])
+            v.update(id=nid(), unique_id="", path=f"{raiz}/clips/{r.name}", material_name=r.name, width=w, height=h, duration=us(largo), local_material_id=li, has_audio=dato["audio"])
+            N["videos"].append(v)
+            clips[s] = (v["id"], a, largo, li, r.name, w, h)
+        for q in x["cortes"]:
+            mat, corre, largo = clips[q["c"]["s"]][:3]
+            dura = q["n"] / FPS
+            ini = max(0, min(q["ini"] - corre, largo - dura * q["v"]))
+            s = seg(molde["video"], mat, q["desde"] / FPS, dura, (ini, dura * q["v"]), q["v"])
+            vol = 0. if q["c"].get("mudo") or x["voces"] else .3
+            s.update(volume=vol, last_nonzero_volume=vol or 1.)
+            if q["c"].get("z"):
+                z, fx, fy = q["c"]["z"]
+                s["clip"]["scale"], s["uniform_scale"] = dict(x=z, y=z), dict(on=True, value=z)
+                s["clip"]["transform"] = dict(x=(.5 - fx) * (z - 1) * 2, y=-(.5 - fy) * (z - 1) * 2)
+            vt["segments"].append(s)
+
+        def poner(pista_, texto, a, b, y, grande=False):
+            m = _texto(S["texts"][0], texto, grande)
+            N["texts"].append(m)
+            s = seg(molde["text"], m["id"], a, b - a, None)
+            s["clip"]["transform"] = dict(x=0., y=round(-(y - 960) / 960, 4))
+            s["render_index"] = 14000 + len(N["texts"])
+            pista_["segments"].append(s)
+        subs = montaje.subtitulos(plan, x["partes"])
+        for texto, a, b in subs:
+            poner(tt, texto, a, b, 1330)
+        for p, q in zip(plan["partes"], x["partes"]):
+            if p.get("rotulo"):
+                a = q["desde"] / FPS
+                poner(rt, "\n".join(p["rotulo"]), a, min(a + float(p.get("rotulo_dura", 2.6)), a + q["n"] / FPS), int(p.get("alto", 430)) + 67 * (len(p["rotulo"]) - 1), True)
+
+        def audio(pista_, archivo, nombre_, ini, dura, fuente, vol):
+            shutil.copy2(archivo, out / "clips" / nombre_)
+            m = copy.deepcopy(S["audios"][0])
+            m.update(id=nid(), type="extract_music", name=nombre_.rsplit(".", 1)[0], path=f"{raiz}/clips/{nombre_}", duration=us(montaje._segundos(archivo)), music_id="", category_id="", request_id="", app_id=0, check_flag=1)
+            N["audios"].append(m)
+            s = seg(molde["audio"], m["id"], ini, dura, (fuente, dura))
+            s.update(volume=vol, last_nonzero_volume=vol)
+            pista_["segments"].append(s)
+        for i, dura in x["voces"].items():
+            audio(vz, montaje.ruta_voz(cuenta, pid, i), f"voz_{i + 1}.m4a", x["partes"][i]["desde"] / FPS, min(dura, x["partes"][i]["n"] / FPS), 0, 1.)
+        total = x["total"] / FPS
+        if x["cancion"]:
+            r = ritmo.archivo(cuenta, x["cancion"]["id"])
+            audio(mu, r, "musica.m4a", 0, min(total, montaje._segundos(r) - x["empieza"] - .1), x["empieza"], .25 if x["voces"] else .5)
+        d["tracks"] = [t for t in (vt, tt, rt, vz, mu) if t["segments"]]
+        for i, t in enumerate(d["tracks"]):
+            for s in t["segments"]:
+                s["track_render_index"] = i
+        idt, ahora = nid(), int(time.time())
+        d.update(id=idt, duration=us(total))
+        J = lambda p, o: (p.parent.mkdir(parents=True, exist_ok=True), p.write_text(json.dumps(o, ensure_ascii=False, separators=(",", ":")), "utf-8"))
+        molde_local = meta["draft_materials"][0]["value"][-1]
+        meta.update(draft_fold_path=raiz, draft_name=nombre, draft_id=nid(), tm_draft_create=ahora * 10 ** 6, tm_draft_modified=ahora * 10 ** 6, tm_duration=us(total))
+        meta["draft_materials"] = [dict(type=k["type"], value=[]) for k in meta["draft_materials"]]
+        meta["draft_materials"][0]["value"] = [molde_local | dict(create_time=ahora, import_time=ahora, import_time_ms=ahora * 10 ** 6, duration=us(l), extra_info=f, file_Path=f"{raiz}/clips/{f}", id=li, width=w, height=h,
+                                                                  roughcut_time_range=dict(duration=us(l), start=0)) for _, _, l, li, f, w, h in clips.values()]
+        tl = out / "Timelines" / idt
+        for r in M.rglob("*"):      # los archivos auxiliares de la muestra, sin su contenido
+            rel = r.relative_to(M)
+            if r.is_dir() or rel.parts[0] == "Timelines" or r.name in ("draft_info.json", "draft_meta_info.json", "draft_settings"):
+                continue
+            for casa in ((out, tl) if rel.parts[0] == "common_attachment" or r.name.startswith("attachment_") else (out,)):
+                (casa / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(r, casa / rel)
+        for c in ("Resources", "adjust_mask", "matting", "qr_upload", "smart_crop", "subdraft"):
+            (out / c).mkdir(exist_ok=True)
+        J(out / "draft_meta_info.json", meta)
+        v = json.loads((M / "draft_virtual_store.json").read_text("utf-8"))
+        v["draft_virtual_store"][1]["value"] = [dict(child_id=c[3], parent_id="") for c in clips.values()]
+        J(out / "draft_virtual_store.json", v)
+        J(out / "key_value.json", {})
+        p = json.loads((M / "Timelines/project.json").read_text("utf-8"))
+        p.update(id=nid(), main_timeline_id=idt, create_time=ahora * 10 ** 6, update_time=ahora * 10 ** 6)
+        p["timelines"][0].update(id=idt, create_time=ahora * 10 ** 6, update_time=ahora * 10 ** 6)
+        J(out / "Timelines/project.json", p)
+        l = json.loads((M / "timeline_layout.json").read_text("utf-8"))
+        l["dockItems"][0]["timelineIds"] = [idt]
+        J(out / "timeline_layout.json", l)
+        (out / "draft_settings").write_text(f"[General]\ncloud_last_modify_platform=mac\ndraft_create_time={ahora}\ndraft_last_edit_time={ahora}\nreal_edit_keys=0\nreal_edit_seconds=0\n", "utf-8")
+        ids = dict(id_mapping=dict(mapping=[dict(short_id=str(1000 + i), uuid=u) for i, u in enumerate(mapa)], next_index=1000 + len(mapa), version="1.0.0"))
+        for c in (out, tl):
+            J(c / "draft_info.json", d)
+            J(c / "common_attachment/attachment_id_mapping.json", ids)
+            (c / "draft_cover.jpg").write_bytes(video.fotos(destino.parent / str(x["version"]) / "1.mp4", 1, 960)[0])
+        tmp = destino.with_suffix(".parte")
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:      # los videos ya vienen comprimidos
+            for r in sorted(out.rglob("*")):
+                z.write(r, r.relative_to(base).as_posix() + ("/" if r.is_dir() else ""))
+        tmp.replace(destino)
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+        montaje.PASO.pop((cuenta.id, pid), None)

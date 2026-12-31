@@ -76,3 +76,14 @@ def comparar(cuenta, medios):
             pares[m["id"]] = dict(previsto=p["score"], error=p["error"], porque=p.get("porque", []), real=a.get("score") if not a.get("nuevo") else None)
     listos = [p for p in pares.values() if p["real"] is not None]
     return pares, dict(n=len(listos), falla=round(sum(abs(p["previsto"] - p["real"]) for p in listos) / len(listos))) if listos else None
+
+
+def parecidos(cuenta, segundos, habla, toma):
+    """Cómo les fue a los videos ya publicados que comparten lo grande con este. No adivina: cuenta."""
+    h = _historia(cuenta)
+    largo = lambda s: 0 if s < 30 else 1 if s < 60 else 2
+    iguales = [m["analisis"]["score"] for m in h if bool(m["video"].get("habla")) == bool(habla) and largo(m["video"]["segundos"]) == largo(segundos)]
+    if len(iguales) < 4:
+        return dict(n=len(iguales))
+    resto = [m["analisis"]["score"] for m in h if not (bool(m["video"].get("habla")) == bool(habla) and largo(m["video"]["segundos"]) == largo(segundos))]
+    return dict(n=len(iguales), tipico=round(median(iguales)), mejor=max(iguales), buenos=sum(s >= 70 for s in iguales), otros=round(median(resto)) if len(resto) >= 4 else None)

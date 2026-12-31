@@ -142,12 +142,19 @@ def _ajustar(t, d):
 def _trabajar(cuenta, k, ms, modelo):
     p = EN_MARCHA[cuenta.id]
 
+    clip = [time.time()]
+
     def seguir():
         if p["parar"]:
             raise SinModelo("Lo detuviste. Lo que ya miré queda guardado.")
+        if time.time() - p["inicio"] > 45 * 60:
+            raise SinModelo("Pasó de 45 minutos y lo corté. Prueba con menos clips. Lo que ya miré queda guardado.")
+        if time.time() - clip[0] > local.LIMITE:
+            raise ValueError("pasó de 5 minutos, lo salto")
     try:
         vistos = []
         for n, m in enumerate(ms):
+            clip[0] = time.time()
             seguir()
             p.update(paso="Mirando y escuchando el clip", va=n, de=len(ms))
             try:
@@ -156,6 +163,7 @@ def _trabajar(cuenta, k, ms, modelo):
                 print(f"[{cuenta.id}] no pude mirar {m['id']}: {e}")
         if not vistos:
             raise SinModelo("No pude abrir esos videos")
+        clip[0] = time.time() + 1200
         p.update(paso="Pensando la edición", va=len(ms), de=len(ms))
         clips = "\n\n".join(f"CLIP {n} ({d['dura']} segundos)\nSe ve: " + "; ".join(f"[{v['t']}] {v['se_ve']}" for v in d["ve"])
                             + ("\nSe dice: " + " ".join(f"[{f['desde']} a {f['hasta']}] {f['texto']}" for f in d["dice"]) if d["dice"] else "\nNo se oye voz.")
@@ -201,7 +209,10 @@ def _trabajar(cuenta, k, ms, modelo):
 
 
 def avance(cuenta):
-    return {k: v for k, v in EN_MARCHA.get(cuenta.id, {}).items() if k != "parar"} or None
+    x = {k: v for k, v in EN_MARCHA.get(cuenta.id, {}).items() if k != "parar"}
+    if x and not x.get("fin") and 0 < x["va"] < x["de"]:
+        x["falta"] = round((time.time() - x["inicio"]) / x["va"] * (x["de"] - x["va"]) / 30) * 30
+    return x or None
 
 
 # ---------- briefs y libretos ----------

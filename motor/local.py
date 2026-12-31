@@ -23,7 +23,8 @@ PROPIA = "http://127.0.0.1:11435"      # el Ollama que abre Estudio, sin tarjeta
 MODELOS = {"gemma4:e2b": dict(nombre="Gemma 4 E2B", hace="Ve y escucha", oye=True, gb=8, ram=7.5),
            "qwen3-vl:2b-instruct": dict(nombre="Qwen3-VL 2B", hace="Solo ve. Para equipos con poca memoria", oye=False, gb=2, ram=3.5),
            "qwen3-vl:4b-instruct": dict(nombre="Qwen3-VL 4B", hace="Solo ve, con más detalle", oye=False, gb=4, ram=7)}
-CUADROS, FRASES = 10, 14        # tope de la prueba, para que no tome horas
+LIMITE = 300      # segundos por video: si no alcanza, se corta y avisa
+CUADROS, FRASES = 6, 14        # tope de la prueba, para que no tome horas
 _sin_proxy = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # es este mismo PC: nunca por un proxy
 _enciende, _mio = threading.Lock(), []
 _equipo, BAJANDO, PROBANDO, INSTALANDO = {}, {}, {}, {}
@@ -368,6 +369,8 @@ def _probar(cuenta, modelo, ruta, nombre, tipo):
     def paso(t, va, de):
         if p["parar"]:
             raise SinModelo("Detuviste la prueba")
+        if time.time() - inicio > LIMITE:
+            raise SinModelo("Pasó de 5 minutos y lo corté. Este video es mucho para el PC.")
         p.update(paso=t, va=va, de=de)
         guardar(cuenta, d)
     try:

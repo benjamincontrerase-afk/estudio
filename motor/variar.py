@@ -57,7 +57,7 @@ def permitidos(cuenta):
 
 def _receta(texto):
     try:
-        return json.loads(texto or "{}")
+        return {k: v for k, v in json.loads(texto or "{}").items() if k != "externa"}      # las pensadas con guion no entran a los experimentos
     except ValueError:
         return {}
 

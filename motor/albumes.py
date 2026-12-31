@@ -153,7 +153,7 @@ def _elementos(registros):
             except (ValueError, TypeError):
                 original = ""
             original = (original.rsplit(".", 1)[0] or ("Video" if video else "Foto")) + ext
-            salen.append(dict(id=nombre, nombre=original, ext=ext, tam=int(res.get("size") or 0),
+            salen.append(dict(id=nombre, original=p == "resOriginal" or f is a, nombre=original, ext=ext, tam=int(res.get("size") or 0),
                               url=res["downloadURL"].replace("${f}", urllib.parse.quote(original))))
             break
         else:
@@ -323,3 +323,54 @@ def _bajar(cuenta, c, carpeta, referencia, al_llegar):
         return str(e)
     except OSError as e:
         return f"error {type(e).__name__}"
+
+
+def originales(cuenta, shas, avisa=lambda *a: None, limite=1800):
+    """Cambia las copias chicas de esos clips por el original del álbum. Devuelve los nombres que siguen en baja."""
+    from . import montaje      # aquí para no cruzar las importaciones
+    with cuenta.db() as con:
+        ms = [dict(r) for r in con.execute(f"SELECT id,sha,archivo,nombre,segundos FROM medios WHERE sha IN ({','.join('?' * len(shas))})", list(shas))]
+        claves = {r["sha"]: r["clave"] for r in con.execute("SELECT sha,clave FROM subidas WHERE clave LIKE 'i%'")}
+        enlaces = [r[0] for r in con.execute("SELECT enlace FROM albumes")]
+    chicos = {claves.get(m["sha"], ""): m for m in ms if min(montaje.medidas(cuenta.originales / m["archivo"])) < 1000}
+    sin = [m["nombre"] for k, m in chicos.items() if not k]
+    chicos.pop("", None)
+    if not chicos:
+        return sin
+    fin, hay = time.time() + limite, {}
+    for e in enlaces:
+        try:
+            hay |= {_clave(c): c for c in leer(e)[1] if c.get("original")}
+        except Exception as x:
+            print(f"[{cuenta.id}] originales: {type(x).__name__} {x}")
+    listos = 0
+    for k, m in chicos.items():
+        c, viejo = hay.get(k), cuenta.originales / m["archivo"]
+        if not c or c["tam"] and c["tam"] < viejo.stat().st_size * 1.2 or time.time() > fin or espacio.impide(cuenta, c["tam"], 3):
+            sin.append(m["nombre"])
+            continue
+        avisa(f"Trayendo el original {listos + 1} de {len(chicos)} desde iCloud", listos, len(chicos))
+        parcial = subidas._llegando(cuenta) / f"o{k}.parcial"
+        try:
+            if not de_apple(c["url"]):
+                raise ErrorAlbum("dirección desconocida")
+            with _abrir(urllib.request.Request(c["url"], headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r, open(parcial, "wb") as f:
+                shutil.copyfileobj(r, f, 1 << 20)
+            nuevo = parcial.with_suffix(c["ext"])
+            parcial.replace(nuevo)
+            w, h = montaje.medidas(nuevo)
+            if min(w, h) < 1000 or abs(montaje._segundos(nuevo) - (m["segundos"] or 0)) > .5:      # no es el mismo clip, o tampoco es grande
+                nuevo.unlink(missing_ok=True)
+                sin.append(m["nombre"])
+                continue
+            destino = cuenta.originales / f"{m['sha']}-o{c['ext']}"
+            nuevo.replace(destino)
+            with cuenta.db() as con:
+                con.execute("UPDATE medios SET archivo=?, ancho=?, alto=? WHERE id=?", (destino.name, w, h, m["id"]))
+            viejo.unlink(missing_ok=True)
+            listos += 1
+        except (OSError, ErrorAlbum) as x:
+            print(f"[{cuenta.id}] original de {m['nombre']}: {type(x).__name__}")
+            parcial.unlink(missing_ok=True)
+            sin.append(m["nombre"])
+    return sin

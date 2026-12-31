@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, ingesta, instagram, kit, kpis, local, lugar, muestras, previsto, propuestas, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, ingesta, instagram, kit, kpis, local, lugar, montaje, muestras, musica_libre, propuestas, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -72,17 +72,7 @@ def ciclo(cuenta):
         except Exception as e:
             traceback.print_exc()
             estado, aviso = "error", f"No pude editarlo: {e}"
-        previo = ""
-        if estado == "listo":
-            try:
-                with cuenta.db() as con:
-                    q = dict(con.execute("SELECT * FROM posts WHERE id=?", (p["id"],)).fetchone()) | dict(render="listo")
-                x = previsto.prever(cuenta, q)
-                previo = json.dumps(x) if x else ""
-            except Exception as e:
-                print(f"[{cuenta.id}] score previsto {p['id']}: {type(e).__name__} {e}")
         with cuenta.db() as con:  # si cambió mientras tanto, se vuelve a editar en la próxima vuelta
-            con.execute("UPDATE posts SET previsto=? WHERE id=? AND version=?", (previo, p["id"], p["version"]))
             con.execute("UPDATE posts SET render=?, aviso=CASE WHEN ?='' AND estado<>'propuesto' THEN aviso ELSE ? END WHERE id=? AND version=?",
                         (estado, aviso, aviso, p["id"], p["version"]))
     agenda.vencidos(cuenta)
@@ -442,6 +432,61 @@ def subir_musica(c):
     return jsonify({k: d[k] for k in ("id", "nombre", "segundos", "pulso")})
 
 
+@app.get("/api/<c>/musica/libre")
+def buscar_musica(c):
+    cuenta_de(c)
+    return jsonify(animos=[[k, v[0]] for k, v in musica_libre.ANIMOS.items()], canciones=musica_libre.buscar(request.args.get("animo", "alegre"), max(0, int(request.args.get("vuelta", 0)))))
+
+
+@app.post("/api/<c>/musica/libre")
+def traer_musica(c):
+    d = musica_libre.traer(cuenta_de(c), str((request.get_json(silent=True) or {}).get("archivo", "")))
+    return jsonify(id=d["id"], nombre=d["nombre"], pulso=d["pulso"], segundos=d["segundos"])
+
+
+@app.get("/api/<c>/musica/<id_>.m4a")
+def oir_musica(c, id_):
+    if not id_.isalnum():
+        raise KeyError(id_)
+    r = ritmo.archivo(cuenta_de(c), id_)
+    return send_from_directory(r.parent, r.name, max_age=86400)
+
+
+def _recibir_archivo(cuenta, permitidos, defecto):
+    f = request.files.get("archivo")
+    ext = Path(f.filename or "").suffix.lower() if f else ""
+    if not f or ext and ext not in permitidos:
+        raise ValueError("Ese archivo no sirve aquí")
+    tmp = cuenta.dir / f"llega-{uuid.uuid4().hex}{ext or defecto}"
+    f.save(tmp)
+    return tmp
+
+
+@app.post("/api/<c>/posts/<int:pid>/voz/<int:n>")
+def grabar_voz(c, pid, n):
+    """Una parte del guion grabada en el celular. Sin archivo, la borra."""
+    cuenta = cuenta_de(c)
+    if not request.files:
+        propuestas.quitar_voz(cuenta, pid, n)
+        return jsonify(segundos=0)
+    tmp = _recibir_archivo(cuenta, (".m4a", ".mp4", ".webm", ".ogg", ".mp3", ".wav", ".aac", ".caf", ".mov"), ".mp4")
+    try:
+        return jsonify(segundos=round(propuestas.voz(cuenta, pid, n, tmp), 1))
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@app.post("/api/<c>/posts/<int:pid>/final")
+def subir_final(c, pid):
+    cuenta = cuenta_de(c)
+    tmp = _recibir_archivo(cuenta, (".mp4", ".mov", ".m4v"), ".mp4")
+    try:
+        propuestas.final(cuenta, pid, tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return jsonify(ok=True)
+
+
 @app.post("/api/<c>/musica/<id_>/quitar")
 def quitar_musica(c, id_):
     ritmo.quitar(cuenta_de(c), id_)
@@ -769,6 +814,9 @@ def ver_post(cuenta, con, p):
     d["opciones"], d["receta"], d["previsto"] = json.loads(p["opciones"]), json.loads(p["receta"] or "{}"), json.loads(p["previsto"] or "null")
     fila = con.execute("SELECT nombre FROM carpetas WHERE id=?", (p["carpeta"],)).fetchone()
     d["proyecto"] = fila[0] if fila else ""
+    d["paso"] = montaje.paso((cuenta.id, p["id"]))
+    if d["receta"].get("externa"):
+        d["voces"] = [montaje.ruta_voz(cuenta, p["id"], i).stat().st_mtime if montaje.ruta_voz(cuenta, p["id"], i).is_file() else 0 for i in range(len(d["receta"]["externa"].get("plan", {}).get("partes", [])))]
     d["archivos"] = edicion.archivos(cuenta, p)
     d["medios"] = [dict(m) for m in con.execute(
         "SELECT m.id,m.sha,m.tipo,m.especie,m.animal,m.lugar,m.tomada,m.segundos,m.habla FROM post_medios x JOIN medios m ON m.id=x.medio_id"
@@ -803,7 +851,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), reserva=propuestas.reserva(cuenta), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -918,6 +966,10 @@ def accion_post(c, pid, accion):
                         (gancho, str(d.get("caption", p["caption"]))[:2200], str(d.get("hashtags", p["hashtags"]))[:300],
                          int(rehacer), rehacer, pid))
         elif accion == "aprobar":
+            ex = propuestas.externa(p)
+            cr = (ritmo.leer(cuenta, ex["plan"]["musica"].get("id", "")) or {}).get("credito") if ex and not ex.get("final") and ex.get("plan", {}).get("musica") else ""
+            if cr and cr not in p["caption"] and p["caption"].strip():
+                con.execute("UPDATE posts SET caption=? WHERE id=?", (f"{p['caption'].rstrip()}\n\n{cr}"[:2200], pid))
             if p["estado"] != "propuesto":
                 raise ValueError("Ese contenido ya fue revisado")
             if p["render"] != "listo":

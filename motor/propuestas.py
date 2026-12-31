@@ -1,19 +1,44 @@
-"""Propuestas ya editadas fuera de la app (por Claude): se ven aquí, se eligen o se pide un cambio, y siguen en CapCut.
+"""Propuestas pensadas por Claude: llegan como un plan (cortes + guion), Estudio las arma liviano y, con el visto bueno, en alta.
 
-Llegan en cuentas/<cuenta>/propuestas/<nombre>/ con 1.mp4, capcut.zip y propuesta.json, que se copia al final.
+Llegan en cuentas/<cuenta>/propuestas/<nombre>/propuesta.json. Los videos nunca salen del PC ni viajan: el plan solo nombra clips que ya están aquí.
 """
 import json
 import re
 import shutil
 import time
 
-from . import buzon, previsto, video
+from . import albumes, buzon, capcut, carpetas, montaje, musica_libre, previsto, ritmo, video
 
-SOLO_LECTURA = ("aprobar", "normal", "edicion", "clips", "receta", "version", "musica", "quitar", "redactar", "publicar", "nota", "especie")
+SOLO_LECTURA = ("normal", "edicion", "clips", "receta", "version", "quitar", "redactar", "nota", "especie")
 
 
 def _t(d, k, n):
     return str(d.get(k, "") or "").strip()[:n]
+
+
+def externa(p):
+    return json.loads(p["receta"] or "{}").get("externa")
+
+
+def _plan(x):
+    """Solo lo que se entiende: un plan con basura no llega a ffmpeg."""
+    partes = []
+    for q in x["partes"][:30]:
+        cortes = []
+        for c in q["cortes"][:40]:
+            if not re.fullmatch(r"[0-9a-f]{64}", c["s"]):
+                raise ValueError("clip desconocido")
+            k = dict(s=c["s"], a=max(0., float(c["a"])), d=min(60., max(.1, float(c.get("d", 1)))), v=min(4., max(.35, float(c.get("v") or 1))), mudo=bool(c.get("mudo")))
+            if c.get("z"):
+                k["z"] = [min(3., max(1., float(c["z"][0]))), *(min(1., max(0., float(n))) for n in c["z"][1:3])]
+            cortes.append(k)
+        if not cortes:
+            raise ValueError("una parte no tiene cortes")
+        partes.append(dict(titulo=_t(q, "titulo", 60), guion=_t(q, "guion", 600), cortes=cortes, min=float(q.get("min") or 0),
+                           rotulo=[str(r)[:40] for r in (q.get("rotulo") or [])[:3]], alto=int(q.get("alto") or 430), rotulo_dura=float(q.get("rotulo_dura") or 2.6)))
+    if not partes:
+        raise ValueError("el plan no tiene partes")
+    return dict(partes=partes, musica={})
 
 
 def recibir(cuenta):
@@ -21,86 +46,259 @@ def recibir(cuenta):
     if not base.is_dir():
         return
     for d in sorted(base.iterdir()):
-        ficha, v = d / "propuesta.json", d / "1.mp4"
-        if not ficha.is_file() or not v.is_file():
+        ficha = d / "propuesta.json"
+        if not ficha.is_file() or not re.fullmatch(r"[\w -]{1,60}", d.name):
             continue
         try:
             x = json.loads(ficha.read_text("utf-8"))
-            if not re.fullmatch(r"[\w -]{1,60}", d.name) or v.stat().st_size != x.get("tam_video"):
-                continue      # todavía se está copiando
-            z = d / "capcut.zip"
-            if x.get("tam_capcut") and (not z.is_file() or z.stat().st_size != x["tam_capcut"]):
-                continue
-            _guardar(cuenta, d, x)
-            ficha.replace(d / "recibida.json")
-        except (OSError, ValueError, KeyError) as e:
+            if "partes" not in x:
+                raise ValueError("no trae un plan")
+            (_reservar if x.get("reserva") else _guardar)(cuenta, d.name, x)
+        except (OSError, ValueError, KeyError, TypeError) as e:
             print(f"[{cuenta.id}] propuesta {d.name}: {type(e).__name__} {e}")
+            if time.time() - ficha.stat().st_mtime < 120:      # quizás todavía se está copiando
+                continue
+        ficha.replace(d / "recibida.json")
 
 
-def _guardar(cuenta, d, x):
-    titulo = _t(x, "titulo", 80) or d.name
-    ex = dict(nombre=d.name, titulo=titulo, idea=_t(x, "idea", 400), porque=_t(x, "porque", 500), falta=_t(x, "falta", 500), cortes=int(x.get("cortes") or 0),
-              dura=float(x.get("dura") or 0), capcut=_t(x, "capcut", 60) if x.get("tam_capcut") else "", entrega=int(x.get("entrega") or 1), pedidos=[], elegida=False)
+def _ficha(cuenta, nombre, x):
+    plan = _plan(x)
+    montaje.preparar(cuenta, plan)
+    ex = dict(nombre=nombre, titulo=_t(x, "titulo", 80) or nombre, idea=_t(x, "idea", 400), porque=_t(x, "porque", 600), falta=_t(x, "falta", 600), animo=x.get("animo") if x.get("animo") in musica_libre.ANIMOS else "alegre",
+              capcut=re.sub(r"[^\w ]+", "", _t(x, "capcut", 40)) or nombre, entrega=int(x.get("entrega") or 1), pedidos=[], elegida=False, alta=False, plan=plan)
+    return ex
+
+
+def _cancion(cuenta, ex, n):
+    try:      # llega con una canción puesta: se cambia con un toque
+        ex["plan"]["musica"] = dict(id=musica_libre.traer(cuenta, musica_libre.buscar(ex["animo"], n=3)[n % 3]["archivo"])["id"], desde="inicio", vol="medio")
+    except (ValueError, IndexError, OSError) as e:
+        print(f"[{cuenta.id}] sin canción de partida: {e}")
+
+
+# ---------- ideas guardadas: Itera las va mostrando ----------
+def _ideas(cuenta):
+    """Primero las que nadie ha visto; después, la que se vio hace más tiempo."""
+    xs = []
+    for r in (cuenta.dir / "propuestas" / "_reserva").glob("*.json"):
+        try:
+            xs.append((json.loads(r.read_text("utf-8")), r))
+        except (OSError, ValueError):
+            continue
+    return sorted(xs, key=lambda x: (x[0]["vista"], x[0]["orden"]))
+
+
+def reserva(cuenta):
+    xs = _ideas(cuenta)
+    return dict(nuevas=sum(not x["vista"] for x, _ in xs), total=len(xs))
+
+
+def _anota(cuenta, ex, caption, tapa, vista, orden):
+    d = cuenta.dir / "propuestas" / "_reserva"
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f"{ex['nombre']}.tmp"
+    tmp.write_text(json.dumps(dict(ex=ex, caption=caption, tapa=tapa, vista=vista, orden=orden), ensure_ascii=False), "utf-8")
+    tmp.replace(d / f"{ex['nombre']}.json")
+
+
+def _reservar(cuenta, nombre, x):
+    ex = _ficha(cuenta, nombre, x)
+    _cancion(cuenta, ex, len(nombre))
+    _anota(cuenta, ex, _t(x, "caption", 2200), x.get("tapa"), False, float(x.get("orden") or 0))
+
+
+def _iterar(cuenta, con, p, ex, persona):
+    """Cambia este video por otra idea. El que se va queda guardado, con su voz."""
+    xs = _ideas(cuenta)
+    pide = "Se están acabando las ideas de Itera: hacen falta videos nuevos."
+    if sum(not x["vista"] for x, _ in xs) <= 1 and not any(m["texto"] == pide and m["estado"] == "nuevo" and m["cuenta"] == cuenta.id for m in buzon.leer()):
+        buzon.dejar(persona, cuenta.id, "idea", pide, "Revisar")
+    if not xs:
+        raise ValueError("No quedan ideas guardadas. Dejé el pedido en el buzón")
+    x, r = xs[0]
+    montaje.preparar(cuenta, x["ex"]["plan"])
+    base, pid = r.parent, p["id"]
+    voces = lambda e: base / f"voz_{e['nombre']}"
+    m = con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=?", (pid,)).fetchone()
+    for i in range(30):
+        v = montaje.ruta_voz(cuenta, pid, i)
+        if v.is_file():
+            voces(ex).mkdir(exist_ok=True)
+            v.replace(voces(ex) / f"{i}.m4a")
+    for k in ("info", "tapa", "final"):
+        ex.pop(k, None)
+    _anota(cuenta, dict(ex, elegida=False, alta=False), p["caption"], m and m["sha"], True, time.time())
+    nuevo = x["ex"]
+    if voces(nuevo).is_dir():
+        for v in voces(nuevo).glob("*.m4a"):
+            a = montaje.ruta_voz(cuenta, pid, int(v.stem))
+            a.parent.mkdir(parents=True, exist_ok=True)
+            v.replace(a)
+    libre = con.execute("SELECT id FROM medios m WHERE sha=? AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", (x["tapa"],)).fetchone()
+    if libre:
+        con.execute("UPDATE post_medios SET medio_id=? WHERE post_id=?", (libre["id"], pid))
+    con.execute("UPDATE posts SET receta=?, gancho=?, caption=?, version=version+1, render='pendiente', previsto='', aviso='' WHERE id=?",
+                (json.dumps(dict(externa=nuevo)), nuevo["titulo"], x["caption"], pid))
+    r.unlink(missing_ok=True)
+
+
+def _guardar(cuenta, nombre, x):
+    ex = _ficha(cuenta, nombre, x)
+    plan = ex["plan"]
+    fuera = set(x.get("reemplaza") or [])
     with cuenta.db() as con:
-        ya = next((p for p in con.execute("SELECT id,version,receta FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%'")
-                   if json.loads(p["receta"])["externa"]["nombre"] == d.name), None)
-        if ya:      # la misma idea, con lo que pediste cambiar
-            pid, n = ya["id"], ya["version"] + 1
-            ex["pedidos"] = [dict(q, listo=True) for q in json.loads(ya["receta"])["externa"].get("pedidos", [])]
+        ps = [(p, externa(p)) for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%'").fetchall()]
+        carpetas.deshacer(cuenta, con, [p["id"] for p, e in ps if e["nombre"] in fuera and e["nombre"] != nombre])
+        ya = next((q for q in ps if q[1]["nombre"] == nombre), None)
+        if ya:      # la misma idea, con lo que pediste cambiar. Tu voz se conserva en las partes que no cambiaron
+            p, e = ya
+            pid, n = p["id"], p["version"] + 1
+            ex["pedidos"] = [dict(q, listo=True) for q in e.get("pedidos", [])]
+            viejas = [q["guion"] for q in e.get("plan", {}).get("partes", [])]
+            for i in range(30):
+                if montaje.ruta_voz(cuenta, pid, i).is_file() and (i >= len(viejas) or i >= len(plan["partes"]) or viejas[i] != plan["partes"][i]["guion"]):
+                    montaje.ruta_voz(cuenta, pid, i).unlink(missing_ok=True)
+            plan["musica"] = e.get("plan", {}).get("musica", {})
         else:
-            shas = [s for s in x.get("medios", []) if isinstance(s, str)]
-            m = next((r for s in shas for r in con.execute("SELECT id,carpeta FROM medios m WHERE sha=? AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", (s,))), None)
+            shas = list(dict.fromkeys([x.get("tapa"), *(c["s"] for q in plan["partes"] for c in q["cortes"])]))
+            m = next((r for s in shas if s for r in con.execute("SELECT id,carpeta FROM medios m WHERE sha=? AND NOT EXISTS(SELECT 1 FROM post_medios x WHERE x.medio_id=m.id)", (s,))), None)
             if not m:
                 raise ValueError("ninguno de sus clips está libre")
             # un clip basta para la portada: así los demás quedan libres para otras propuestas
-            pid, n = con.execute("INSERT INTO posts(formato,estado,carpeta,gancho,caption,render,tocado,ia) VALUES('reel','propuesto',?,?,?,'editando',1,1)",
-                                 (m["carpeta"], titulo, _t(x, "caption", 2200))).lastrowid, 0
+            pid, n = con.execute("INSERT INTO posts(formato,estado,carpeta,gancho,caption,render,tocado,ia) VALUES('reel','propuesto',?,?,?,'pendiente',1,1)", (m["carpeta"], ex["titulo"], _t(x, "caption", 2200))).lastrowid, 0
             con.execute("INSERT INTO post_medios VALUES(?,?,0)", (pid, m["id"]))
-    casa = cuenta.listos / str(pid)
-    (casa / str(n)).mkdir(parents=True, exist_ok=True)
-    shutil.copy2(d / "1.mp4", casa / str(n) / "1.mp4")
-    try:
-        (casa / f"tapa{n}.jpg").write_bytes(video.fotos(casa / str(n) / "1.mp4", 1, 480)[0])
-        ex["tapa"] = f"tapa{n}.jpg"
-    except Exception as e:
-        print(f"[{cuenta.id}] portada de {d.name}: {type(e).__name__}")
-    if ex["capcut"]:
-        shutil.copy2(d / "capcut.zip", casa / "capcut.zip")
+    if not plan["musica"]:
+        _cancion(cuenta, ex, pid)
     with cuenta.db() as con:
-        con.execute("UPDATE posts SET receta=?, version=?, render='listo', previsto='' WHERE id=?", (json.dumps(dict(externa=ex)), n, pid))
-        p = dict(con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone())
-    try:
-        r = previsto.prever(cuenta, p)
-        with cuenta.db() as con:
-            con.execute("UPDATE posts SET previsto=? WHERE id=?", (json.dumps(r) if r else "", pid))
-    except Exception as e:
-        print(f"[{cuenta.id}] score de {d.name}: {type(e).__name__} {e}")
-    for f in ("1.mp4", "capcut.zip"):      # ya están guardados en su lugar
-        (d / f).unlink(missing_ok=True)
+        con.execute("UPDATE posts SET receta=?, version=?, render='pendiente', previsto='' WHERE id=?", (json.dumps(dict(externa=ex)), n, pid))
+
+
+def renderizar(cuenta, post, destino):
+    """Arma el video de esta propuesta. En alta trae antes los originales y deja el proyecto de CapCut."""
+    ex, pid = externa(post), post["id"]
+    plan, info = ex["plan"], {}
+    casa = cuenta.listos / str(pid)
+    if ex.get("alta"):
+        shas = {c["s"] for q in plan["partes"] for c in q["cortes"]}
+        baja = albumes.originales(cuenta, shas, lambda *a: montaje.avanza((cuenta.id, pid), *a))
+        info["baja"], info["de"] = baja, len(shas)
+    x = montaje.armar(cuenta, pid, plan, destino, ex.get("alta"))
+    x["version"] = post["version"]
+    info |= dict(dura=round(x["total"] / montaje.FPS, 1), cortes=len(x["cortes"]), voces=[round(x["voces"].get(i, 0), 1) for i in range(len(plan["partes"]))],
+                 desde=[round(q["desde"] / montaje.FPS, 2) for q in x["partes"]], largo=[round(q["n"] / montaje.FPS, 2) for q in x["partes"]], paquete=False)
+    tapa = casa / f"tapa{post['version']}.jpg"
+    tapa.write_bytes(video.fotos(destino, 1, 480)[0])
+    for r in casa.glob("tapa*.jpg"):
+        if r != tapa:
+            r.unlink(missing_ok=True)
+    if ex.get("alta"):
+        (casa / "capcut.zip").unlink(missing_ok=True)
+        if capcut.hay_muestra(cuenta):
+            try:
+                capcut.armar(cuenta, pid, plan, x, ex["capcut"], casa / "capcut.zip")
+                info["paquete"] = True
+            except Exception as e:      # el video en alta vale igual sin el proyecto
+                print(f"[{cuenta.id}] CapCut {pid}: {type(e).__name__} {e}")
+        if all(info["voces"][i] for i, q in enumerate(plan["partes"]) if q["guion"]):
+            info["parecidos"] = previsto.parecidos(cuenta, info["dura"], True, info["dura"] / max(1, info["cortes"]))
+    with cuenta.db() as con:      # lo demás pudo cambiar mientras se armaba
+        q = con.execute("SELECT receta,version FROM posts WHERE id=?", (pid,)).fetchone()
+        if q["version"] == post["version"]:
+            r = json.loads(q["receta"])
+            r["externa"]["info"], r["externa"]["tapa"] = info, tapa.name
+            con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), pid))
+    return ""
 
 
 def accion(cuenta, con, p, que, d, persona):
-    """Lo que se puede hacer con una propuesta de fuera. Devuelve False si es una acción normal."""
+    """Lo que se puede hacer con una propuesta. Devuelve False si es una acción normal."""
     r = json.loads(p["receta"] or "{}")
     ex = r.get("externa")
     if not ex:
-        if que in ("elegir", "pedir"):
-            raise ValueError("Eso es solo para propuestas que siguen en CapCut")
+        if que in ("elegir", "pedir", "guion", "cancion", "rearmar", "iterar"):
+            raise ValueError("Eso es solo para propuestas con guion")
         return False
     if que in SOLO_LECTURA:
-        raise ValueError("Esta propuesta se termina en CapCut. Elígela o pide un cambio.")
-    if que not in ("elegir", "pedir"):
+        raise ValueError("Pide un cambio y se rehace")
+    if que == "aprobar" and not (ex.get("alta") and p["render"] == "listo"):
+        raise ValueError("Primero toca Va, para hacerla en alta")
+    if que not in ("elegir", "pedir", "guion", "cancion", "rearmar", "iterar"):
         return False
     if p["estado"] != "propuesto":
         raise ValueError("Esa propuesta ya no está")
+    if que == "iterar":
+        if ex.get("elegida"):
+            raise ValueError("Ese video ya tiene tu Va")
+        _iterar(cuenta, con, p, ex, persona)
+        return True
+    rehacer = False
     if que == "elegir":
-        ex["elegida"] = d.get("si") is not False
+        ex["elegida"] = ex["alta"] = d.get("si") is not False
+        rehacer = True
+    elif que == "guion":
+        n = int(d.get("n", -1))
+        if not 0 <= n < len(ex["plan"]["partes"]):
+            raise ValueError("Esa parte no existe")
+        ex["plan"]["partes"][n]["guion"] = str(d.get("texto", "")).strip()[:600]
+    elif que == "cancion":
+        vol = d.get("vol") if d.get("vol") in montaje.VOLUMEN else "medio"
+        if not d.get("id"):
+            ex["plan"]["musica"] = {}
+        elif not ritmo.leer(cuenta, d["id"]):
+            raise ValueError("Esa canción ya no está")
+        else:
+            ex["plan"]["musica"] = dict(id=d["id"], desde="fuerte" if d.get("desde") == "fuerte" else "inicio", vol=vol)
+        rehacer = True
+    elif que == "rearmar":
+        rehacer = True
     else:
         texto = str(d.get("texto", "")).strip()[:1000]
         if len(texto) < 3:
             raise ValueError("Cuenta qué cambiarías")
         ex["pedidos"] = [*ex.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time())][-20:]
-    con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
+    if rehacer:
+        ex.pop("final", None)
+    con.execute("UPDATE posts SET receta=?, version=version+?, render=CASE WHEN ? THEN 'pendiente' ELSE render END WHERE id=?", (json.dumps(r), int(rehacer), rehacer, p["id"]))
     if que == "pedir":
         buzon.dejar(persona, cuenta.id, "cambio", f"Propuesta \"{ex['titulo']}\" ({ex['nombre']}, entrega {ex['entrega']}): {texto}", "Revisar")
     return True
+
+
+def _abierta(cuenta, con, pid):
+    p = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+    if not p or not externa(p) or p["estado"] != "propuesto":
+        raise ValueError("Esa propuesta ya no está")
+    return p
+
+
+def voz(cuenta, pid, n, archivo):
+    with cuenta.db() as con:
+        if not 0 <= n < len(externa(_abierta(cuenta, con, pid))["plan"]["partes"]):
+            raise ValueError("Esa parte no existe")
+    return montaje.guardar_voz(cuenta, pid, n, archivo)
+
+
+def quitar_voz(cuenta, pid, n):
+    with cuenta.db() as con:
+        _abierta(cuenta, con, pid)
+    montaje.ruta_voz(cuenta, pid, n).unlink(missing_ok=True)
+
+
+def final(cuenta, pid, archivo):
+    """El video terminado en CapCut reemplaza al de la propuesta."""
+    d = video.info(archivo)
+    if not 3 <= d["segundos"] <= 900:
+        raise ValueError("Un reel dura entre 3 segundos y 15 minutos")
+    with cuenta.db() as con:
+        p = _abierta(cuenta, con, pid)
+        n = p["version"] + 1
+    casa = cuenta.listos / str(pid)
+    (casa / str(n)).mkdir(parents=True, exist_ok=True)
+    shutil.move(str(archivo), casa / str(n) / "1.mp4")
+    (casa / f"tapa{n}.jpg").write_bytes(video.fotos(casa / str(n) / "1.mp4", 1, 480)[0])
+    with cuenta.db() as con:
+        r = json.loads(p["receta"])
+        ex = r["externa"]
+        ex.update(final=True, alta=True, elegida=True, tapa=f"tapa{n}.jpg")
+        ex["info"] = dict(ex.get("info", {}), dura=round(d["segundos"], 1), parecidos=previsto.parecidos(cuenta, d["segundos"], True, 2))
+        con.execute("UPDATE posts SET receta=?, version=?, render='listo' WHERE id=?", (json.dumps(r), n, pid))

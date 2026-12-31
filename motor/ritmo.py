@@ -85,7 +85,7 @@ def lista(cuenta):
     for r in _carpeta(cuenta).glob("*.json"):
         try:
             d = json.loads(r.read_text("utf-8"))
-            salen.append({k: d[k] for k in ("id", "nombre", "segundos", "pulso", "fecha")} | dict(inicio=d["golpes"][0], fuerte=d["golpes"][d["fuerte"]]))
+            salen.append({k: d[k] for k in ("id", "nombre", "segundos", "pulso", "fecha")} | dict(credito=d.get("credito", ""), inicio=d["golpes"][0], fuerte=d["golpes"][d["fuerte"]]))
         except (OSError, ValueError, KeyError):
             pass
     return sorted(salen, key=lambda d: -d["fecha"])
@@ -104,7 +104,7 @@ def archivo(cuenta, id_):
     return _carpeta(cuenta) / f"{id_}.m4a"
 
 
-def agregar(cuenta, ruta, nombre):
+def agregar(cuenta, ruta, nombre, credito=""):
     """Guarda la canción, o la música de un video, y mide su ritmo."""
     import time
     x = sonido(ruta)
@@ -122,7 +122,7 @@ def agregar(cuenta, ruta, nombre):
     ancho = max(4, int(15 / np.median(np.diff(t))))
     e = np.array([np.sqrt(np.mean(x[int(a * HZ):int((a + .5) * HZ)] ** 2)) if int(a * HZ) < len(x) else 0 for a in t])
     m = np.convolve(e, np.ones(ancho) / ancho, "valid") if len(e) > ancho else np.zeros(1)
-    d = dict(id=id_, nombre=nombre[:80], segundos=round(len(x) / HZ, 1), pulso=round(60 / float(np.median(np.diff(t)))), fecha=time.time(),
+    d = dict(id=id_, nombre=nombre[:80], credito=credito, segundos=round(len(x) / HZ, 1), pulso=round(60 / float(np.median(np.diff(t)))), fecha=time.time(),
              golpes=[round(float(a), 3) for a in t], fuerte=int(m.argmax()))
     (_carpeta(cuenta) / f"{id_}.json").write_text(json.dumps(d), "utf-8")
     return d
