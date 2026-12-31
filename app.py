@@ -1557,6 +1557,8 @@ def accion_post(c, pid, accion):
         elif accion != "redactar":
             raise KeyError(accion)
         r = ver_post(cuenta, con, con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone())
+    if accion in ("motivo", "deshacer"):
+        buzon.no_van(cuenta)
     DESPERTAR.set()
     LLEGARON.set()
     return jsonify(r)

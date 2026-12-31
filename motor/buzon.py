@@ -35,6 +35,25 @@ def _guardar(xs):
             continue
 
 
+def no_van(cuenta):
+    """Lo que dijeron que no va y por qué, para que Claude no lo repita."""
+    d = cuenta.dir / "claude"
+    if not d.is_dir():
+        return
+    with cuenta.db() as con:
+        xs = []
+        for p in con.execute("SELECT id,formato,gancho,motivo,receta FROM posts WHERE estado='rechazado' AND motivo<>'' ORDER BY id DESC LIMIT 60"):
+            r = json.loads(p["receta"] or "{}")
+            x = r.get("externa") or r.get("pensado") or {}
+            xs.append(dict(propuesta=x.get("nombre", ""), titulo=x.get("titulo") or p["gancho"], formato=p["formato"], motivo=p["motivo"]))
+    t = d / "no_van.tmp"
+    try:
+        t.write_text(json.dumps(xs, ensure_ascii=False, indent=1), "utf-8")
+        t.replace(d / "no_van.json")
+    except OSError:
+        pass
+
+
 def desde_claude(cuenta):
     """Claude deja claude/estados.json con {id: enviado o listo}."""
     r = cuenta.dir / "claude" / "estados.json"
