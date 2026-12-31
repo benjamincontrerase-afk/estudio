@@ -1,4 +1,5 @@
 """Arma propuestas con lo disponible y las reparte en los horarios del perfil."""
+import json
 import math
 import re
 import time
@@ -228,15 +229,53 @@ def en_orden(con, titulo):
     con.executemany("UPDATE posts SET programado=? WHERE id=?", [(t, i) for (_, i, _), t in zip(sorted(ps), turnos)])
 
 
+def elegidas(con):
+    """A lo que ya le dijiste Va y todavía no tiene fecha."""
+    xs = []
+    for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND formato<>'historia' ORDER BY id").fetchall():
+        r = json.loads(p["receta"] or "{}")
+        ex = r.get("externa")
+        if (ex.get("elegida") and not ex.get("agendar") and not ex.get("demo") if ex else r.get("va")) and p["caption"].strip() and p["render"] != "error":
+            xs.append(p)
+    return xs
+
+
+def ordenar(ps):
+    """Que no salgan seguidas dos del mismo formato ni del mismo viaje, y que las partes vayan en orden."""
+    quedan, van = [*ps], []
+    while quedan:
+        def puede(p):
+            m = re.fullmatch(r"(.+), parte (\d+)", p["gancho"] or "")
+            return not m or not any((x := re.fullmatch(r"(.+), parte (\d+)", q["gancho"] or "")) and x[1] == m[1] and int(x[2]) < int(m[2]) for q in quedan)
+        u = van[-1] if van else None
+        p = min(filter(puede, quedan), key=lambda p: ((u is not None and p["formato"] == u["formato"]) * 2 + (u is not None and p["carpeta"] == u["carpeta"]) if u is not None else p["formato"] != "reel", p["id"]))
+        quedan.remove(p)
+        van.append(p)
+    return van
+
+
+def dias_libres(cuenta, con, n, ahora=None):
+    """Los próximos n turnos, uno por día, a la mejor hora de la cuenta."""
+    ahora = datetime.fromtimestamp(ahora or time.time())
+    llenos = {datetime.fromtimestamp(r[0]).date() for r in con.execute("SELECT coalesce(programado,publicado) FROM posts WHERE estado IN ('aprobado','listo','publicando','publicado') AND formato<>'historia' AND coalesce(programado,publicado) IS NOT NULL")}
+    for (r,) in con.execute("SELECT receta FROM posts WHERE estado='propuesto' AND receta LIKE '%\"turno\"%'").fetchall():      # ya tienen fecha, y su video se está creando
+        x = json.loads(r).get("externa") or {}
+        if x.get("agendar") and x.get("turno"):
+            llenos.add(datetime.fromtimestamp(x["turno"]).date())
+    h, res = mejor_hora(cuenta), []
+    for d in range(730):
+        t = (ahora + timedelta(days=d)).replace(hour=h, minute=10, second=0, microsecond=0)
+        if t > ahora + timedelta(minutes=30) and t.date() not in llenos:
+            res.append(t.timestamp())
+            if len(res) >= n:
+                break
+    return res
+
+
 def siguiente_turno(cuenta, con, formato, ahora=None):
     ahora = datetime.fromtimestamp(ahora or time.time())
     if formato != "historia" and estilo_capcut.sigue(cuenta):      # quien solo sube y decide: una publicación al día, a su mejor hora
-        llenos = {datetime.fromtimestamp(r[0]).date() for r in con.execute("SELECT coalesce(programado,publicado) FROM posts WHERE estado IN ('aprobado','listo','publicando','publicado') AND formato<>'historia' AND coalesce(programado,publicado) IS NOT NULL")}
-        h = mejor_hora(cuenta)
-        for d in range(366):
-            t = (ahora + timedelta(days=d)).replace(hour=h, minute=10, second=0, microsecond=0)
-            if t > ahora + timedelta(minutes=30) and t.date() not in llenos:
-                return t.timestamp()
+        return dias_libres(cuenta, con, 1, ahora.timestamp())[0]
     turnos = plan(cuenta)[formato]
     if not turnos:      # aprobaste algo de un formato que ya no está en tu semana
         turnos = [(d, HORAS[formato][0]) for d in range(7)]

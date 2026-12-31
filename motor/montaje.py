@@ -402,10 +402,10 @@ FOTO = 8.      # segundos que puede durar una foto en un reel
 
 def foto_viva(cuenta, m):
     """Una foto como toma: llena la pantalla alrededor de lo importante y se acerca, o se aleja, muy despacio."""
-    from PIL import Image
+    from PIL import Image, ImageEnhance, ImageFilter
     from . import color
     fx, fy = (.5 if m[k] is None else m[k] for k in ("foco_x", "foco_y"))
-    r = cuenta.dir / "fotos_video" / f"{m['sha'][:32]}_{round(fx * 100)}_{round(fy * 100)}.mp4"
+    r = cuenta.dir / "fotos_video" / f"{m['sha'][:32]}_{round(fx * 100)}_{round(fy * 100)}_n.mp4"
     if r.is_file():
         return r
     r.parent.mkdir(exist_ok=True)
@@ -416,10 +416,21 @@ def foto_viva(cuenta, m):
             w = min(i.width, i.height * 9 / 16)
             h = w * 16 / 9
             x, y = max(0, min(i.width - w, fx * i.width - w / 2)), max(0, min(i.height - h, fy * i.height - h / 2))
-            i.crop(tuple(map(round, (x, y, x + w, y + h)))).resize((2160, 3840), Image.LANCZOS).save(j, quality=94)
+            if w >= 900:
+                hoja = i.crop(tuple(map(round, (x, y, x + w, y + h)))).resize((2160, 3840), Image.LANCZOS)
+            else:      # recortarla para llenar la pantalla la dejaría borrosa: se muestra más ancha, sobre su propio fondo desenfocado
+                hoja = i.crop(tuple(map(round, (x, y, x + w, y + h)))).resize((270, 480), Image.BILINEAR).filter(ImageFilter.GaussianBlur(14)).resize((2160, 3840), Image.BICUBIC)
+                hoja = ImageEnhance.Brightness(hoja).enhance(.55)
+                w = min(i.width, 1000)
+                h = min(i.height, w * 16 / 9)
+                x, y = max(0, min(i.width - w, fx * i.width - w / 2)), max(0, min(i.height - h, fy * i.height - h / 2))
+                foto = i.crop(tuple(map(round, (x, y, x + w, y + h))))
+                foto = foto.resize((2160, round(2160 * foto.height / foto.width)), Image.LANCZOS)
+                hoja.paste(foto, (0, (3840 - foto.height) // 2))
+            hoja.filter(ImageFilter.UnsharpMask(2, 60, 2)).save(j, quality=96, subsampling=0)
         n = round(FOTO * FPS)
         z = f"1+0.09*on/{n}" if int(m["sha"][:2], 16) % 2 else f"1.09-0.09*on/{n}"
-        _corre(["-i", j.resolve(), "-vf", f"zoompan=z='{z}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={n}:s=1080x1920:fps={FPS},format=yuv420p", "-frames:v", n, "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", *edicion.COLOR, tmp], espera=300)
+        _corre(["-i", j.resolve(), "-vf", f"zoompan=z='{z}':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={n}:s=1080x1920:fps={FPS},format=yuv420p", "-frames:v", n, "-c:v", "libx264", "-preset", "fast", "-crf", "12", *edicion.COLOR, tmp], espera=300)
         tmp.replace(r)
     finally:
         j.unlink(missing_ok=True)
@@ -476,7 +487,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
             f = (f"setpts=(PTS-STARTPTS)/{q['v']},fps={FPS},scale={zw}:{zh}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}:(iw-{W})*{fx}:(ih-{H})*{fy},setsar=1"
                  + video.a_normal(dato) + (",unsharp=5:5:0.5" if chico else "") + ",eq=saturation=1.05,tpad=stop_mode=clone:stop_duration=1,format=yuv420p")
             _corre(["-ss", q["ini"], "-t", f"{q['n'] / FPS * q['v'] + .3:.3f}", "-i", x["rutas"][c["s"]].resolve(), "-map", "0:v:0", "-vf", f, "-frames:v", q["n"], "-an", *edicion.COLOR, "-c:v", "libx264",
-                    "-preset", "veryfast", "-crf", "15" if alta else "20", "-r", FPS, d / f"v{i}.mp4"])
+                    "-preset", "veryfast", "-crf", "13" if alta else "19", "-r", FPS, d / f"v{i}.mp4"])
             s = q["n"] / FPS
             silencio = c.get("mudo") or c.get("sinc") or not dato["audio"]
             ent = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"] if silencio else ["-ss", q["ini"], "-t", f"{s * q['v'] + .2:.3f}", "-i", x["rutas"][c["s"]].resolve()]
@@ -513,8 +524,8 @@ def armar(cuenta, pid, plan, destino, alta=False):
         elif x["voces"]:
             fil.append("[llave]anullsink")
         fil.append("".join(mez) + f"amix=inputs={len(mez)}:duration=first:normalize=0" + (",loudnorm=I=-14:TP=-1.5:LRA=11" if suena or x["voces"] or any(not (q["c"].get("mudo") or q["c"].get("sinc")) and x["datos"][q["c"]["s"]]["audio"] for q in x["cortes"]) else "") + ",aresample=48000[a]")      # nivelar un silencio total da números imposibles
-        _corre([*ent, "-filter_complex", ";".join(fil), "-map", "[v]", "-map", "[a]", "-t", f"{seg:.3f}", *edicion.COLOR, "-c:v", "libx264", "-preset", "medium" if alta else "veryfast", "-crf", "18" if alta else "25",
-                *(["-maxrate", "14M", "-bufsize", "28M"] if alta else ["-maxrate", "3M", "-bufsize", "6M"]), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sale.mp4"], cwd=d)
+        _corre([*ent, "-filter_complex", ";".join(fil), "-map", "[v]", "-map", "[a]", "-t", f"{seg:.3f}", *edicion.COLOR, "-c:v", "libx264", "-preset", "medium" if alta else "veryfast", "-crf", "17" if alta else "22",
+                *(["-maxrate", "18M", "-bufsize", "36M"] if alta else ["-maxrate", "5M", "-bufsize", "10M"]), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sale.mp4"], cwd=d)
         destino.unlink(missing_ok=True)
         (d / "sale.mp4").replace(destino)
         return x

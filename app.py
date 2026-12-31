@@ -50,8 +50,13 @@ def editar_pendientes(cuenta):
                         (estado, aviso, aviso, p["id"], p["version"]))
             q = con.execute("SELECT * FROM posts WHERE id=?", (p["id"],)).fetchone()
             ex = propuestas.externa(q)
+            if estado == "listo" and ex and ex.get("turno") and ex["info"].get("baja") and q["estado"] == "propuesto":      # no llegó el original: vuelve a Elegidas, no sale borroso sin que lo sepas
+                r = json.loads(q["receta"])
+                r["externa"] |= dict(agendar=False, turno=None)
+                con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
+                continue
             if estado == "listo" and ex and ex.get("agendar") and q["estado"] == "propuesto" and q["version"] == p["version"] and not ex["info"].get("baja") and q["caption"].strip():
-                aprobar(cuenta, con, q)      # ya diste el visto bueno al crearla
+                aprobar(cuenta, con, q, turno=ex.get("turno"))      # ya diste el visto bueno al crearla
     return len(pendientes) == 3
 
 
@@ -1172,8 +1177,8 @@ def limpiar_subidas(c):
     return jsonify(ok=True)
 
 
-def aprobar(cuenta, con, p, prueba=""):
-    """Le da el próximo turno libre de la agenda."""
+def aprobar(cuenta, con, p, prueba="", turno=None):
+    """Le da su turno de la agenda: el que ya aceptaste, o el próximo libre."""
     if (propuestas.externa(p) or {}).get("demo"):
         raise ValueError("Este es solo para probar CapCut. No se publica.")
     if p["estado"] != "propuesto":
@@ -1188,8 +1193,40 @@ def aprobar(cuenta, con, p, prueba=""):
     cr = (ritmo.leer(cuenta, ex["plan"]["musica"].get("id", "")) or {}).get("credito") if ex and not ex.get("final") and ex.get("plan", {}).get("musica") else ""
     if cr and cr not in p["caption"]:
         con.execute("UPDATE posts SET caption=? WHERE id=?", (f"{p['caption'].rstrip()}\n\n{cr}"[:2200], p["id"]))
-    con.execute("UPDATE posts SET estado='aprobado', programado=?, prueba=? WHERE id=?", (agenda.siguiente_turno(cuenta, con, p["formato"]), prueba, p["id"]))
+    con.execute("UPDATE posts SET estado='aprobado', programado=?, prueba=? WHERE id=?", (turno if turno and turno > time.time() + 600 else agenda.siguiente_turno(cuenta, con, p["formato"]), prueba, p["id"]))
     agenda.en_orden(con, p["gancho"])
+
+
+@app.get("/api/<c>/agenda/propuesta")
+def ver_agenda_propuesta(c):
+    """Lo elegido, en el orden y los días que conviene. No agenda nada."""
+    cuenta = cuenta_de(c)
+    with cuenta.db() as con:
+        ps = agenda.ordenar(agenda.elegidas(con))
+        return jsonify(ids=[p["id"] for p in ps], turnos=agenda.dias_libres(cuenta, con, len(ps)) if ps else [])
+
+
+@app.post("/api/<c>/agenda/propuesta")
+def aceptar_agenda(c):
+    cuenta, ids = cuenta_de(c), [int(x) for x in (request.get_json() or {}).get("ids", [])]
+    with cuenta.db() as con:
+        ps = {p["id"]: p for p in agenda.elegidas(con)}
+        if not ids or len(set(ids)) != len(ids) or any(i not in ps for i in ids):
+            raise ValueError("Algo cambió mientras mirabas. Vuelve a abrir la agenda")
+        turnos, espera = agenda.dias_libres(cuenta, con, len(ids)), 0
+        for i, t in zip(ids, turnos):
+            p, ex = ps[i], propuestas.externa(ps[i])
+            if p["render"] == "listo" and (not ex or ex.get("alta")):
+                aprobar(cuenta, con, p, turno=t)
+            elif ex:      # su video todavía se crea: entra a la agenda al terminar, en su día
+                r = json.loads(p["receta"])
+                r["externa"] |= dict(agendar=True, turno=t)
+                con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), i))
+                espera += 1
+            else:
+                raise ValueError("Una de las fotos todavía se está preparando. Prueba en un minuto")
+    DESPERTAR.set()
+    return jsonify(n=len(ids), espera=espera)
 
 
 @app.get("/api/<c>/posts/<int:pid>/ensayo")
@@ -1399,6 +1436,11 @@ def accion_post(c, pid, accion):
                          int(rehacer), rehacer, pid))
         elif accion == "aprobar":
             aprobar(cuenta, con, p, str(d.get("prueba") or "") if p["formato"] == "reel" else "")
+        elif accion == "visto":      # tu visto bueno a unas fotos: la fecha se propone después, con todo lo elegido
+            r = json.loads(p["receta"] or "{}")
+            if p["estado"] != "propuesto":
+                raise ValueError("Ese contenido ya fue revisado")
+            con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r | dict(va=d.get("si") is not False)), pid))
         elif accion == "normal":      # al final va como reel normal
             if p["estado"] not in ("aprobado", "listo"):
                 raise ValueError("Ese reel ya salió")
