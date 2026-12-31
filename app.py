@@ -12,10 +12,10 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from flask import Flask, abort, g, jsonify, request, send_from_directory
+from flask import Flask, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestras, musica_ig, musica_libre, oir, propuestas, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, edicion, editor, espacio, estilo, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -478,6 +478,18 @@ def usar_de_instagram(c):
 def oir_de_instagram(c, id_):
     r = musica_ig.muestra(cuenta_de(c), id_)
     return send_from_directory(r.parent, r.name, max_age=3600)
+
+
+@app.get("/api/<c>/musica/muestra")
+@app.get("/api/<c>/musica/muestra.m4a")
+def muestra_de_apple(c):
+    """Solo para escuchar: el celular la recibe directo de Apple."""
+    cuenta_de(c)
+    q = request.args
+    x = muestra_apple.buscar(q.get("nombre", "")[:120], q.get("artista", "")[:120], q.get("segundos", 0, int))
+    if not x:
+        raise ValueError("Apple Music no tiene una muestra de esta. Óyela en Instagram")
+    return redirect(x["url"]) if request.path.endswith(".m4a") else jsonify(x)
 
 
 @app.get("/api/<c>/musica/libre")
