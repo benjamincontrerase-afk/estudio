@@ -64,6 +64,13 @@ def elegidas(cuenta):
     return estilo(d["base"], BASE, "inter"), estilo(d["acento"], ACENTO, "crimson"), llevar
 
 
+def archivos(cuenta):
+    """(principal, destacada): los archivos que usa la app para dibujar el texto encima del video."""
+    d = leer(cuenta)
+    de = lambda k, tabla, defecto: tabla[k][1] if k in tabla else next((x["archivo"] for x in d["letras"] if x["id"] == k), tabla[defecto][1])
+    return [de(d["base"], BASE, "inter"), de(d["acento"], ACENTO, "crimson")]
+
+
 def ruta_letra(cuenta, archivo):
     if archivo in {v[1] for t in (BASE, ACENTO) for v in t.values()}:
         return FABRICA

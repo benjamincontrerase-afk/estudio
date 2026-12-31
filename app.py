@@ -76,6 +76,10 @@ def ciclo(cuenta):
         with cuenta.db() as con:  # si cambió mientras tanto, se vuelve a editar en la próxima vuelta
             con.execute("UPDATE posts SET render=?, aviso=CASE WHEN ?='' AND estado<>'propuesto' THEN aviso ELSE ? END WHERE id=? AND version=?",
                         (estado, aviso, aviso, p["id"], p["version"]))
+            q = con.execute("SELECT * FROM posts WHERE id=?", (p["id"],)).fetchone()
+            ex = propuestas.externa(q)
+            if estado == "listo" and ex and ex.get("agendar") and q["estado"] == "propuesto" and q["version"] == p["version"] and not ex["info"].get("baja") and q["caption"].strip():
+                aprobar(cuenta, con, q)      # ya diste el visto bueno al crearla
     agenda.vencidos(cuenta)
     subidas.limpiar(cuenta)
     espacio.limpiar(cuenta)
@@ -453,6 +457,9 @@ def oir_musica(c, id_):
     return send_from_directory(r.parent, r.name, max_age=86400)
 
 
+VOCES = (".m4a", ".mp4", ".webm", ".ogg", ".mp3", ".wav", ".aac", ".caf", ".mov")
+
+
 def _recibir_archivo(cuenta, permitidos, defecto):
     f = request.files.get("archivo")
     ext = Path(f.filename or "").suffix.lower() if f else ""
@@ -470,7 +477,7 @@ def grabar_voz(c, pid, n):
     if not request.files:
         propuestas.quitar_voz(cuenta, pid, n)
         return jsonify(segundos=0)
-    tmp = _recibir_archivo(cuenta, (".m4a", ".mp4", ".webm", ".ogg", ".mp3", ".wav", ".aac", ".caf", ".mov"), ".mp4")
+    tmp = _recibir_archivo(cuenta, VOCES, ".mp4")
     try:
         return jsonify(segundos=round(propuestas.voz(cuenta, pid, n, tmp), 1))
     finally:
@@ -889,7 +896,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), pedidos=buzon.estados(cuenta), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"],
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -967,6 +974,40 @@ def limpiar_subidas(c):
     return jsonify(ok=True)
 
 
+def aprobar(cuenta, con, p, prueba=""):
+    """Le da el próximo turno libre de la agenda."""
+    if p["estado"] != "propuesto":
+        raise ValueError("Ese contenido ya fue revisado")
+    if p["render"] != "listo":
+        raise ValueError("Todavía se está editando")
+    if p["formato"] != "historia" and not p["caption"].strip():
+        raise ValueError("Falta el caption")
+    if prueba not in ("", "MANUAL", "SS_PERFORMANCE"):
+        raise ValueError("Esa forma de publicar no existe")
+    ex = propuestas.externa(p)
+    cr = (ritmo.leer(cuenta, ex["plan"]["musica"].get("id", "")) or {}).get("credito") if ex and not ex.get("final") and ex.get("plan", {}).get("musica") else ""
+    if cr and cr not in p["caption"]:
+        con.execute("UPDATE posts SET caption=? WHERE id=?", (f"{p['caption'].rstrip()}\n\n{cr}"[:2200], p["id"]))
+    con.execute("UPDATE posts SET estado='aprobado', programado=?, prueba=? WHERE id=?", (agenda.siguiente_turno(cuenta, con, p["formato"]), prueba, p["id"]))
+
+
+@app.post("/api/<c>/posts/<int:pid>/portada")
+def cambiar_portada(c, pid):
+    k = (request.get_json(silent=True) or {}).get("toma")
+    propuestas.rehacer_portada(cuenta_de(c), pid, None if k is None else int(k))
+    return jsonify(ok=True)
+
+
+@app.post("/api/<c>/posts/<int:pid>/voz")
+def subir_voz_entera(c, pid):
+    cuenta = cuenta_de(c)
+    tmp = _recibir_archivo(cuenta, VOCES, ".mp4")
+    try:
+        return jsonify(partes=propuestas.voz_entera(cuenta, pid, tmp))
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 @app.post("/api/<c>/posts/<int:pid>/<accion>")
 def accion_post(c, pid, accion):
     cuenta, d = cuenta_de(c), request.get_json(silent=True) or {}
@@ -1004,21 +1045,7 @@ def accion_post(c, pid, accion):
                         (gancho, str(d.get("caption", p["caption"]))[:2200], str(d.get("hashtags", p["hashtags"]))[:300],
                          int(rehacer), rehacer, pid))
         elif accion == "aprobar":
-            ex = propuestas.externa(p)
-            cr = (ritmo.leer(cuenta, ex["plan"]["musica"].get("id", "")) or {}).get("credito") if ex and not ex.get("final") and ex.get("plan", {}).get("musica") else ""
-            if cr and cr not in p["caption"] and p["caption"].strip():
-                con.execute("UPDATE posts SET caption=? WHERE id=?", (f"{p['caption'].rstrip()}\n\n{cr}"[:2200], pid))
-            if p["estado"] != "propuesto":
-                raise ValueError("Ese contenido ya fue revisado")
-            if p["render"] != "listo":
-                raise ValueError("Todavía se está editando")
-            if p["formato"] != "historia" and not p["caption"].strip():
-                raise ValueError("Falta el caption")
-            prueba = str(d.get("prueba") or "") if p["formato"] == "reel" else ""
-            if prueba not in ("", "MANUAL", "SS_PERFORMANCE"):
-                raise ValueError("Esa forma de publicar no existe")
-            con.execute("UPDATE posts SET estado='aprobado', programado=?, prueba=? WHERE id=?",
-                        (agenda.siguiente_turno(cuenta, con, p["formato"]), prueba, pid))
+            aprobar(cuenta, con, p, str(d.get("prueba") or "") if p["formato"] == "reel" else "")
         elif accion == "normal":      # al final va como reel normal
             if p["estado"] not in ("aprobado", "listo"):
                 raise ValueError("Ese reel ya salió")

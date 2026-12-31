@@ -24,6 +24,39 @@ def _guardar(xs):
     tmp = _ruta().with_suffix(".tmp")
     tmp.write_text(json.dumps(xs[-300:], ensure_ascii=False), "utf-8")
     tmp.replace(_ruta())
+    for c in {x["cuenta"] for x in xs}:      # lo que Claude lee cuando revisa los pedidos de esta cuenta
+        d = base.CUENTAS / c / "claude"
+        try:
+            d.mkdir(exist_ok=True)
+            t = d / "pedidos.tmp"
+            t.write_text(json.dumps([{k: x[k] for k in ("id", "de", "clase", "texto", "donde", "fecha", "version", "estado")} for x in xs if x["cuenta"] == c and x["estado"] in ("nuevo", "enviado")], ensure_ascii=False, indent=1), "utf-8")
+            t.replace(d / "pedidos.json")
+        except OSError:
+            continue
+
+
+def desde_claude(cuenta):
+    """Claude deja claude/estados.json con {id: enviado o listo}."""
+    r = cuenta.dir / "claude" / "estados.json"
+    if not r.is_file():
+        return
+    try:
+        d = json.loads(r.read_text("utf-8"))
+        with _cerrojo:
+            xs = leer()
+            for x in xs:
+                if x["cuenta"] == cuenta.id and d.get(x["id"]) in ("enviado", "listo"):
+                    x["estado"] = d[x["id"]]
+            _guardar(xs)
+    except (OSError, ValueError, AttributeError):
+        if time.time() - r.stat().st_mtime < 120:
+            return
+    r.unlink(missing_ok=True)
+
+
+def estados(cuenta):
+    """{id: estado} de los pedidos de esta cuenta, y las ideas que siguen pendientes."""
+    return {x["id"]: x["estado"] for x in leer() if x["cuenta"] == cuenta.id}
 
 
 def dejar(persona, cuenta, clase, texto, donde=""):
@@ -35,6 +68,7 @@ def dejar(persona, cuenta, clase, texto, donde=""):
         xs.append(dict(id=str(int(time.time() * 1000)), de=persona["nombre"], persona=persona["id"], cuenta=cuenta, clase=clase if clase in CLASES else "idea", texto=texto,
                        donde=str(donde)[:60], fecha=time.time(), version=version.actual(), estado="nuevo"))
         _guardar(xs)
+        return xs[-1]["id"]
 
 
 def ver(persona):

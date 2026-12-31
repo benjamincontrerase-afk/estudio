@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import time
+from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -72,7 +73,7 @@ def guardar_voz(cuenta, pid, n, origen):
     borde = "silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.08"
     try:
         _corre(["-t", "180", "-i", origen, "-vn", "-ac", "1", "-af", f"highpass=f=80,{borde},areverse,{borde},areverse,afftdn=nr=8,acompressor=threshold=-20dB:ratio=2.5:attack=8:release=120,"
-                "loudnorm=I=-16:TP=-1.5:LRA=9,aresample=48000", "-c:a", "aac", "-b:a", "160k", tmp], espera=180)
+                "loudnorm=I=-16:TP=-1.5:LRA=9,aresample=48000", "-c:a", "aac", "-b:a", "192k", tmp], espera=180)
         s = _segundos(tmp)
         if s < .4:
             raise ValueError("No se escucha voz en esa grabación. Prueba más cerca del micrófono.")
@@ -80,6 +81,58 @@ def guardar_voz(cuenta, pid, n, origen):
         return s
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def partir_voz(cuenta, pid, plan, origen):
+    """Una grabación entera, con pausas entre partes: encuentra las pausas que calzan con el largo de cada texto."""
+    cuales = [i for i, p in enumerate(plan["partes"]) if p.get("guion")]
+    x, HZ = ritmo.sonido(origen), ritmo.HZ
+    paso_ = int(HZ * .02)
+    n = len(x) // paso_
+    if n < 50:
+        raise ValueError("Esa grabación dura muy poco")
+    db = 20 * np.log10(np.sqrt((x[:n * paso_].reshape(n, paso_) ** 2).mean(1)) + 1e-6)
+    habla = db > max(-52, np.percentile(db, 95) - 26)
+    if not habla.any():
+        raise ValueError("No se escucha voz en esa grabación")
+    ini, fin = habla.argmax(), n - habla[::-1].argmax()
+    huecos, k = [], ini
+    while k < fin:
+        if not habla[k]:
+            j = k
+            while not habla[j]:
+                j += 1
+            if (j - k) * .02 >= .45:
+                huecos.append((k * .02, j * .02))
+            k = j
+        k += 1
+    N = len(cuales)
+    if len(huecos) < N - 1:
+        raise ValueError(f"Encontré {len(huecos)} pausas y necesito {N - 1}. Deja unos 2 segundos de silencio entre una parte y otra, o súbelas de a una.")
+    pal = np.array([len(limpio(plan["partes"][i]["guion"]).split()) + 1. for i in cuales])
+    a0, b0 = ini * .02, fin * .02
+    espera = pal / pal.sum() * (b0 - a0 - sum(sorted((b - a for a, b in huecos), reverse=True)[:N - 1]))
+    corta = [(a0, a0), *huecos, (b0, b0)]
+    costo = lambda i, u, v: np.log(max(.05, corta[v][0] - corta[u][1]) / max(.3, espera[i])) ** 2 - .35 * min(corta[v][1] - corta[v][0], 3)
+    mejor = {0: (0., [])}
+    for i in range(N):
+        sig = {}
+        for u, (c, camino) in mejor.items():
+            for v in ([len(corta) - 1] if i == N - 1 else range(u + 1, len(corta) - 1)):
+                if v > u:
+                    q = c + costo(i, u, v)
+                    if v not in sig or q < sig[v][0]:
+                        sig[v] = (q, camino + [(corta[u][1], corta[v][0])])
+        mejor = sig
+    tramos = mejor[len(corta) - 1][1]
+    tmp = cuenta.dir / f"tramo-{pid}.wav"
+    try:
+        for i, (a, b) in zip(cuales, tramos):
+            _corre(["-ss", f"{max(0, a - .12):.2f}", "-t", f"{b - a + .24:.2f}", "-i", origen, "-vn", "-ac", "1", "-ar", "48000", tmp])
+            guardar_voz(cuenta, pid, i, tmp)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return N
 
 
 def _segundos(ruta):
@@ -134,17 +187,28 @@ def trozos(guion):
 
 
 def subtitulos(plan, partes):
-    """[(texto, desde, hasta)] en segundos, repartidos según lo que demora decirlos."""
+    """[(texto, desde, hasta, parte)] en segundos, repartidos según lo que demora decirlos."""
     salen = []
-    for p, q in zip(plan["partes"], partes):
+    for n, (p, q) in enumerate(zip(plan["partes"], partes)):
         ts = trozos(p.get("guion", ""))
         if not ts or p.get("sin_texto"):
             continue
         pesos = np.array([len(limpio(x)) + 3 for x in ts], float)
         dura = q["voz"] or q["n"] / FPS - .15
         b = q["desde"] / FPS + np.r_[0, np.cumsum(pesos) / pesos.sum()] * dura
-        salen += [(x, float(a), float(c)) for x, a, c in zip(ts, b, b[1:])]
+        salen += [(x, float(a), float(c), n) for x, a, c in zip(ts, b, b[1:])]
     return salen
+
+
+def lineas(plan, partes):
+    """Todo lo que se lee: [{o: como venía, t: como quedó, a, b, y, g: título}]. Los cambios se guardan por texto, así sobreviven a rehacer el video."""
+    cambios = plan.get("cambios") or {}
+    salen = [dict(o=x, t=cambios.get(x, x), a=round(a, 2), b=round(b, 2), y=1330, g=False, p=p) for x, a, b, p in subtitulos(plan, partes)]
+    for n, (p, q) in enumerate(zip(plan["partes"], partes)):
+        a = q["desde"] / FPS
+        for i, x in enumerate(p.get("rotulo") or []):
+            salen.append(dict(o=x, t=cambios.get(x, x), a=round(a, 2), b=round(min(a + float(p.get("rotulo_dura", 2.6)), a + q["n"] / FPS), 2), y=int(p.get("alto", 430)) + i * 135, g=True, p=n))
+    return sorted(salen, key=lambda x: (x["a"], not x["g"], x["y"]))
 
 
 def _hms(s):
@@ -167,13 +231,9 @@ def escribir_ass(plan, partes, ruta, letra):
          "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
          "Style: S,Inter Display,76,&H00FFFFFF,&H00FFFFFF,&H78000000,&H00000000,1,0,0,0,100,100,-1,0,1,3,0,5,90,90,0,1", "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
     linea = lambda a, b, y, x, g=False: L.append(f"Dialogue: 0,{_hms(a)},{_hms(b)},S,,0,0,0,,{{\\pos(540,{y})\\blur5}}{_ass(x, g, letra)}")
-    for x, a, b in subtitulos(plan, partes):
-        linea(a, b, 1330, x)
-    for p, q in zip(plan["partes"], partes):
-        if p.get("rotulo"):
-            y = int(p.get("alto", 430))
-            for i, x in enumerate(p["rotulo"]):
-                linea(q["desde"] / FPS, min(q["desde"] / FPS + float(p.get("rotulo_dura", 2.6)), (q["desde"] + q["n"]) / FPS), y + i * 135, x, True)
+    for x in lineas(plan, partes):
+        if x["t"].strip():
+            linea(x["a"], x["b"], x["y"], x["t"], x["g"])
     ruta.write_text("\n".join(L) + "\n", "utf-8")
 
 
@@ -205,7 +265,7 @@ VOLUMEN = dict(bajo=.12, medio=.22, alto=.42)
 
 
 def armar(cuenta, pid, plan, destino, alta=False):
-    """Deja el video en destino. Devuelve los tiempos usados."""
+    """Deja el video en destino. Devuelve los tiempos usados. La versión liviana va sin texto: la app lo dibuja encima y así se cambia al instante."""
     x, W, H = calcular(cuenta, pid, plan), *((1080, 1920) if alta else (720, 1280))
     d = destino.parent / ("armando" + destino.stem)
     shutil.rmtree(d, ignore_errors=True)
@@ -236,7 +296,7 @@ def armar(cuenta, pid, plan, destino, alta=False):
         for r in propias:
             shutil.copy(r, d / "letras")
         seg = x["total"] / FPS
-        ent, fil, mez, n = ["-f", "concat", "-i", "v.txt", "-f", "concat", "-i", "a.txt"], ["[0:v]ass=texto.ass:fontsdir=letras,format=yuv420p[v]", "[1:a]highpass=f=90,volume=0.22,aformat=channel_layouts=stereo[amb]"], ["[amb]"], 2
+        ent, fil, mez, n = ["-f", "concat", "-i", "v.txt", "-f", "concat", "-i", "a.txt"], ["[0:v]" + ("ass=texto.ass:fontsdir=letras," if alta else "") + "format=yuv420p[v]", "[1:a]highpass=f=90,volume=0.22,aformat=channel_layouts=stereo[amb]"], ["[amb]"], 2
         if x["voces"]:
             vs = []
             for i in x["voces"]:
@@ -264,3 +324,61 @@ def armar(cuenta, pid, plan, destino, alta=False):
     finally:
         shutil.rmtree(d, ignore_errors=True)
         PASO.pop((cuenta.id, pid), None)
+
+
+# ---------- portada ----------
+def tomas(video_, x, prefiere="", n=8):
+    """Los mejores momentos para la portada: nítidos y con luz, de tomas distintas. [segundo]"""
+    from PIL import Image
+    import io
+    notas = []
+    for q in x["cortes"]:
+        for f in (.3, .7):
+            t = (q["desde"] + q["n"] * f) / FPS
+            r = subprocess.run([video.exe(), "-v", "error", "-ss", f"{t:.2f}", "-i", str(video_), "-frames:v", "1", "-vf", "scale=180:320", "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True, timeout=60, creationflags=video.VENTANA)
+            if not r.stdout:
+                continue
+            g = np.asarray(Image.open(io.BytesIO(r.stdout)).convert("L"), float)
+            filo = np.abs(np.diff(g, 2, axis=0))[:, 1:-1].mean() + np.abs(np.diff(g, 2, axis=1))[1:-1].mean()
+            luz = g.mean()
+            notas.append((filo * min(1, luz / 70) * min(1, (255 - luz) / 60) * (2.5 if q["c"]["s"] == prefiere else 1), round(t, 2), q["c"]["s"], q["desde"]))
+    salen, visto = [], defaultdict(int)
+    for _, t, s, d in sorted(notas, reverse=True):
+        if visto[s] < 2 and all(abs(t - o) > .8 for o in salen):
+            visto[s] += 1
+            salen.append(t)
+    return salen[:n]
+
+
+def ubica(x, t):
+    """El momento t del video, dicho como un punto del clip de origen: sigue siendo el mismo aunque cambien los tiempos."""
+    f = max(0, min(x["total"] - 1, int(t * FPS)))
+    q = next(q for q in x["cortes"] if q["desde"] <= f < q["desde"] + q["n"])
+    return dict(s=q["c"]["s"], e=round(q["ini"] + (f - q["desde"]) / FPS * q["v"], 3), z=q["c"].get("z"))
+
+
+def cuadro(rutas, datos, u, destino, lado=1080, filtro=""):
+    """Ese punto del clip, limpio y en la mejor calidad que haya."""
+    W, H = lado, lado * 16 // 9
+    z, fx, fy = u.get("z") or (1, .5, .5)
+    v = (f"scale={int(W * z / 2) * 2}:{int(H * z / 2) * 2}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}:(iw-{W})*{fx}:(ih-{H})*{fy},setsar=1" + video.a_normal(datos[u["s"]]) + ",eq=saturation=1.05")
+    _corre(["-ss", f"{u['e']:.3f}", "-i", rutas[u["s"]].resolve(), "-map", "0:v:0", "-frames:v", "1", "-vf", v + filtro, "-q:v", "3", destino.resolve()], cwd=destino.parent, espera=120)
+
+
+def portada(cuenta, plan, rutas, datos, u, destino):
+    """El cuadro con el título encima, dentro de lo que se ve en la grilla del perfil."""
+    d = destino.parent / "haciendo_portada"
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    try:
+        *letra, propias = gustos.elegidas(cuenta)
+        rot = next((p for p in plan["partes"] if p.get("rotulo")), None)
+        tapa = dict(cambios=plan.get("cambios"), partes=[dict(guion="", rotulo=rot["rotulo"] if rot else [], alto=600, rotulo_dura=9)])
+        escribir_ass(tapa, [dict(desde=0, n=9 * FPS, voz=0)], d / "texto.ass", letra)
+        shutil.copytree(LETRAS, d / "letras")
+        for r in propias:
+            shutil.copy(r, d / "letras")
+        cuadro(rutas, datos, u, d / "p.jpg", filtro=",setpts=0,ass=texto.ass:fontsdir=letras")
+        (d / "p.jpg").replace(destino)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)

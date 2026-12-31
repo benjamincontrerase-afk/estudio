@@ -171,7 +171,7 @@ def _esperar(a, contenedor):
     raise ErrorIG("Instagram sigue procesando. Lo reviso de nuevo en un momento.", dudoso=True)
 
 
-def _crear(a, post, urls):
+def _crear(a, post, urls, portada=""):
     texto = "\n\n".join(t for t in (post["caption"], post["hashtags"]) if t)
     ruta = f"{a['ig_id']}/media"
     if post["formato"] == "historia":
@@ -179,7 +179,18 @@ def _crear(a, post, urls):
     if post["formato"] == "reel":
         prueba = post["prueba"] in ("MANUAL", "SS_PERFORMANCE")      # primero solo a quienes no te siguen
         extra = dict(trial_params=json.dumps(dict(graduation_strategy=post["prueba"]))) if prueba else dict(share_to_feed="true")
-        return _pedir(a, "POST", ruta, media_type="REELS", video_url=urls[0], caption=texto, thumb_offset="1000", **extra)["id"]      # la portada lleva el texto en pantalla
+        ex = json.loads(post["receta"] or "{}").get("externa") or {}
+        if ex.get("etiquetas"):
+            extra["user_tags"] = json.dumps([dict(username=u) for u in ex["etiquetas"]])
+        if ex.get("colab") and not prueba:
+            extra["collaborators"] = json.dumps(ex["colab"])
+        extra |= dict(cover_url=portada) if portada else dict(thumb_offset="1000")
+        try:
+            return _pedir(a, "POST", ruta, media_type="REELS", video_url=urls[0], caption=texto, **extra)["id"]
+        except ErrorIG as e:
+            if (ex.get("etiquetas") or ex.get("colab")) and not e.dudoso:
+                raise ErrorIG(f"Instagram no aceptó el video con sus etiquetas. Revisa que esas cuentas existan, sean públicas y dejen etiquetarse. Dijo: {e}") from None
+            raise      # la portada lleva el texto en pantalla
     if len(urls) == 1:
         return _pedir(a, "POST", ruta, image_url=urls[0], caption=texto)["id"]
     hijos = [_pedir(a, "POST", ruta, image_url=u, is_carousel_item="true")["id"] for u in urls]
@@ -225,7 +236,12 @@ def publicar(cuenta, pid):
                 urls.append(f"{base}/p/{llave}.{nombre.rsplit('.', 1)[1]}")
             if not urls:
                 raise ErrorIG("Los archivos aún no están listos")
-            contenedor = _crear(a, post, urls)
+            portada, r = "", cuenta.listos / str(pid) / "portada.jpg"
+            if post["formato"] == "reel" and r.is_file():
+                llaves.append(secrets.token_urlsafe(24))
+                PUBLICOS[llaves[-1]] = r
+                portada = f"{base}/p/{llaves[-1]}.jpg"
+            contenedor = _crear(a, post, urls, portada)
             _marcar(cuenta, pid, contenedor=contenedor)     # antes de publicar: así nunca se duplica
             estado = _esperar(a, contenedor)
         media_id = ""

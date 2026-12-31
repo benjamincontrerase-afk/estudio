@@ -119,13 +119,14 @@ def armar(cuenta, pid, plan, x, nombre, destino):
             s["clip"]["transform"] = dict(x=0., y=round(-(y - 960) / 960, 4))
             s["render_index"] = 14000 + len(N["texts"])
             pista_["segments"].append(s)
-        subs = montaje.subtitulos(plan, x["partes"])
-        for texto, a, b in subs:
-            poner(tt, texto, a, b, 1330)
+        cambios = plan.get("cambios") or {}
+        for q in montaje.lineas(plan, x["partes"]):
+            if not q["g"] and q["t"].strip():
+                poner(tt, q["t"], q["a"], q["b"], 1330)
         for p, q in zip(plan["partes"], x["partes"]):
-            if p.get("rotulo"):
+            if any(cambios.get(r, r).strip() for r in p.get("rotulo") or []):
                 a = q["desde"] / FPS
-                poner(rt, "\n".join(p["rotulo"]), a, min(a + float(p.get("rotulo_dura", 2.6)), a + q["n"] / FPS), int(p.get("alto", 430)) + 67 * (len(p["rotulo"]) - 1), True)
+                poner(rt, "\n".join(cambios.get(r, r) for r in p["rotulo"] if cambios.get(r, r).strip()), a, min(a + float(p.get("rotulo_dura", 2.6)), a + q["n"] / FPS), int(p.get("alto", 430)) + 67 * (len(p["rotulo"]) - 1), True)
 
         def audio(pista_, archivo, nombre_, ini, dura, fuente, vol):
             shutil.copy2(archivo, out / "clips" / nombre_)

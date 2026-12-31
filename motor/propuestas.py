@@ -5,7 +5,10 @@ Llegan en cuentas/<cuenta>/propuestas/<nombre>/propuesta.json. Los videos nunca 
 import json
 import re
 import shutil
+import threading
 import time
+
+from PIL import Image
 
 from . import albumes, buzon, capcut, carpetas, gustos, instagram, montaje, musica_libre, previsto, ritmo, video
 
@@ -45,6 +48,7 @@ def recibir(cuenta):
     base = cuenta.dir / "propuestas"
     for r in base.glob("*/propuesta_35.json"):      # las que una versión anterior no sabría leer
         r.replace(r.with_name("propuesta.json"))
+    buzon.desde_claude(cuenta)
     if not base.is_dir():
         return
     for d in sorted(base.iterdir()):
@@ -116,9 +120,11 @@ def _carpeta(con, x):
 def completar(cuenta):
     """Todas las ideas quedan armadas y a la vista. Nada se guarda aparte."""
     ideas = _ideas(cuenta)
-    if not ideas:
-        return
     with cuenta.db() as con:
+        for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND render='listo' AND receta LIKE '%\"externa\"%'").fetchall():
+            e = externa(p)      # las que se armaron con el texto pegado al video
+            if not e.get("alta") and not e.get("final") and "lineas" not in e.get("info", {}):
+                con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE id=?", (p["id"],))
         for x, r in ideas:
             ex, voces = dict(x["ex"], elegida=False, alta=False), r.parent / f"voz_{x['ex']['nombre']}"
             try:
@@ -179,6 +185,7 @@ def _guardar(cuenta, nombre, x):
                 if montaje.ruta_voz(cuenta, pid, i).is_file() and (i >= len(viejas) or i >= len(plan["partes"]) or viejas[i] != plan["partes"][i]["guion"]):
                     montaje.ruta_voz(cuenta, pid, i).unlink(missing_ok=True)
             plan["musica"] = e.get("plan", {}).get("musica", {})
+            ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab") if e.get(k)}
         else:
             pid, n = _poner(con, ex, _t(x, "caption", 2200), x.get("tapa")), 0
     if not plan["musica"]:
@@ -199,12 +206,18 @@ def renderizar(cuenta, post, destino):
     x = montaje.armar(cuenta, pid, plan, destino, ex.get("alta"))
     x["version"] = post["version"]
     info |= dict(dura=round(x["total"] / montaje.FPS, 1), cortes=len(x["cortes"]), voces=[round(x["voces"].get(i, 0), 1) for i in range(len(plan["partes"]))],
-                 desde=[round(q["desde"] / montaje.FPS, 2) for q in x["partes"]], largo=[round(q["n"] / montaje.FPS, 2) for q in x["partes"]], paquete=False)
+                 lineas=montaje.lineas(plan, x["partes"]), desde=[round(q["desde"] / montaje.FPS, 2) for q in x["partes"]], largo=[round(q["n"] / montaje.FPS, 2) for q in x["partes"]], paquete=False)
     tapa = casa / f"tapa{post['version']}.jpg"
-    tapa.write_bytes(video.fotos(destino, 1, 480)[0])
-    for r in casa.glob("tapa*.jpg"):
-        if r != tapa:
-            r.unlink(missing_ok=True)
+    with cuenta.db() as con:
+        m = con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=?", (pid,)).fetchone()
+    viejo = ex.get("info", {})
+    if ex.get("alta") and viejo.get("tomas"):      # en alta el texto ya está pegado: las tomas se eligieron antes
+        info["tomas"] = viejo["tomas"]
+    else:
+        info["tomas"] = [montaje.ubica(x, t) for t in montaje.tomas(destino, x, m["sha"] if m else "") or [1.]]
+        for k, u in enumerate(info["tomas"]):
+            montaje.cuadro(x["rutas"], x["datos"], u, casa / f"toma{k}.jpg", 270)
+    _portada(cuenta, plan, ex.get("portada") or info["tomas"][0], casa, tapa)
     if ex.get("alta"):
         (casa / "capcut.zip").unlink(missing_ok=True)
         if capcut.hay_muestra(cuenta):
@@ -221,7 +234,60 @@ def renderizar(cuenta, post, destino):
             r = json.loads(q["receta"])
             r["externa"]["info"], r["externa"]["tapa"] = info, tapa.name
             con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), pid))
+    for r in casa.glob("tapa*.jpg"):      # recién ahora nadie apunta a las anteriores
+        if r != tapa and q["version"] == post["version"]:
+            r.unlink(missing_ok=True)
     return ""
+
+
+_PORTADA = threading.Lock()
+
+
+def _portada(cuenta, plan, u, casa, tapa):
+    r = montaje.preparar(cuenta, plan)[u["s"]]
+    montaje.portada(cuenta, plan, {u["s"]: r}, {u["s"]: video.info(r)}, u, casa / "portada.jpg")
+    im = Image.open(casa / "portada.jpg")
+    im.thumbnail((540, 960))
+    im.save(tapa, quality=84)
+
+
+def rehacer_portada(cuenta, pid, k=None):
+    """Otra toma, o el mismo cuadro con el título corregido. No toca el video."""
+    with _PORTADA:      # corregir dos textos seguidos pide dos portadas: de a una
+        with cuenta.db() as con:
+            p = _abierta(cuenta, con, pid)
+        ex, casa = externa(p), cuenta.listos / str(pid)
+        ts = ex.get("info", {}).get("tomas") or []
+        if not ts:
+            raise ValueError("Todavía se está armando")
+        u = dict(ts[k], k=k) if k is not None and 0 <= k < len(ts) else ex.get("portada") or ts[0]
+        n = f"tapa{p['version']}_{int(time.time())}.jpg"
+        _portada(cuenta, ex["plan"], u, casa, casa / n)
+        with cuenta.db() as con:
+            r = json.loads(con.execute("SELECT receta FROM posts WHERE id=?", (pid,)).fetchone()["receta"])
+            vieja = r["externa"].get("tapa")
+            r["externa"].update(tapa=n, portada=u)
+            con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), pid))
+        if vieja and vieja != n:
+            (casa / vieja).unlink(missing_ok=True)
+
+
+def _usuarios(xs, tope):
+    salen = []
+    for x in xs if isinstance(xs, list) else re.split(r"[\s,]+", str(xs or "")):
+        x = str(x).strip().lstrip("@").lower()
+        if not x:
+            continue
+        if not re.fullmatch(r"[a-z0-9._]{1,30}", x):
+            raise ValueError(f"@{x[:30]} no es un usuario de Instagram válido")
+        if x not in salen:
+            salen.append(x)
+    if len(salen) > tope:
+        raise ValueError(f"Se pueden poner {tope} como máximo")
+    return salen
+
+
+SUYAS = ("va", "elegir", "pedir", "guion", "cancion", "rearmar", "iterar", "textos")
 
 
 def accion(cuenta, con, p, que, d, persona):
@@ -229,22 +295,43 @@ def accion(cuenta, con, p, que, d, persona):
     r = json.loads(p["receta"] or "{}")
     ex = r.get("externa")
     if not ex:
-        if que in ("elegir", "pedir", "guion", "cancion", "rearmar", "iterar"):
+        if que in SUYAS or que == "etiquetas":
             raise ValueError("Eso es solo para propuestas con guion")
         return False
     if que in SOLO_LECTURA:
         raise ValueError("Pide un cambio y se rehace")
     if que == "aprobar" and not (ex.get("alta") and p["render"] == "listo"):
-        raise ValueError("Primero toca Va, para hacerla en alta")
-    if que not in ("elegir", "pedir", "guion", "cancion", "rearmar", "iterar"):
+        raise ValueError("Primero crea el video en alta")
+    if que == "etiquetas":      # también sirve con el video ya en la agenda
+        if p["estado"] not in ("propuesto", "aprobado", "listo"):
+            raise ValueError("Ese video ya se publicó")
+        ex["etiquetas"], ex["colab"] = _usuarios(d.get("etiquetas"), 20), _usuarios(d.get("colab"), 3)
+        con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
+        return True
+    if que not in SUYAS:
         return False
     if p["estado"] != "propuesto":
         raise ValueError("Esa propuesta ya no está")
     if que == "iterar":
         que, d = "pedir", dict(texto="Itera: quiero ver otra versión de esta idea. Sorpréndeme.")
     rehacer = False
-    if que == "elegir":
+    if que == "va":
+        ex["gusta"] = d.get("si") is not False
+    elif que == "textos":
+        hay = {x["o"] for x in ex.get("info", {}).get("lineas", [])}
+        cambios = ex["plan"].setdefault("cambios", {})
+        for o, t in (d.get("cambios") or {}).items():
+            if o in hay:
+                t = re.sub(r"\s+", " ", str(t)).strip()[:60]
+                cambios.pop(o, None) if t == o else cambios.update({o: t})
+        for x in ex["info"]["lineas"] if hay else []:
+            x["t"] = cambios.get(x["o"], x["o"])
+        if "ok" in d:
+            ex["textos_ok"] = d["ok"] is True
+        rehacer = bool(ex.get("alta") and d.get("cambios"))      # en alta el texto va pegado al video
+    elif que == "elegir":
         ex["elegida"] = ex["alta"] = d.get("si") is not False
+        ex["gusta"], ex["agendar"] = True, d.get("agendar") is True
         rehacer = True
     elif que == "guion":
         n = int(d.get("n", -1))
@@ -266,12 +353,10 @@ def accion(cuenta, con, p, que, d, persona):
         texto = str(d.get("texto", "")).strip()[:1000]
         if len(texto) < 3:
             raise ValueError("Cuenta qué cambiarías")
-        ex["pedidos"] = [*ex.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time())][-20:]
+        ex["pedidos"] = [*ex.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time(), id=buzon.dejar(persona, cuenta.id, "cambio", f"Propuesta \"{ex['titulo']}\" ({ex['nombre']}, entrega {ex['entrega']}): {texto}", "Revisar"))][-20:]
     if rehacer:
         ex.pop("final", None)
     con.execute("UPDATE posts SET receta=?, version=version+?, render=CASE WHEN ? THEN 'pendiente' ELSE render END WHERE id=?", (json.dumps(r), int(rehacer), rehacer, p["id"]))
-    if que == "pedir":
-        buzon.dejar(persona, cuenta.id, "cambio", f"Propuesta \"{ex['titulo']}\" ({ex['nombre']}, entrega {ex['entrega']}): {texto}", "Revisar")
     return True
 
 
@@ -287,6 +372,12 @@ def voz(cuenta, pid, n, archivo):
         if not 0 <= n < len(externa(_abierta(cuenta, con, pid))["plan"]["partes"]):
             raise ValueError("Esa parte no existe")
     return montaje.guardar_voz(cuenta, pid, n, archivo)
+
+
+def voz_entera(cuenta, pid, archivo):
+    with cuenta.db() as con:
+        plan = externa(_abierta(cuenta, con, pid))["plan"]
+    return montaje.partir_voz(cuenta, pid, plan, archivo)
 
 
 def quitar_voz(cuenta, pid, n):
