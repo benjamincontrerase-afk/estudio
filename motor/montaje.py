@@ -3,6 +3,7 @@
 plan: dict(partes=[dict(titulo, guion, cortes=[dict(s=sha, a=segundo, d=peso, v=velocidad, z=[zoom,x,y], mudo)], rotulo=[líneas], alto)], musica=dict(id,desde,vol))
 Todo se calcula desde el plan: si cambia la voz, el guion o la canción, los cortes se vuelven a repartir solos.
 """
+import functools
 import json
 import re
 import shutil
@@ -208,14 +209,15 @@ def tiempos(plan, largos, voces, golpes=None):
     salen, partes, t = [], [], 0
     cerca = lambda s, menos, mas: next((g for _, g in sorted((abs(g - s), g) for g in golpes if s - menos <= g <= s + mas)), None) if golpes is not None and len(golpes) else None
     for i, p in enumerate(plan["partes"]):
-        habla = voces.get(i) or 0
-        dura = habla + .22 if habla else max(float(p.get("min", 0)), len(limpio(p.get("guion", "")).split()) / VOZ_POR_SEGUNDO + .3 if p.get("guion") else sum(c["d"] for c in p["cortes"]))
-        g = cerca(t / FPS + dura, 0 if habla else .25, .35)      # la parte termina en un golpe, sin pisar la voz
+        habla, fijo = voces.get(i) or 0, all(c.get("fijo") for c in p["cortes"])      # fijo: lo ajustó la persona en la línea del tiempo
+        suelta = fijo and not habla and not graba(p)
+        dura = habla + .22 if habla else sum(c["d"] for c in p["cortes"]) if suelta else max(float(p.get("min", 0)), len(limpio(p.get("guion", "")).split()) / VOZ_POR_SEGUNDO + .3 if p.get("guion") else sum(c["d"] for c in p["cortes"]))
+        g = None if suelta else cerca(t / FPS + dura, 0 if habla else .25, .35)      # la parte termina en un golpe, sin pisar la voz
         n = max(12, round((g - t / FPS if g else dura) * FPS))
         pesos = np.array([max(.1, float(c.get("d", 1))) for c in p["cortes"]])
         bordes = [t + round(x * n) for x in np.r_[0, np.cumsum(pesos) / pesos.sum()]]
         for k in range(1, len(bordes) - 1):
-            g = cerca(bordes[k] / FPS, .22, .22)
+            g = None if fijo else cerca(bordes[k] / FPS, .22, .22)
             if g and bordes[k - 1] + 10 <= round(g * FPS) <= bordes[k + 1] - 10:
                 bordes[k] = round(g * FPS)
         for c, a, b in zip(p["cortes"], bordes, bordes[1:]):
@@ -235,19 +237,20 @@ def sin_repetir(cortes, largos, igual=None, sirve=lambda s, a, b: True):
     """Ningún pedazo de un clip se ve dos veces. igual: {sha: clave}, para el mismo video guardado en dos calidades."""
     igual, usado, M = igual or {}, {}, .08
     clave = lambda q: igual.get(q["c"]["s"], q["c"]["s"])
+    quieto = lambda q: q["c"].get("sinc") or q["c"].get("fijo")
     dura = lambda q: q["n"] / FPS * q["v"]
     pisa = lambda k, a, b: any(min(b, y) - max(a, x) > .04 for x, y in usado.get(k, []))
-    for q in cortes:      # donde se ve hablar no se puede mover
-        if q["c"].get("sinc"):
+    for q in cortes:      # donde se ve hablar, o lo que eligió la persona, no se mueve
+        if quieto(q):
             usado.setdefault(clave(q), []).append((q["ini"], q["ini"] + dura(q)))
     i = 0
     while i < len(cortes):
         q, k = cortes[i], clave(cortes[i])
-        if q["c"].get("sinc"):
+        if quieto(q):
             i += 1
             continue
         j = i + 1      # seguidos del mismo clip, y pegados: es una sola toma que continúa
-        while j < len(cortes) and clave(cortes[j]) == k and not cortes[j]["c"].get("sinc") and cortes[j - 1]["ini"] - .5 < cortes[j]["ini"] < cortes[j - 1]["ini"] + dura(cortes[j - 1]) + .4:
+        while j < len(cortes) and clave(cortes[j]) == k and not quieto(cortes[j]) and cortes[j - 1]["ini"] - .5 < cortes[j]["ini"] < cortes[j - 1]["ini"] + dura(cortes[j - 1]) + .4:
             j += 1
         grupo = cortes[i:j]
         total, largo = sum(dura(g) for g in grupo), largos[q["c"]["s"]] - .05
@@ -271,7 +274,7 @@ def sin_repetir(cortes, largos, igual=None, sirve=lambda s, a, b: True):
             nuevo = next((h for h in libres if sirve(q["c"]["s"], h, h + total)), None)
             if nuevo is None:      # no queda nada sin usar: la toma de al lado dura más
                 for lado in (i - 1, j):
-                    if 0 <= lado < len(cortes) and cortes[lado]["parte"] == q["parte"] and not cortes[lado]["c"].get("sinc") and clave(cortes[lado]) != k:
+                    if 0 <= lado < len(cortes) and cortes[lado]["parte"] == q["parte"] and not quieto(cortes[lado]) and clave(cortes[lado]) != k:
                         o = cortes[lado]
                         n = sum(g["n"] for g in grupo)
                         fin = o["ini"] + (o["n"] + n) / FPS * o["v"]
@@ -298,6 +301,7 @@ def sin_repetir(cortes, largos, igual=None, sirve=lambda s, a, b: True):
     return cortes
 
 
+@functools.lru_cache(8192)      # el clip nunca cambia: abrir la línea del tiempo no lo mira todo otra vez
 def _se_ve(ruta, a, b):
     """Que en ese pedazo haya imagen: ni negro ni tapado."""
     for t in np.linspace(a + .1, max(a + .1, b - .1), max(3, int((b - a) / .6) + 1)):

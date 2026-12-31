@@ -367,6 +367,14 @@ def _como_va(ex):
     return " [La persona eligió la voz así, respétalo: " + "; ".join(f"parte {i + 1} " + dict(off="voz en off", nada="sin voz", clip="lo que se dice en el clip: «" + montaje.limpio(q["guion"])[:120] + "»")[q.get("voz", "off")] for i, q in enumerate(ps)) + "]"
 
 
+def _cortes_suyos(ex):
+    """Lo que ajustó en la línea del tiempo, para que otra versión no lo pierda."""
+    if not ex.get("cortes_antes"):
+        return ""
+    return " [La persona ajustó los cortes en la línea del tiempo. Consérvalos salvo que pida lo contrario: " + "; ".join(
+        f"parte {i + 1} " + ", ".join(f"{c['s'][:10]} desde {c['a']:.1f} dura {c['d']:.1f}" for c in q["cortes"]) for i, q in enumerate(ex["plan"]["partes"]))[:2500] + "]"
+
+
 def _oir(cuenta, post, plan):
     """Los textos del borrador se cambian por lo que se dijo. Si no se puede escuchar, queda el borrador."""
     pid = post["id"]
@@ -428,6 +436,8 @@ def renderizar(cuenta, post, destino):
     _oir(cuenta, post, plan)
     x = montaje.armar(cuenta, pid, plan, destino, ex.get("alta"))
     x["version"] = post["version"]
+    from . import linea      # aquí para no cruzar las importaciones
+    linea.anotar(cuenta, pid, plan, x)
     info |= dict(dura=round(x["total"] / montaje.FPS, 1), cortes=len(x["cortes"]), empieza=round(x["empieza"], 1), voces=[round(x["voces"].get(i, 0), 1) for i in range(len(plan["partes"]))],
                  lineas=montaje.lineas(plan, x["partes"]), desde=[round(q["desde"] / montaje.FPS, 2) for q in x["partes"]], largo=[round(q["n"] / montaje.FPS, 2) for q in x["partes"]], paquete=False)
     tapa = casa / f"tapa{post['version']}.jpg"
@@ -510,7 +520,7 @@ def _usuarios(xs, tope):
     return salen
 
 
-SUYAS = ("fuente", "va", "elegir", "pedir", "guion", "cancion", "rearmar", "iterar", "textos")
+SUYAS = ("fuente", "va", "elegir", "pedir", "guion", "cancion", "rearmar", "iterar", "textos", "cortes")
 
 
 def _en_guion(parte, antes, t, salta):
@@ -603,13 +613,17 @@ def accion(cuenta, con, p, que, d, persona):
         rehacer = True
     elif que == "fuente":
         fuente(cuenta, ex, d)
+    elif que == "cortes":
+        from . import linea      # aquí para no cruzar las importaciones
+        linea.guardar(cuenta, con, p, ex, d)
+        rehacer = True
     elif que == "rearmar":
         rehacer = True
     else:
         texto = str(d.get("texto", "")).strip()[:1000]
         if len(texto) < 3:
             raise ValueError("Cuenta qué cambiarías")
-        ex["pedidos"] = [*ex.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time(), id=buzon.dejar(persona, cuenta.id, "cambio", f"Propuesta \"{ex['titulo']}\" ({ex['nombre']}, entrega {ex['entrega']}): {texto}{_como_va(ex)}", "Revisar"))][-20:]
+        ex["pedidos"] = [*ex.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time(), id=buzon.dejar(persona, cuenta.id, "cambio", f"Propuesta \"{ex['titulo']}\" ({ex['nombre']}, entrega {ex['entrega']}): {texto}{_como_va(ex)}{_cortes_suyos(ex)}", "Revisar"))][-20:]
     if rehacer:
         ex.pop("final", None)
         ex.pop("voz_cambio", None)

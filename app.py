@@ -16,7 +16,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, corrige, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, captions, carpetas, corrige, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, variar, version, video
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -1149,6 +1149,24 @@ def ensayar_subida(c, pid):
               hay(tailscale.enlace_publico(), "El enlace por donde Instagram recoge el video está activo", "Falta activar el enlace de publicación en Ajustes")]
     return jsonify(turno=turno, auto=bool(instagram.ajustes(real)["auto"]), usuario=usuario or "", caption=texto, revisa=revisa, final=bool(ex.get("final")),
                    etiquetas=ex.get("etiquetas") or [], colab=ex.get("colab") or [])
+
+
+@app.get("/api/<c>/posts/<int:pid>/linea")
+def ver_linea(c, pid):
+    return jsonify(linea.ver(cuenta_de(c), pid))
+
+
+@app.get("/api/<c>/posts/<int:pid>/linea/<sha>.jpg")
+def cuadro_linea(c, pid, sha):
+    r = linea.cuadro(cuenta_de(c), pid, sha, request.args.get("t", 0., float), request.args.get("z", ""))
+    return send_from_directory(r.parent, r.name, max_age=86400)
+
+
+@app.get("/api/<c>/posts/<int:pid>/linea/<sha>.mp4")
+def tramo_linea(c, pid, sha):
+    q = request.args
+    r = linea.tramo(cuenta_de(c), pid, sha, q.get("a", 0., float), q.get("d", 2., float), q.get("v", 1., float), q.get("z", ""))
+    return send_from_directory(r.parent, r.name, max_age=3600)
 
 
 def _zip_capcut(cuenta, pid):
