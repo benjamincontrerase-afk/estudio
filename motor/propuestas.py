@@ -59,7 +59,7 @@ def _plan(x):
 
 def recibir(cuenta):
     base = cuenta.dir / "propuestas"
-    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json"), *base.glob("*/propuesta_72.json"), *base.glob("*/propuesta_81.json"), *base.glob("*/propuesta_88.json")]:      # las que una versión anterior no sabría leer
+    for r in [*base.glob("*/propuesta_35.json"), *base.glob("*/propuesta_54.json"), *base.glob("*/propuesta_66.json"), *base.glob("*/propuesta_67.json"), *base.glob("*/propuesta_72.json"), *base.glob("*/propuesta_81.json"), *base.glob("*/propuesta_88.json"), *base.glob("*/propuesta_90.json")]:      # las que una versión anterior no sabría leer
         r.replace(r.with_name("propuesta.json"))
     buzon.desde_claude(cuenta)
     if not base.is_dir():
@@ -77,6 +77,18 @@ def recibir(cuenta):
                         cual = x["cambios"].get((q.get("externa") or q.get("pensado") or {}).get("nombre"))
                         if cual and p["caption"].strip() == cual[0].strip():
                             con.execute("UPDATE posts SET caption=? WHERE id=?", (_t(dict(c=cual[1]), "c", 2200), p["id"]))
+                ficha.replace(d / "recibida.json")
+                continue
+            if x.get("formato") == "quitar":      # lo que la persona pidió borrar, y los avisos que ya respondió. Los originales no se tocan
+                with cuenta.db() as con:
+                    for p in con.execute("SELECT id,receta FROM posts WHERE estado='propuesto'").fetchall():
+                        q = json.loads(p["receta"] or "{}")
+                        w = q.get("externa") or q.get("pensado") or {}
+                        if w.get("nombre") in x.get("propuestas", []):
+                            carpetas.deshacer(cuenta, con, [p["id"]])
+                        elif w.get("nombre") in x.get("resuelto", []):
+                            w["falta"] = ""
+                            con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(q), p["id"]))
                 ficha.replace(d / "recibida.json")
                 continue
             if x.get("formato") in ("carrusel", "historia"):
