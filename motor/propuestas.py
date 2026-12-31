@@ -94,41 +94,71 @@ def _ideas(cuenta):
     return sorted(xs, key=lambda x: (x[0]["vista"], x[0]["orden"]))
 
 
-def cuantas(cuenta):
-    return max(0, min(20, int(instagram.ajustes(cuenta).get("propuestas", 3))))
+def _carpeta(con, x):
+    """La carpeta de una idea es donde están hoy sus clips."""
+    for s in [x["tapa"], *(c["s"] for q in x["ex"]["plan"]["partes"] for c in q["cortes"])]:
+        r = s and con.execute("SELECT carpeta FROM medios WHERE sha=?", (s,)).fetchone()
+        if r:
+            return r["carpeta"] or 0
+    return 0
+
+
+def cuantas(cuenta, k):
+    a = instagram.ajustes(cuenta)
+    return max(0, min(20, int((a.get("propuestas_en") or {}).get(str(k), a.get("propuestas", 3)))))
+
+
+def poner_cuantas(cuenta, k, n):
+    instagram.guardar_ajustes(cuenta, propuestas_en=(instagram.ajustes(cuenta).get("propuestas_en") or {}) | {str(int(k)): max(0, min(20, int(n)))})
 
 
 def reserva(cuenta):
-    xs = _ideas(cuenta)
+    """Por carpeta: cuántas quieres, cuántas hay a la vista y cuántas ideas esperan."""
+    d = {}
+    de = lambda k: d.setdefault(k, dict(nuevas=0, total=0, quiere=cuantas(cuenta, k), hay=0))
     with cuenta.db() as con:
-        hay = con.execute("SELECT count(*) FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%'").fetchone()[0]
-    return dict(nuevas=sum(not x["vista"] for x, _ in xs), total=len(xs), quiere=cuantas(cuenta), hay=hay)
+        for r in con.execute("SELECT coalesce(carpeta,0) k, count(*) n FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%' GROUP BY 1").fetchall():
+            de(r["k"])["hay"] = r["n"]
+        for x, _ in _ideas(cuenta):
+            q = de(_carpeta(con, x))
+            q["total"] += 1
+            q["nuevas"] += not x["vista"]
+    return d
 
 
 def completar(cuenta):
-    """Mantiene a la vista las que pediste: saca ideas nuevas de la reserva, o guarda las que sobran si nadie las tocó."""
-    n = cuantas(cuenta)
+    """En cada carpeta mantiene a la vista las que pediste: saca ideas de la reserva, o guarda las que sobran si nadie las tocó."""
     with cuenta.db() as con:
-        ps = [(p, externa(p)) for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%' ORDER BY id DESC").fetchall()]
-        sobra = len(ps) - n
-        for p, e in ps:
-            if sobra <= 0:
-                break
-            if e.get("elegida") or e.get("final") or e.get("pedidos") or any(montaje.ruta_voz(cuenta, p["id"], i).is_file() for i in range(30)) or montaje.paso((cuenta.id, p["id"])):
-                continue
-            m = con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=?", (p["id"],)).fetchone()
-            _anota(cuenta, {k: v for k, v in e.items() if k not in ("info", "tapa")}, p["caption"], m and m["sha"], False, 0)
-            carpetas.deshacer(cuenta, con, [p["id"]])
-            sobra -= 1
-        for x, r in [q for q in _ideas(cuenta) if not q[0]["vista"]][:max(0, n - len(ps))]:
-            try:
-                montaje.preparar(cuenta, x["ex"]["plan"])
-                _cancion(cuenta, x["ex"], len(r.stem))      # tus canciones pudieron cambiar desde que se guardó
-                _poner(con, x["ex"], x["caption"], x["tapa"])
-            except (ValueError, KeyError) as e:
-                print(f"[{cuenta.id}] idea {r.stem}: {e}")
-                continue
-            r.unlink(missing_ok=True)
+        ps, ideas = {}, {}
+        for p in con.execute("SELECT * FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%' ORDER BY id DESC").fetchall():
+            ps.setdefault(p["carpeta"] or 0, []).append((p, externa(p)))
+        for x, r in _ideas(cuenta):
+            if not x["vista"]:
+                ideas.setdefault(_carpeta(con, x), []).append((x, r))
+        for k in {*ps, *ideas}:
+            _completar(cuenta, con, cuantas(cuenta, k), ps.get(k, []), ideas.get(k, []))
+
+
+def _completar(cuenta, con, n, ps, ideas):
+    sobra = len(ps) - n
+    for p, e in ps:
+        if sobra <= 0:
+            break
+        if e.get("elegida") or e.get("final") or e.get("pedidos") or any(montaje.ruta_voz(cuenta, p["id"], i).is_file() for i in range(30)) or montaje.paso((cuenta.id, p["id"])):
+            continue
+        m = con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=?", (p["id"],)).fetchone()
+        _anota(cuenta, {k: v for k, v in e.items() if k not in ("info", "tapa")}, p["caption"], m and m["sha"], False, 0)
+        carpetas.deshacer(cuenta, con, [p["id"]])
+        sobra -= 1
+    for x, r in ideas[:max(0, n - len(ps))]:
+        try:
+            montaje.preparar(cuenta, x["ex"]["plan"])
+            _cancion(cuenta, x["ex"], len(r.stem))      # tus canciones pudieron cambiar desde que se guardó
+            _poner(con, x["ex"], x["caption"], x["tapa"])
+        except (ValueError, KeyError) as e:
+            print(f"[{cuenta.id}] idea {r.stem}: {e}")
+            continue
+        r.unlink(missing_ok=True)
 
 
 def _poner(con, ex, caption, tapa):
@@ -159,12 +189,12 @@ def _reservar(cuenta, nombre, x):
 
 def _iterar(cuenta, con, p, ex, persona):
     """Cambia este video por otra idea. El que se va queda guardado, con su voz."""
-    xs = _ideas(cuenta)
+    xs = [q for q in _ideas(cuenta) if _carpeta(con, q[0]) == (p["carpeta"] or 0)]      # siempre del mismo tema
     pide = "Se están acabando las ideas de Itera: hacen falta videos nuevos."
     if sum(not x["vista"] for x, _ in xs) <= 1 and not any(m["texto"] == pide and m["estado"] == "nuevo" and m["cuenta"] == cuenta.id for m in buzon.leer()):
         buzon.dejar(persona, cuenta.id, "idea", pide, "Revisar")
     if not xs:
-        raise ValueError("No quedan ideas guardadas. Dejé el pedido en el buzón")
+        raise ValueError("No quedan ideas guardadas en esta carpeta. Dejé el pedido en el buzón")
     x, r = xs[0]
     montaje.preparar(cuenta, x["ex"]["plan"])
     base, pid = r.parent, p["id"]

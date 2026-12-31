@@ -706,7 +706,8 @@ def seguir_sin_ejemplos(c):
 
 @app.post("/api/<c>/vaciar")
 def vaciar_revisar(c):
-    instagram.guardar_ajustes(cuenta_de(c), propuestas=0)      # si no, volverían a salir de las ideas guardadas
+    for k in propuestas.reserva(cuenta_de(c)):      # si no, volverían a salir de las ideas guardadas
+        propuestas.poner_cuantas(cuenta_de(c), k, 0)
     return jsonify(n=carpetas.vaciar(cuenta_de(c)))
 
 
@@ -828,13 +829,14 @@ def aplicar_letras(c):
 @app.post("/api/<c>/cuantas")
 def cuantas_propuestas(c):
     d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
+    k = carpetas.ver(cuenta, int(d.get("carpeta", 0)))
     if d.get("pedir"):
-        r = propuestas.reserva(cuenta)
-        faltan = r["quiere"] - r["hay"] - r["nuevas"]
+        r = propuestas.reserva(cuenta).get(k["id"], {})
+        faltan = r.get("quiere", 0) - r.get("hay", 0) - r.get("nuevas", 0)
         if faltan > 0:
-            buzon.dejar(g.persona, cuenta.id, "idea", f"Quiero {r['quiere']} propuestas a la vez: faltan {faltan} ideas nuevas.", "Revisar")
+            buzon.dejar(g.persona, cuenta.id, "idea", f"Carpeta {k['nombre']}: quiero {r['quiere']} propuestas a la vez, faltan {faltan} ideas nuevas.", "Revisar")
     else:
-        instagram.guardar_ajustes(cuenta, propuestas=max(0, min(20, int(d.get("n", 3)))))
+        propuestas.poner_cuantas(cuenta, k["id"], d.get("n", 3))
     return jsonify(propuestas.reserva(cuenta))
 
 
@@ -889,10 +891,11 @@ def estado(c):
             " AND p.prueba IN ('MANUAL','SS_PERFORMANCE') AND p.publicado>? ORDER BY p.publicado DESC", (time.time() - 30 * 86400,))]
         cuentas_medios = {r[0]: r[1] for r in con.execute("SELECT estado, count(*) FROM medios GROUP BY estado")}
         publicados = con.execute("SELECT count(*) FROM posts WHERE estado='publicado'").fetchone()[0]
+        publicadas = {r[0]: r[1] for r in con.execute("SELECT coalesce(carpeta,0), count(*) FROM posts WHERE estado='publicado' GROUP BY 1")}
         semana = con.execute("SELECT count(*) FROM posts WHERE estado='publicado' AND publicado>?",
                              (time.time() - 7 * 86400,)).fetchone()[0]
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
-                   publicados=publicados, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
+                   publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
                    variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), en_prueba=en_prueba, creando=editor.avance(cuenta), reserva=propuestas.reserva(cuenta), buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    ia=captions.disponible(), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
