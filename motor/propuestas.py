@@ -602,6 +602,10 @@ def accion(cuenta, con, p, que, d, persona):
         ex["etiquetas"], ex["colab"] = _usuarios(d.get("etiquetas"), 20), _usuarios(d.get("colab"), 3)
         con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
         return True
+    if que == "musica_ok":      # sale sin música, o ya la tiene
+        ex["espera_musica"] = d.get("si") is False
+        con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
+        return True
     if que not in SUYAS:
         return False
     if p["estado"] != "propuesto":
@@ -636,6 +640,8 @@ def accion(cuenta, con, p, que, d, persona):
             corrige.de_estudio(cuenta, p["id"], ex)
         ex["elegida"] = ex["alta"] = d.get("si") is not False
         ex["gusta"], ex["agendar"] = True, d.get("agendar") is True
+        if estilo_capcut.sigue(cuenta):      # la música la pone la persona en CapCut: mientras no llegue, no se publica solo
+            ex["espera_musica"] = ex["elegida"] and not ex["plan"].get("musica")
         rehacer = True
     elif que == "guion":
         n = int(d.get("n", -1))
@@ -715,7 +721,9 @@ def final(cuenta, pid, archivo, con_ig=False):
     if not 3 <= d["segundos"] <= 900:
         raise ValueError("Un reel dura entre 3 segundos y 15 minutos")
     with cuenta.db() as con:
-        p = _abierta(cuenta, con, pid)
+        p = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+        if not p or not externa(p) or p["estado"] not in ("propuesto", "aprobado", "listo") or p["pedido"]:      # también sirve si ya tiene fecha
+            raise ValueError("Ese video ya no se puede cambiar")
         n = p["version"] + 1
     casa = cuenta.listos / str(pid)
     (casa / str(n)).mkdir(parents=True, exist_ok=True)
@@ -724,6 +732,7 @@ def final(cuenta, pid, archivo, con_ig=False):
     with cuenta.db() as con:
         r = json.loads(p["receta"])
         ex = r["externa"]
+        ex.pop("espera_musica", None)
         ex.update(final=True, final_ig=con_ig and bool(ex["plan"].get("musica", {}).get("ig")), alta=True, elegida=True, tapa=f"tapa{n}.jpg")
         ex["info"] = dict(ex.get("info", {}), dura=round(d["segundos"], 1), parecidos=previsto.parecidos(cuenta, d["segundos"], True, 2))
         con.execute("UPDATE posts SET receta=?, version=?, render='listo' WHERE id=?", (json.dumps(r), n, pid))

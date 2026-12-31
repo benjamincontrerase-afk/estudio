@@ -1295,6 +1295,26 @@ def a_la_nube(c, pid):
     return jsonify(ok=True)
 
 
+@app.post("/api/<c>/posts/<int:pid>/abrir_capcut")
+def abrir_en_este_pc(c, pid):
+    """Desde el navegador de este mismo PC: el proyecto queda en CapCut y CapCut se abre."""
+    cuenta = cuenta_de(c)
+    with cuenta.db() as con:
+        p = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+    ex = propuestas.externa(p) if p else None
+    if not ex:
+        raise KeyError(pid)
+    n = ex.get("nube") or {}
+    nombre, listo = capcut_pc.abrir_aqui(_zip_capcut(cuenta, pid), ex["capcut"], n.get("nombre", "") if n.get("version") == p["version"] else "")
+    with cuenta.db() as con:      # la misma copia sube sola a la nube: no hace falta mandar otra
+        r = json.loads(con.execute("SELECT receta FROM posts WHERE id=?", (pid,)).fetchone()[0])
+        v = r["externa"].get("nube") or {}
+        if v.get("nombre") != nombre or v.get("version") != p["version"]:
+            r["externa"]["nube"] = dict(paso="subiendo" if listo else "copiado", version=p["version"], pide=ex["capcut"], fecha=time.time(), nombre=nombre, abierto=time.time())
+            con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), pid))
+    return jsonify(nombre=nombre, abierto=listo)
+
+
 def _zip_capcut(cuenta, pid):
     r = cuenta.listos / str(pid) / "capcut.zip"
     if not r.is_file():

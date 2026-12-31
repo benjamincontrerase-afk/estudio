@@ -103,7 +103,26 @@ def _editando(casa):
     return any(casa.glob("*/.locked"))
 
 
-def _abrir():
+def _lanza(visible=False):
+    s = subprocess.STARTUPINFO()
+    s.dwFlags, s.wShowWindow = subprocess.STARTF_USESHOWWINDOW, 1 if visible else 7      # 7: minimizado, sin quitarle la pantalla a nadie
+    subprocess.Popen([str(_base() / "Apps" / "CapCut.exe")], startupinfo=s, creationflags=subprocess.DETACHED_PROCESS, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def abrir_aqui(paquete, nombre, ya=""):
+    """Para quien está sentado en este PC: deja el proyecto primero en la lista y trae CapCut al frente. (nombre, si se pudo abrir)"""
+    casa = carpeta()
+    if not casa:
+        raise ValueError("CapCut no está instalado en el PC")
+    if ya and (casa / ya).is_dir():
+        _lanza(True)
+        return ya, True
+    nombre = llevar(paquete, nombre)
+    _ultima[0] = time.time()
+    return nombre, _abrir(True)
+
+
+def _abrir(visible=False):
     """CapCut solo ve los proyectos nuevos al partir. Nunca se cierra a la fuerza ni con un proyecto abierto. True si quedó abierto con lo nuevo."""
     if _editando(carpeta()):
         return False
@@ -116,9 +135,7 @@ def _abrir():
         else:
             return False
         time.sleep(3)
-    s = subprocess.STARTUPINFO()
-    s.dwFlags, s.wShowWindow = subprocess.STARTF_USESHOWWINDOW, 7      # minimizado, sin quitarle la pantalla a nadie
-    subprocess.Popen([str(_base() / "Apps" / "CapCut.exe")], startupinfo=s, creationflags=subprocess.DETACHED_PROCESS, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _lanza(visible)
     return True
 
 
