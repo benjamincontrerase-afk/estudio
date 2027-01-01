@@ -14,6 +14,9 @@ Antes de preguntar dónde sale algo, búscalo en los `tramos` del catálogo.
 ### Catálogo por tramos
 Cada video del catálogo lleva además `"tramos":[[desde,hasta,"qué se ve"]]`, en segundos. Di quién sale, qué hace y qué objetos hay, aunque sean chicos: por eso se busca después. Un clip de más de 24 segundos viene en varias filas con el mismo número. Si no reconoces a la persona, descríbela, no adivines. Las hojas de `mirar` traen también videos que ya estaban sin tramos: completa su ficha, sin borrar lo demás. Los videos exportados pueden traer pedazos de otro clip: si dos muestran lo mismo, dilo en `que`.
 
+### Datos y contexto
+Un pedido que dice «Dato que faltaba» o «Contexto» no pide rehacer el video: usa esa información para mejorar el `caption`, el `titulo` y los textos de las partes que no tienen voz grabada. No cambies el `guion` de las demás, ni los cortes, ni el orden. Si con eso no hay nada que mejorar, márcalo `listo` y sigue. Varios de la misma propuesta se resuelven en una sola entrega. En unas fotos, repite las mismas `medios` y agrega `"caption_nuevo":true` solo si cambiaste el caption.
+
 ### Historias
 `claude/historias.json` dice cuántas series hay por decidir, cuáles ya se hicieron y qué hay publicado en el perfil (con su `ig`). Una serie va en `propuestas/<nombre>/propuesta.json`:
 ```json

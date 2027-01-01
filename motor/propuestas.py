@@ -413,7 +413,7 @@ def _guardar(cuenta, nombre, x):
             if e.get("voz_ok") and all(montaje.ruta_voz(cuenta, pid, i).is_file() for i, q in enumerate(plan["partes"]) if montaje.graba(q)):
                 ex["voz_ok"] = True
             con.execute("UPDATE posts SET gancho=?, caption=? WHERE id=?", (ex["titulo"], _caption_suyo(cuenta, nombre, x, p, e), pid))
-            ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab") if e.get(k) and not (k == "gusta" and x.get("revisar") is True)}      # si cambió mucho, se vuelve a decidir
+            ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab", "contexto") if e.get(k) and not (k == "gusta" and x.get("revisar") is True)}      # si cambió mucho, se vuelve a decidir
         else:
             pid, n = _poner(con, ex, _t(x, "caption", 2200), x.get("tapa")), 0
         ex["caption_base"] = _t(x, "caption", 2200)
@@ -775,10 +775,35 @@ def _leida(cuenta, pid, cuales):
         con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), pid))
 
 
+def _contar(cuenta, con, p, r, d, persona):
+    """Un dato que faltaba, o contexto de lo que se ve. Le llega a Claude sin mover la propuesta de donde está ni tocar la voz."""
+    w, que, texto = r.get("externa") or r.get("pensado"), d.get("que"), re.sub(r"[ \t]+", " ", str(d.get("texto") or "")).strip()[:1000]
+    if not w or p["estado"] not in ("propuesto", "aprobado") or p["formato"] == "historia":
+        raise ValueError("Esa propuesta ya no está")
+    if que not in ("falta", "contexto"):
+        raise KeyError(que)
+    if que == "falta":
+        pregunta, w["falta"] = w.get("falta", ""), ""
+    if texto:
+        if que == "contexto":
+            w["contexto"] = texto
+        que_es = f"Dato que faltaba. Preguntaste: «{pregunta}». Respuesta: " if que == "falta" else "Contexto: "
+        clase = "Propuesta" if r.get("externa") else "Fotos"
+        nota = f" ({w['nombre']}, entrega {w['entrega']})" if r.get("externa") else f" ({w['nombre']})"
+        id_ = buzon.dejar(persona, cuenta.id, "cambio", f"{clase} \"{w['titulo']}\"{nota}: {que_es}{texto}", "Revisar")
+        w["pedidos"] = [*w.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time(), id=id_, suave=True)][-20:]
+    elif que == "contexto":
+        raise ValueError("Escribe algo, o salta esta")
+    con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
+    return True
+
+
 def accion(cuenta, con, p, que, d, persona):
     """Lo que se puede hacer con una propuesta. Devuelve False si es una acción normal."""
     r = json.loads(p["receta"] or "{}")
     ex = r.get("externa")
+    if que == "contar":
+        return _contar(cuenta, con, p, r, d, persona)
     if not ex and que in ("pedir", "letreros") and r.get("pensado"):      # un carrusel o una foto que armó Claude
         if p["estado"] != "propuesto":
             raise ValueError("Esa propuesta ya no está")
