@@ -307,6 +307,64 @@ def dias_libres(cuenta, con, n, ahora=None):
     return res
 
 
+def _es_reel(f):
+    return f == "reel"
+
+
+def _pipeline(con):
+    """Reels que ya van en camino: les dijiste Va y todavía les falta la voz, los textos o la música."""
+    n = 0
+    for (r,) in con.execute("SELECT receta FROM posts WHERE estado='propuesto' AND formato='reel' AND render<>'error'").fetchall():
+        ex = json.loads(r or "{}").get("externa") or {}
+        n += bool(ex.get("gusta") and not ex.get("elegida") and not ex.get("demo"))
+    return n
+
+
+def repartir(cuenta, con, ps, ahora=None):
+    """(orden, turnos, reservados): cada día lleva lo que le toca según tu semana. Si toca reel y vienen en camino, ese día se les guarda."""
+    s, ps = semanal(cuenta), ordenar(ps)
+    r, todo = s["reel"], s["reel"] + s["carrusel"]
+    listos = {True: [p for p in ps if p["formato"] == "reel"], False: [p for p in ps if p["formato"] != "reel"]}
+    vienen = _pipeline(con) if r and s["carrusel"] else 0
+    desde = (ahora or time.time()) - 6 * 86400
+    hay = [(t, _es_reel(f)) for t, f in con.execute("SELECT coalesce(programado,publicado),formato FROM posts WHERE estado IN ('aprobado','listo','publicando','publicado')"
+                                                   " AND formato<>'historia' AND coalesce(programado,publicado)>?", (desde,))]
+    orden, turnos, reservados = [], [], []
+    for t in dias_libres(cuenta, con, len(ps) + vienen, ahora):
+        if not listos[True] and not listos[False]:
+            break
+        antes = [x for u, x in hay if u < t]
+        toca = bool(r) and sum(antes) * todo < r * (len(antes) + 1)
+        if toca and not listos[True] and vienen and listos[False] and t > (ahora or time.time()) + 2 * 86400 and not (reservados and (not turnos or reservados[-1] > turnos[-1])):      # un reel no alcanza a estar hoy ni mañana, y nunca dos días guardados seguidos
+            vienen -= 1
+            reservados.append(t)
+            hay.append((t, True))
+            continue
+        p = (listos[toca] or listos[not toca]).pop(0)
+        orden.append(p)
+        turnos.append(t)
+        hay.append((t, _es_reel(p["formato"])))
+    return orden, turnos, reservados
+
+
+def rellenar(cuenta, ahora=None):
+    """Un día guardado para un reel que no llegó: la última foto de la agenda se adelanta, 3 horas antes."""
+    ahora, x = ahora or time.time(), instagram.ajustes(cuenta)
+    rs = x.get("reservados") or []
+    if not rs or min(rs) > ahora + 3 * 3600:
+        return
+    toca = [t for t in rs if t <= ahora + 3 * 3600]
+    with cuenta.db() as con:
+        for t in toca:
+            dia = datetime.fromtimestamp(t).date()
+            ocupado = any(datetime.fromtimestamp(u).date() == dia for (u,) in con.execute("SELECT coalesce(programado,publicado) FROM posts WHERE estado IN ('aprobado','listo','publicando','publicado')"
+                                                                                       " AND formato<>'historia' AND coalesce(programado,publicado) IS NOT NULL"))
+            p = con.execute("SELECT id FROM posts WHERE estado='aprobado' AND formato='carrusel' AND pedido=0 AND programado>? ORDER BY programado DESC LIMIT 1", (t + 86400,)).fetchone()
+            if t > ahora and not ocupado and p:      # si el PC estaba apagado a esa hora, no se publica a deshora
+                con.execute("UPDATE posts SET programado=? WHERE id=?", (t, p["id"]))
+    instagram.guardar_ajustes(cuenta, reservados=[t for t in rs if t not in toca])
+
+
 def siguiente_turno(cuenta, con, formato, ahora=None):
     ahora = datetime.fromtimestamp(ahora or time.time())
     if formato != "historia" and estilo_capcut.sigue(cuenta):      # quien solo sube y decide: una publicación al día, a su mejor hora

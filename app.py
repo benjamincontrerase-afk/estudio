@@ -66,6 +66,7 @@ def ciclo_prueba(cuenta):
     propuestas.traer_demo(cuenta, prueba.original(cuenta))
     propuestas.completar(cuenta)
     llenas = editar_pendientes(cuenta)
+    propuestas.proyectos(cuenta)
     prueba.publicar(cuenta)
     return llenas
 
@@ -104,7 +105,9 @@ def ciclo(cuenta):
     propuestas.completar(cuenta)
     llenas = editar_pendientes(cuenta)
     llenas = propuestas.dar_sonido(cuenta) or llenas
+    agenda.rellenar(cuenta)
     agenda.vencidos(cuenta)
+    propuestas.proyectos(cuenta)
     subidas.limpiar(cuenta)
     espacio.limpiar(cuenta)
     instagram.renovar(cuenta)
@@ -170,7 +173,7 @@ def actualizar_sola():
     try:
         if os.environ.get("ESTUDIO_LANZADOR") != "1" or not (numero := version.por_instalar()):
             return
-        quieta = lambda: time.time() - max(USO[0], *ULTIMA_SUBIDA.values(), 0) > 60 and not albumes.ACTIVO \
+        quieta = lambda: time.time() - max(USO[0], *ULTIMA_SUBIDA.values(), 0) > 60 and not albumes.ACTIVO and not propuestas.armando_proyecto() \
             and not any(publicando(c) or ingesta.en_cola(c) for c in map(base.Cuenta, base.ids()))
         if not quieta():
             return
@@ -1057,7 +1060,7 @@ def ver_post(cuenta, con, p):
     d["opciones"], d["receta"], d["previsto"] = json.loads(p["opciones"]), json.loads(p["receta"] or "{}"), json.loads(p["previsto"] or "null")
     fila = con.execute("SELECT nombre FROM carpetas WHERE id=?", (p["carpeta"],)).fetchone()
     d["proyecto"] = fila[0] if fila else ""
-    d["paso"] = montaje.paso((cuenta.id, p["id"]))
+    d["paso"], d["paso_cc"] = montaje.paso((cuenta.id, p["id"])), montaje.paso((cuenta.id, p["id"], "cc"))
     if d["receta"].get("externa"):
         d["voces"] = [montaje.ruta_voz(cuenta, p["id"], i).stat().st_mtime if montaje.ruta_voz(cuenta, p["id"], i).is_file() else 0 for i in range(len(d["receta"]["externa"].get("plan", {}).get("partes", [])))]
         shas = {c["s"] for q in d["receta"]["externa"].get("plan", {}).get("partes", []) for c in q.get("cortes_off") or q["cortes"]}
@@ -1113,7 +1116,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), simple=bool(estilo_capcut.sigue(cuenta)), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), nube=bool(capcut_pc.carpeta()) and not prueba.es(cuenta.id), pedidos=buzon.estados(cuenta), preguntas=buzon.preguntas(cuenta), oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), simple=bool(estilo_capcut.sigue(cuenta)), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), nube=bool(capcut_pc.carpeta()) and not prueba.es(cuenta.id), pedidos=buzon.estados(cuenta), preguntas=buzon.preguntas(cuenta), reservados=[t for t in instagram.ajustes(cuenta).get("reservados") or [] if t > time.time()], oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    prueba=prueba.es(cuenta.id), ia=captions.disponible() and not prueba.es(cuenta.id), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"], tiktok=para_tiktok(cuenta),
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -1226,18 +1229,21 @@ def ver_agenda_propuesta(c):
     """Lo elegido, en el orden y los días que conviene. No agenda nada."""
     cuenta = cuenta_de(c)
     with cuenta.db() as con:
-        ps = agenda.ordenar(agenda.elegidas(con))
-        return jsonify(ids=[p["id"] for p in ps], turnos=agenda.dias_libres(cuenta, con, len(ps)) if ps else [])
+        ps, turnos, reservados = agenda.repartir(cuenta, con, agenda.elegidas(con))
+        return jsonify(ids=[p["id"] for p in ps], turnos=turnos, reservados=reservados)
 
 
 @app.post("/api/<c>/agenda/propuesta")
 def aceptar_agenda(c):
-    cuenta, ids = cuenta_de(c), [int(x) for x in (request.get_json() or {}).get("ids", [])]
+    cuenta, d = cuenta_de(c), request.get_json() or {}
+    ids, turnos, reservados = [int(x) for x in d.get("ids", [])], [float(x) for x in d.get("turnos", [])], [float(x) for x in d.get("reservados", [])]
     with cuenta.db() as con:
         ps = {p["id"]: p for p in agenda.elegidas(con)}
         if not ids or len(set(ids)) != len(ids) or any(i not in ps for i in ids):
             raise ValueError("Algo cambió mientras mirabas. Vuelve a abrir la agenda")
-        turnos, espera = agenda.dias_libres(cuenta, con, len(ids)), 0
+        espera, libres = 0, set(agenda.dias_libres(cuenta, con, 400))      # los días que se vieron en pantalla, si siguen libres
+        if len(turnos) != len(ids) or len({*turnos, *reservados}) != len(turnos) + len(reservados) or not {*turnos, *reservados} <= libres:
+            raise ValueError("Algo cambió mientras mirabas. Vuelve a abrir la agenda")
         for i, t in zip(ids, turnos):
             p, ex = ps[i], propuestas.externa(ps[i])
             if p["render"] == "listo" and (not ex or ex.get("alta")):
@@ -1249,6 +1255,7 @@ def aceptar_agenda(c):
                 espera += 1
             else:
                 raise ValueError("Una de las fotos todavía se está preparando. Prueba en un minuto")
+    instagram.guardar_ajustes(cuenta, reservados=reservados)
     DESPERTAR.set()
     return jsonify(n=len(ids), espera=espera)
 

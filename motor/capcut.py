@@ -75,9 +75,9 @@ def _como_titulo(e, texto):
     return m
 
 
-def armar(cuenta, pid, plan, x, nombre, destino):
+def armar(cuenta, pid, plan, x, nombre, destino, clave=None):
     """x: lo que devolvió montaje.armar. Escribe destino (zip) con la carpeta del proyecto adentro."""
-    M = estilo_capcut.molde(cuenta)
+    M, clave = estilo_capcut.molde(cuenta), clave or (cuenta.id, pid)
     d = json.loads((M / "draft_info.json").read_text("utf-8"))
     meta = json.loads((M / "draft_meta_info.json").read_text("utf-8"))
     S, T, N = copy.deepcopy(d["materials"]), copy.deepcopy(d["tracks"]), {k: [] for k in d["materials"]}
@@ -121,7 +121,7 @@ def armar(cuenta, pid, plan, x, nombre, destino):
             nombres = {r[0]: r[1] for r in con.execute(f"SELECT sha,nombre FROM medios WHERE sha IN ({','.join('?' * len(usos))})", list(usos))}
         clips, usados = {}, set()
         for i, (s, (a, b)) in enumerate(usos.items()):
-            montaje.avanza((cuenta.id, pid), f"Proyecto de CapCut: clip {i + 1} de {len(usos)}", i, len(usos))
+            montaje.avanza(clave, f"Proyecto de CapCut: clip {i + 1} de {len(usos)}", i, len(usos))
             a, b = max(0, a - 2), min(x["datos"][s]["segundos"], b + 2)
             f = re.sub(r"[^\w-]+", "_", (nombres.get(s) or "clip").rsplit(".", 1)[0])[:40] or "clip"
             f = f if f not in usados else f"{f}_{i}"
@@ -256,4 +256,4 @@ def armar(cuenta, pid, plan, x, nombre, destino):
         tmp.replace(destino)
     finally:
         shutil.rmtree(base, ignore_errors=True)
-        montaje.PASO.pop((cuenta.id, pid), None)
+        montaje.PASO.pop(clave, None)

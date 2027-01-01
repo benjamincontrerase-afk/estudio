@@ -635,12 +635,7 @@ def renderizar(cuenta, post, destino):
     _portada(cuenta, plan, ex["portada"] if isinstance(ex.get("portada"), dict) else info["tomas"][0], casa, tapa)
     if ex.get("alta"):
         (casa / "capcut.zip").unlink(missing_ok=True)
-        if capcut.hay_muestra(cuenta):
-            try:
-                capcut.armar(cuenta, pid, plan, x, ex["capcut"], casa / "capcut.zip")
-                info["paquete"] = True
-            except Exception as e:      # el video en alta vale igual sin el proyecto
-                print(f"[{cuenta.id}] CapCut {pid}: {type(e).__name__} {e}")
+        info["cc"] = "pendiente" if capcut.hay_muestra(cuenta) else ""      # se arma después, por detrás: el video en alta no lo espera
         if any(info["voces"]) and all(info["voces"][i] for i, q in enumerate(plan["partes"]) if q["guion"] and q.get("voz") != "nada"):
             info["parecidos"] = previsto.parecidos(cuenta, info["dura"], True, info["dura"] / max(1, info["cortes"]))
     with cuenta.db() as con:      # lo demás pudo cambiar mientras se armaba
@@ -649,10 +644,61 @@ def renderizar(cuenta, post, destino):
             r = json.loads(q["receta"])
             r["externa"]["info"], r["externa"]["tapa"] = info, tapa.name
             con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), pid))
+    if info.get("cc") and q["version"] == post["version"]:
+        _CC[cuenta.id, pid] = post["version"], plan, x
     for r in casa.glob("tapa*.jpg"):      # recién ahora nadie apunta a las anteriores
         if r != tapa and q["version"] == post["version"]:
             r.unlink(missing_ok=True)
     return ""
+
+
+# ---------- el proyecto de CapCut, por detrás ----------
+_CC, _CC_HILO = {}, [None]      # {(cuenta, post): (versión, plan, cortes)}: los cortes ya calculados
+
+
+def armando_proyecto():
+    return bool(_CC_HILO[0] and _CC_HILO[0].is_alive())
+
+
+def proyectos(cuenta):
+    """Arma de a uno los que faltan, en un hilo propio. Si la app se cerró a medias, sigue aquí."""
+    if armando_proyecto():
+        return
+    with cuenta.db() as con:
+        for p in con.execute("SELECT * FROM posts WHERE render='listo' AND estado IN ('propuesto','aprobado','listo') AND receta LIKE '%\"cc\": \"pendiente\"%' ORDER BY id").fetchall():
+            ex = externa(p)
+            if ex and ex.get("info", {}).get("cc") == "pendiente" and ex.get("alta") and not ex.get("final"):
+                _CC_HILO[0] = threading.Thread(target=_proyecto, args=(cuenta, dict(p), ex), daemon=True)
+                return _CC_HILO[0].start()
+
+
+def _proyecto(cuenta, p, ex):
+    pid, plan, casa, hecho = p["id"], ex["plan"], cuenta.listos / str(p["id"]), False
+    tmp = casa / f"proyecto{p['version']}.zip"
+    try:
+        guardado = _CC.pop((cuenta.id, pid), None)
+        if guardado and guardado[0] == p["version"]:
+            plan, x = guardado[1:]
+        else:
+            x = montaje.calcular(cuenta, pid, plan)
+            x["version"] = p["version"]
+        capcut.armar(cuenta, pid, plan, x, ex["capcut"], tmp, (cuenta.id, pid, "cc"))
+        hecho = True
+    except Exception as e:      # el video en alta vale igual sin el proyecto
+        print(f"[{cuenta.id}] CapCut {pid}: {type(e).__name__} {e}")
+    try:
+        with cuenta.db() as con:
+            q = con.execute("SELECT receta,version,render FROM posts WHERE id=?", (pid,)).fetchone()
+            if q and q["version"] == p["version"] and q["render"] == "listo":      # si cambió mientras tanto, este ya no sirve
+                if hecho:
+                    tmp.replace(casa / "capcut.zip")
+                r = json.loads(q["receta"])
+                r["externa"]["info"].update(cc="", paquete=hecho)
+                con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), pid))
+    except (OSError, KeyError, ValueError) as e:
+        print(f"[{cuenta.id}] CapCut {pid}: {type(e).__name__} {e}")
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 _PORTADA = threading.Lock()
