@@ -10,7 +10,7 @@ import unicodedata
 import urllib.request
 import zipfile
 
-from . import base, video
+from . import base, video, voz
 
 CASA = base.CUENTAS / "_oido"
 LANZAMIENTOS = "https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=10"
@@ -140,6 +140,30 @@ def palabras(wav, pista=""):
 
 def _llana(w):
     return re.sub(r"\W", "", unicodedata.normalize("NFD", w.lower()).encode("ascii", "ignore").decode())
+
+
+def sin_texto(ps, x):
+    """El pedazo más largo, en segundos, donde se oye voz y no quedó ninguna palabra. x: el sonido de esa parte."""
+    peor = 0.
+    for a, b in voz.frases(x):
+        en = a
+        for _, u, v in sorted(ps, key=lambda w: w[1]):
+            v = min(v, u + 1)      # cuando se salta una frase, estira la palabra de al lado para taparla
+            if v <= a or u >= b:
+                continue
+            peor, en = max(peor, u - en), max(en, v)
+        peor = max(peor, b - en)
+    return peor
+
+
+def dentro(ps, a, b):
+    """Las palabras de una parte, contadas desde su comienzo. La última a veces queda marcada después del final: se trae adentro para que no se pierda."""
+    dura, salen = b - a, []
+    for w, x, y in ps:
+        if a - .5 <= (x + y) / 2 < b + .5:
+            x = max(0., min(x - a, dura - .3))
+            salen.append((w, x, max(x + .1, min(dura, y - a))))
+    return salen
 
 
 def en_trozos(ps, borrador=""):

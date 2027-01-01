@@ -507,13 +507,26 @@ def _oir(cuenta, post, plan):
         borr = lambda q: q.get("borrador") or q["guion"]
         ps = oir.palabras(wav, montaje.limpio(" ".join(borr(plan["partes"][i]) for i in faltan)))
         for i, (a, b) in donde.items():
-            suyas = [(w, max(0, x - a), min(b - a, y - a)) for w, x, y in ps if a - .5 <= (x + y) / 2 < b + .5]
-            q = plan["partes"][i]
+            suyas, q = oir.dentro(ps, a, b), plan["partes"][i]
+            suena = oir.voz.sonido(montaje.ruta_voz(cuenta, pid, i))
+            hueco = oir.sin_texto(suyas, suena)
+            if hueco > 1.2:      # al escuchar todo junto a veces se salta una frase: esa parte se escucha de nuevo, sola
+                try:
+                    solo = montaje.juntar_voces(cuenta, pid, [i], wav)[i]
+                    otra = oir.dentro(oir.palabras(wav), *solo)
+                    if otra and oir.sin_texto(otra, suena) < hueco:
+                        suyas = otra
+                except (ValueError, OSError, KeyError, subprocess.SubprocessError) as e:      # queda lo que ya se escuchó
+                    print(f"[{cuenta.id}] voz de {pid}, parte {i + 1}: {e}")
             q["borrador"], q["oido"] = borr(q), _sello(cuenta, pid, i, q)
             if suyas:
                 suyas = corrige.aplicar(cuenta, suyas)
                 q["oyo"] = " ".join(w for w, _, _ in suyas)
                 q["dicho"], q["guion"] = oir.en_trozos(suyas, q["borrador"]), " ".join(w for w, _, _ in suyas)[:900]
+            else:      # no se entendió nada: vuelve el borrador, no los textos de la grabación anterior
+                q.pop("dicho", None)
+                q.pop("oyo", None)
+                q["guion"] = q["borrador"]
     except (ValueError, OSError, KeyError, subprocess.SubprocessError) as e:
         print(f"[{cuenta.id}] voz de {pid}: {e}")
         return
