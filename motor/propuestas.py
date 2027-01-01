@@ -98,6 +98,16 @@ def recibir(cuenta):
                             con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(q), p["id"]))
                 ficha.replace(d / "recibida.json")
                 continue
+            if x.get("formato") == "historias" and isinstance(x.get("series"), dict):      # muchas de una vez. Una mala no frena a las demás
+                for n, q in list(x["series"].items())[:120]:
+                    try:
+                        if not re.fullmatch(r"[\w -]{1,60}", n):
+                            raise ValueError("nombre")
+                        historias.guardar(cuenta, n, q)
+                    except (ValueError, KeyError, TypeError) as e:
+                        print(f"[{cuenta.id}] historia {n}: {type(e).__name__} {e}")
+                ficha.replace(d / "recibida.json")
+                continue
             if x.get("formato") == "historia" and x.get("cuadros"):
                 historias.guardar(cuenta, d.name, x)
                 ficha.replace(d / "recibida.json")

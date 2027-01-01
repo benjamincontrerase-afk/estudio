@@ -25,6 +25,7 @@ Un pedido que dice «Dato que faltaba» o «Contexto» no pide rehacer el video:
  {"ig":"<id de historias.json>","texto":"Lo que pasó después"}]}
 ```
 - Se sube una por día, mezclando largos: la mayoría de un solo cuadro, algunas de 2 y una por semana de 3 o 4. Propón en esa proporción.
+- Para mandar muchas a la vez, un solo archivo: `{"formato":"historias","series":{"<nombre>":{"titulo":"…","cuadros":[…]}}}`.
 - Las largas van en orden: dónde estamos, qué pasa, el remate. El último puede invitar a ver algo del perfil con `ig` (o `"propuesta":"<nombre>"` si salió desde Estudio): da curiosidad, no cuentes el final.
 - Una frase por cuadro, de menos de 60 letras y concreta: el nombre, el plato, el número. Nada que sirva para cualquier viaje. También sirve un cuadro sin texto si la toma habla sola.
 - `y` va de 0.2 (arriba) a 0.74 (abajo). Ponlo donde no tape la cara ni al animal.
