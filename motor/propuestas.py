@@ -89,6 +89,9 @@ def recibir(cuenta):
                         elif w.get("nombre") in x.get("resuelto", []):
                             w["falta"] = ""
                             con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(q), p["id"]))
+                        elif w and w.get("nombre") in x.get("sin_contexto", []):
+                            w["saltado"] = True
+                            con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(q), p["id"]))
                 ficha.replace(d / "recibida.json")
                 continue
             if x.get("formato") == "historia" and x.get("cuadros"):
@@ -413,7 +416,7 @@ def _guardar(cuenta, nombre, x):
             if e.get("voz_ok") and all(montaje.ruta_voz(cuenta, pid, i).is_file() for i, q in enumerate(plan["partes"]) if montaje.graba(q)):
                 ex["voz_ok"] = True
             con.execute("UPDATE posts SET gancho=?, caption=? WHERE id=?", (ex["titulo"], _caption_suyo(cuenta, nombre, x, p, e), pid))
-            ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab", "contexto") if e.get(k) and not (k == "gusta" and x.get("revisar") is True)}      # si cambió mucho, se vuelve a decidir
+            ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab", "contexto", "saltado") if e.get(k) and not (k == "gusta" and x.get("revisar") is True)}      # si cambió mucho, se vuelve a decidir
         else:
             pid, n = _poner(con, ex, _t(x, "caption", 2200), x.get("tapa")), 0
         ex["caption_base"] = _t(x, "caption", 2200)
@@ -780,6 +783,10 @@ def _contar(cuenta, con, p, r, d, persona):
     w, que, texto = r.get("externa") or r.get("pensado"), d.get("que"), re.sub(r"[ \t]+", " ", str(d.get("texto") or "")).strip()[:1000]
     if not w or p["estado"] not in ("propuesto", "aprobado") or p["formato"] == "historia":
         raise ValueError("Esa propuesta ya no está")
+    if que == "saltar":      # no quiere contar nada de esta: deja de contar entre las pendientes
+        w["saltado"] = True
+        con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
+        return True
     if que not in ("falta", "contexto"):
         raise KeyError(que)
     if que == "falta":

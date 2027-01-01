@@ -487,9 +487,9 @@ const pensada=p=>p.receta.externa||p.receta.pensado, contable=p=>p.estado==='pro
 // «Tu voz, bien seria» es un consejo para grabar, no una pregunta
 const pideDato=f=>!!f&&(/[¿?]/.test(f)||!/^\s*(tu voz|gr[aá]bal|di\s|dil[oa]|cambia|habla)/i.test(f));
 const ordenC=ps=>{const o=c=>{const i=carps.findIndex(x=>x.id===c);return i<0?999:i};return ps.sort((a,b)=>o(a.carpeta||0)-o(b.carpeta||0)||a.id-b.id)};
-const conDato=()=>ordenC(est.posts.filter(p=>contable(p)&&pideDato(pensada(p).falta))), sinContexto=()=>ordenC(est.posts.filter(p=>contable(p)&&!pensada(p).contexto));
+const conDato=()=>ordenC(est.posts.filter(p=>contable(p)&&pideDato(pensada(p).falta))), sinContexto=()=>ordenC(est.posts.filter(p=>contable(p)&&!pensada(p).contexto&&!pensada(p).saltado));
 const PISTAS=['Dónde fue','Con quién','Qué pasó','Qué salió mal','Cuánto costó'];let datos=null;
-function abreDatos(que,id){const xs=(que==='falta'?conDato():sinContexto()).map(p=>p.id),ids=id?[id,...xs.filter(x=>x!==id)]:xs;if(!ids.length)return decir(que==='falta'?'No falta ningún dato':'Ya le diste contexto a todo');datos={que,ids,k:0,n:0,uno:!!id};pasoDatos()}
+function abreDatos(que,id){const xs=(que==='falta'?conDato():sinContexto()).map(p=>p.id),ids=id?[id,...xs.filter(x=>x!==id)]:xs;if(!ids.length)return decir(que==='falta'?'No falta ningún dato':'No queda nada por contar. Igual puedes dar contexto desde cada propuesta');datos={que,ids,k:0,n:0,uno:!!id};pasoDatos()}
 function pasoDatos(){const d=datos;while(d.k<d.ids.length&&!est.posts.some(p=>p.id===d.ids[d.k]&&contable(p)))d.k++;
   if(d.k>=d.ids.length){datos=null;abrirHoja(`<h2>${d.n?'Listo, gracias':'Eso es todo'}</h2><p>${d.n?`${cuantas(d.n,'respuesta le llega','respuestas le llegan')} a Claude. Con eso mejora los captions y los textos. Tus videos siguen donde estaban.`:'No quedó nada anotado.'}</p><div class="fila"><button class="fuerte" data-cierra>Listo</button></div>`);return cargar(true).catch(()=>{})}
   const p=est.posts.find(x=>x.id===d.ids[d.k]),w=pensada(p),falta=d.que==='falta',car=carps.find(k=>k.id===(p.carpeta||0))?.nombre;
@@ -498,7 +498,7 @@ function pasoDatos(){const d=datos;while(d.k<d.ids.length&&!est.posts.some(p=>p.
 // se guarda por detrás: la siguiente aparece al tiro. Si falla, se avisa y no se pierde el texto
 function guardaDato(id,que,texto){const w=pensada(est.posts.find(p=>p.id===id)),antes=w[que];if(que==='falta')w.falta='';else w.contexto=texto;
   return api(`${cuenta}/posts/${id}/contar`,{que,texto}).catch(async x=>{w[que]=antes;if(texto)await navigator.clipboard?.writeText(texto).catch(()=>{});decir(`No se guardó: ${x.message}${texto?'. Tu texto quedó copiado':''}`)})}
-function sigueDato(texto,nose){const d=datos,id=d.ids[d.k];if(texto||nose){guardaDato(id,d.que,texto);if(texto)d.n++}d.k++;pasoDatos()}
+function sigueDato(texto,nose){const d=datos,id=d.ids[d.k],w=pensada(est.posts.find(p=>p.id===id));if(!texto&&!nose&&d.que==='contexto'&&!w.contexto){w.saltado=true;api(`${cuenta}/posts/${id}/contar`,{que:'saltar'}).catch(()=>{w.saltado=false})}if(texto||nose){guardaDato(id,d.que,texto);if(texto)d.n++}d.k++;pasoDatos()}
 $('#hoja').addEventListener('submit',e=>{if(e.target.id!=='fdato'||!datos)return;e.preventDefault();const t=$('#dat').value.trim();if(!t)return decir('Escribe algo, o toca Saltar');sigueDato(t)});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-datos],[data-dsalta],[data-dnose],[data-pista]');if(!b)return;e.stopPropagation();const d=b.dataset;
   if(d.datos){cerrarVisor();return abreDatos(d.datos,+d.deid||0)}if(!datos)return;if(d.pista){const t=$('#dat');t.value=(t.value.trim()?t.value.trim()+'\n':'')+d.pista+': ';t.focus();return t.setSelectionRange(t.value.length,t.value.length)}

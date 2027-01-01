@@ -253,6 +253,8 @@ def para_claude(cuenta):
         series = {}
         for p in con.execute("SELECT receta,estado,motivo FROM posts WHERE formato='historia' ORDER BY id"):
             if f := ficha(p["receta"]):
+                if p["estado"] != "rechazado" and series.get(f["serie"], {}).get("estado") == "rechazado":      # se corrigió: vale la última
+                    del series[f["serie"]]
                 s = series.setdefault(f["serie"], dict(serie=f["serie"], estado=p["estado"], motivo=p["motivo"], cuadros=[]))
                 s["cuadros"].append({k: f[k] for k in ("s", "a", "ig", "texto") if k in f})
     ms = sorted(kpis.leer(cuenta).get("medios", {}).values(), key=lambda m: -m["publicado"])[:40]
