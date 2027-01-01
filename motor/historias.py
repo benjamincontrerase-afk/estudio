@@ -161,7 +161,7 @@ def armar(cuenta, post, f, carpeta):
         if f["texto"]:
             img = edicion.texto_en_foto(cuenta, img, f["texto"], f["y"])
         return Image.fromarray(img).save(carpeta / "1.jpg", quality=94, subsampling=0)
-    d, capa = video.info(ruta), carpeta / "letras.png"
+    d, capa, giro = video.info(ruta), carpeta / "letras.png", carpeta / "giro.mp4"
     zw, zh = int(W * z[0] / 2) * 2, int(H * z[0] / 2) * 2
     llena = f"scale={zw}:{zh}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}:(iw-{W})*{z[1]}:(ih-{H})*{z[2]},setsar=1{video.a_normal(d)}"
     args = ["-ss", f"{f['a']:.3f}", "-t", f"{f['d']:.3f}", "-i", ruta.resolve()]
@@ -171,12 +171,15 @@ def armar(cuenta, post, f, carpeta):
         _letras(cuenta, f["texto"], f["y"], capa)
         args += ["-i", capa.resolve()]
     n = 1 + (not d["audio"])
-    filtro = f"[0:v]{llena},fps=30[v]" + (f";[v][{n}:v]overlay=0:0,format=yuv420p[s]" if f["texto"] else ";[v]format=yuv420p[s]")
+    filtro = f"[0:v]{llena},fps=30,sidedata=mode=delete:type=DISPLAYMATRIX[v]" + (f";[v][{n}:v]overlay=0:0,format=yuv420p[s]" if f["texto"] else ";[v]format=yuv420p[s]")
     try:
         montaje._corre([*args, "-filter_complex", filtro, "-map", "[s]", "-map", "0:a:0" if d["audio"] else "1:a:0", *edicion.COLOR, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "12M", "-bufsize", "24M",
-                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{f['d']:.3f}", "-map_metadata", "-1", "-movflags", "+faststart", carpeta / "1.mp4"], espera=240)
+                        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{f['d']:.3f}", "-map_metadata", "-1", giro], espera=240)
+        # un video del iPhone puede dejar su giro anotado aunque ya venga derecho: se vería acostado
+        montaje._corre(["-display_rotation:v:0", "0", "-i", giro.resolve(), "-map", "0", "-c", "copy", "-map_metadata", "-1", "-movflags", "+faststart", carpeta / "1.mp4"], espera=60)
     finally:
         capa.unlink(missing_ok=True)
+        giro.unlink(missing_ok=True)
 
 
 # ---------- series ----------
