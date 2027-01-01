@@ -86,7 +86,11 @@ def recibir(cuenta):
                         w = q.get("externa") or q.get("pensado") or {}
                         if w.get("nombre") in x.get("propuestas", []):
                             carpetas.deshacer(cuenta, con, [p["id"]])
-                        elif w.get("nombre") in x.get("resuelto", []):
+                            continue
+                        if w and w.get("nombre") in x.get("revisar", []) and not w.get("elegida") and not w.get("final"):      # pidió volver a decidirlas. La voz queda guardada
+                            q["va"] = w["gusta"] = False
+                            con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(q), p["id"]))
+                        if w.get("nombre") in x.get("resuelto", []):
                             w["falta"] = ""
                             con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(q), p["id"]))
                         elif w and w.get("nombre") in x.get("sin_contexto", []):
