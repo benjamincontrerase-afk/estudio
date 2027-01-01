@@ -360,6 +360,14 @@ def lineas(plan, partes):
         a = q["desde"] / FPS
         for i, x in enumerate(p.get("rotulo") or []):
             salen.append(dict(o=x, t=cambios.get(x, x), a=round(a, 2), b=round(min(a + float(p.get("rotulo_dura", 2.6)), a + q["n"] / FPS), 2), y=int(p.get("alto", 430)) + i * 135, g=True, p=n))
+    llano = lambda x: re.sub(r"\W", "", x.lower())
+    for n, p in enumerate(plan["partes"]):      # si la voz parte leyendo el título, no va dos veces en pantalla
+        titulo, dicho = llano("".join(x["t"] for x in salen if x["g"] and x["p"] == n)), ""
+        for x in [x for x in salen if not x["g"] and x["p"] == n]:
+            dicho += llano(x["t"])
+            if not dicho or not titulo.startswith(dicho):
+                break
+            salen.remove(x)
     return sorted(salen, key=lambda x: (x["a"], not x["g"], x["y"]))
 
 
