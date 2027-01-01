@@ -24,6 +24,15 @@ cd /d "%USERPROFILE%" && curl -L -o estudio.zip https://github.com/benjamincontr
 Necesita Python (`winget install Python.Python.3.13`). El programa de video para los reels viene incluido.
 No la pongas en el Escritorio ni en Documentos si los sincroniza OneDrive.
 
+## Respaldo y cambio de PC
+
+1. Conecta un disco externo y abre **Ajustes > Respaldo y cambio de PC > Copiar aquí**. Repetirlo solo lleva lo nuevo.
+2. En el PC nuevo abre `PASAR A ESTE PC.bat`, dentro de `Respaldo Estudio`.
+3. Entra con el código de siempre y activa otra vez **Abrir sola** y **En tu celular**. El enlace del celular cambia.
+4. Cierra la app del PC viejo. La publicación automática parte apagada en el nuevo.
+
+Usa un disco en formato NTFS o exFAT: FAT32 no acepta videos de más de 4 GB. El disco lleva tus accesos, así que guárdalo bien.
+
 ## Conectar todo
 
 1. En el PC abre `http://127.0.0.1:8790` y escribe el código que aparece en la ventana negra.

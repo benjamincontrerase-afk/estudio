@@ -1,0 +1,30 @@
+# Aprendizajes técnicos
+
+Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta las parecidas.
+
+## Entregar archivos al PC
+- Un archivo recién escrito puede subir en su versión anterior: esperar unos 30 segundos antes de mandarlo y verificar el texto que llegó.
+- La app renombra `propuesta.json` al leerla. Si sigue con ese nombre, todavía no la procesó.
+- Revisar la forma de lo que se guarda en `catalogo.json`: una lista mal armada en `tramos` dejó mal un catálogo entero.
+
+## Planes de video
+- Una parte ya grabada conserva su voz solo si el `guion` nuevo es idéntico, letra por letra, al `borrador` guardado. Para agregar datos sin perder la voz, usar `rotulo`.
+- El guion se corta en dos puntos, comas y puntos: "4:30" sale partido. Escribir la hora con palabras.
+- La app corre una toma repetida dentro del mismo video. Mirar el cuadro final, no el segundo que se pidió.
+- `descripciones` exige el texto actual exacto. Leerlo justo antes de mandar.
+- Un caption que el usuario tocó no se reemplaza, salvo con `"caption_nuevo": true`.
+- Reenviar una foto con el mismo archivo y sin `caption_nuevo` conserva el visto bueno.
+
+## Interfaz
+- `web/index.html` tiene muchas clases cortas: buscar si el nombre existe antes de crear otra (`.mazo` chocó y rompió una pantalla).
+- `.contador button` y otras reglas generales deforman botones nuevos. Siempre mirar una captura.
+- Dejar abierta la pantalla de la app puede demorar la actualización.
+
+## Estados
+- Al rehacer algo, mirar siempre la última versión: la reemplazada aparecía como rechazada.
+- Lo que el usuario se salta no debe seguir contando como pendiente.
+
+## Cambio de PC
+- Las bases de datos se copian con la función de respaldo de SQLite, no como archivo suelto.
+- La copia parte con la publicación automática apagada, para que dos PCs no publiquen lo mismo.
+- `PASAR A ESTE PC.bat` no se ha probado en un Windows nuevo. Al usarlo la primera vez, acompañar y anotar aquí qué pasó.

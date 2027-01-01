@@ -17,7 +17,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, pilares, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, mudanza, muestra_apple, muestras, musica_ig, musica_libre, oir, pilares, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -232,7 +232,7 @@ def desde_icloud():
 # ---------- API ----------
 # en modo de prueba se trabaja en los videos; lo demás queda quieto
 EN_PRUEBA = {"aprender_capcut", "accion_post", "cambiar_portada", "subir_voz_entera", "grabar_voz", "subir_final", "subir_musica", "traer_musica", "usar_de_instagram", "quitar_musica", "revisar_ahora", "mover_historias"}
-SOLO_DUENO = {"actualizar", "cambiar_sola", "conectar_ahora", "activar_enlace", "cambiar_arranque", "clave_claude", "ver_personas", "agregar_persona", "quitar_persona"}
+SOLO_DUENO = {"actualizar", "cambiar_sola", "conectar_ahora", "activar_enlace", "cambiar_arranque", "ver_mudanza", "mudar", "clave_claude", "ver_personas", "agregar_persona", "quitar_persona"}
 
 
 @app.before_request
@@ -331,6 +331,17 @@ def activar_enlace(cual):
 def cambiar_arranque():
     arranque.cambiar((request.get_json(silent=True) or {}).get("activo") is True)
     return jsonify(activo=arranque.estado())
+
+
+@app.get("/api/mudanza")
+def ver_mudanza():
+    return jsonify(mudanza.estado())
+
+
+@app.post("/api/mudanza")
+def mudar():
+    mudanza.empezar(str((request.get_json(silent=True) or {}).get("disco", "")))
+    return jsonify(mudanza.estado())
 
 
 @app.post("/api/actualizar_sola")
