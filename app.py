@@ -17,7 +17,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, pilares, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -1400,6 +1400,17 @@ def cambiar_aprendido(c):
     d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
     (corrige.quitar if d.get("quitar") else corrige.anotar)(cuenta, str(d.get("de", "")), str(d.get("a", "")))
     return ver_aprendido(c)
+
+
+@app.get("/api/<c>/pilares")
+def ver_pilares(c):
+    return jsonify(pilares.leer(cuenta_de(c)))
+
+
+@app.post("/api/<c>/pilares")
+def cambiar_pilares(c):
+    d = request.get_json(silent=True) or {}
+    return jsonify(pilares.cambiar(cuenta_de(c), str(d.get("seccion", "")), d.get("texto"), bool(d.get("quitar"))))
 
 
 @app.post("/api/<c>/capcut/estilo")
