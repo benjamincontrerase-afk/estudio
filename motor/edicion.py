@@ -474,6 +474,10 @@ def renderizar(cuenta, post_id):
     if receta.get("externa"):
         from . import propuestas      # aquí para no cruzar las importaciones
         return propuestas.renderizar(cuenta, post, carpeta / "1.mp4")
+    if post["formato"] == "historia" and (receta.get("pensado") or {}).get("historia"):
+        from . import historias      # aquí para no cruzar las importaciones
+        historias.armar(cuenta, post, receta["pensado"]["historia"], carpeta)
+        return ""
     fuerte = receta.get("color") == "intenso"
     modo = post["edicion"] or ("perfil" if meta else "suave")
 

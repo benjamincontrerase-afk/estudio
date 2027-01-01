@@ -11,7 +11,7 @@ import time
 
 from PIL import Image
 
-from . import albumes, buzon, capcut, carpetas, corrige, dichos, estilo_capcut, gustos, instagram, mapas, montaje, musica_libre, oir, previsto, ritmo, video
+from . import albumes, buzon, capcut, carpetas, corrige, dichos, estilo_capcut, gustos, historias, instagram, mapas, montaje, musica_libre, oir, previsto, ritmo, video
 
 SOLO_LECTURA = ("normal", "edicion", "clips", "receta", "version", "quitar", "redactar", "nota", "especie")
 
@@ -89,6 +89,10 @@ def recibir(cuenta):
                         elif w.get("nombre") in x.get("resuelto", []):
                             w["falta"] = ""
                             con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(q), p["id"]))
+                ficha.replace(d / "recibida.json")
+                continue
+            if x.get("formato") == "historia" and x.get("cuadros"):
+                historias.guardar(cuenta, d.name, x)
                 ficha.replace(d / "recibida.json")
                 continue
             if x.get("formato") in ("carrusel", "historia"):

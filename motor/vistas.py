@@ -17,7 +17,7 @@ _error = {}
 
 def _catalogo(d):
     try:
-        return {x["sha"] for x in json.loads((d / "catalogo.json").read_text("utf-8"))}
+        return {x["sha"] for x in json.loads((d / "catalogo.json").read_text("utf-8")) if x.get("tramos") or x.get("tipo") == "foto" or not x.get("segundos")}      # un video sin tramos se mira de nuevo
     except (OSError, ValueError, KeyError, TypeError):
         return set()
 

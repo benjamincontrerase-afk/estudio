@@ -12,7 +12,7 @@ MINIMO = {"carrusel": 3, "reel": 4, "historia": 1}
 
 
 CLIP = 40       # segundos: hasta aquí es un clip que se puede unir con otros
-TOPE = {"carrusel": 14, "reel": 14, "historia": 35}
+TOPE = {"carrusel": 14, "reel": 14, "historia": 7}
 HORAS = {"carrusel": ("12:30", "19:30", "08:00"), "reel": ("18:30", "12:00", "21:30"),
          "historia": ("09:00", "13:30", "20:30", "11:00", "16:00")}
 
@@ -166,7 +166,7 @@ def a_mano(cuenta, formato, medios):
 
 def proponer(cuenta):
     """Mantiene un colchón de días por revisar o ya aprobados. Devuelve los ids creados."""
-    por_semana = {f: n for f, n in semanal(cuenta).items() if n}
+    por_semana = {f: n for f, n in semanal(cuenta).items() if n and f != "historia"}      # las historias llegan en series, de Claude
     dias = 7 if instagram.ajustes(cuenta).get("semanal") else cuenta.perfil.get("dias_de_colchon", 3)
     creados = []
     with cuenta.db() as con:
@@ -411,9 +411,10 @@ def material(cuenta):
                                " JOIN posts p ON p.id=x.post_id GROUP BY 1").fetchall())
     n_reels = reels_posibles(videos)
     con_fotos = s["reel"] and not n_reels      # sin videos, los reels se arman con fotos
-    gasto = s["carrusel"] * tamano(cuenta, "carrusel") + s["historia"] + (s["reel"] * tamano(cuenta, "reel") if con_fotos else 0)
+    gasto = s["carrusel"] * tamano(cuenta, "carrusel") + (s["reel"] * tamano(cuenta, "reel") if con_fotos else 0)
     fotos_dias = round(7 * libres / gasto, 1) if gasto else None
-    por = dict(carrusel=fotos_dias if s["carrusel"] else None, historia=fotos_dias if s["historia"] else None,
+    por = dict(carrusel=fotos_dias if s["carrusel"] else None, historia=None,      # no gastan material: una toma puede estar además en un reel
+              
                reel=None if not s["reel"] else fotos_dias if con_fotos else round(7 * n_reels / s["reel"], 1))
     dias = [d for d in por.values() if d is not None]
     return dict(fotos=libres, videos=len(videos), reels=n_reels, total=total, en_uso=uso.get("en_uso", 0), publicados=uso.get("publicados", 0),

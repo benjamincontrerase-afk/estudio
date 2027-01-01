@@ -88,8 +88,8 @@ def _de_medio(a, id_, formato):
     return {}
 
 
-def _tapa(cuenta, id_, url):
-    destino, sitio = cuenta.dir / "ig" / f"{id_}.jpg", urllib.parse.urlparse(url or "")
+def _tapa(cuenta, id_, url, destino=None, lado=480):
+    destino, sitio = destino or cuenta.dir / "ig" / f"{id_}.jpg", urllib.parse.urlparse(url or "")
     if destino.is_file() or not id_.isalnum() or not (sitio.scheme == "https" or "127.0.0.1" in instagram.CDN) \
             or not any(sitio.hostname == c or (sitio.hostname or "").endswith("." + c) for c in instagram.CDN):
         return
@@ -98,7 +98,7 @@ def _tapa(cuenta, id_, url):
     try:
         with urllib.request.urlopen(url, timeout=30) as r:
             img = Image.open(BytesIO(r.read(15 * 2 ** 20))).convert("RGB")
-        img.thumbnail((480, 480))
+        img.thumbnail((lado, lado))
         destino.parent.mkdir(exist_ok=True)
         img.save(destino, quality=82)
     except (OSError, ValueError):

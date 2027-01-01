@@ -17,7 +17,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, muestra_apple, muestras, musica_ig, musica_libre, oir, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -108,6 +108,8 @@ def ciclo(cuenta):
     agenda.rellenar(cuenta)
     agenda.vencidos(cuenta)
     propuestas.proyectos(cuenta)
+    historias.avisar(cuenta)
+    historias.para_claude(cuenta)
     subidas.limpiar(cuenta)
     espacio.limpiar(cuenta)
     instagram.renovar(cuenta)
@@ -229,7 +231,7 @@ def desde_icloud():
 
 # ---------- API ----------
 # en modo de prueba se trabaja en los videos; lo demás queda quieto
-EN_PRUEBA = {"aprender_capcut", "accion_post", "cambiar_portada", "subir_voz_entera", "grabar_voz", "subir_final", "subir_musica", "traer_musica", "usar_de_instagram", "quitar_musica", "revisar_ahora"}
+EN_PRUEBA = {"aprender_capcut", "accion_post", "cambiar_portada", "subir_voz_entera", "grabar_voz", "subir_final", "subir_musica", "traer_musica", "usar_de_instagram", "quitar_musica", "revisar_ahora", "mover_historias"}
 SOLO_DUENO = {"actualizar", "cambiar_sola", "conectar_ahora", "activar_enlace", "cambiar_arranque", "clave_claude", "ver_personas", "agregar_persona", "quitar_persona"}
 
 
@@ -1070,6 +1072,8 @@ def ver_post(cuenta, con, p):
     d["medios"] = [dict(m) for m in con.execute(
         "SELECT m.id,m.sha,m.tipo,m.especie,m.animal,m.lugar,m.tomada,m.segundos,m.habla FROM post_medios x JOIN medios m ON m.id=x.medio_id"
         " WHERE x.post_id=? ORDER BY x.orden", (p["id"],))]
+    if not d["medios"]:      # una historia no ocupa el material
+        d["medios"] = [historias.medio(cuenta, con, p)]
     for m in d["medios"]:
         m["animal"] = json.loads(m["animal"]) if m["animal"] else None
     return d
@@ -1258,6 +1262,18 @@ def aceptar_agenda(c):
     instagram.guardar_ajustes(cuenta, reservados=reservados)
     DESPERTAR.set()
     return jsonify(n=len(ids), espera=espera)
+
+
+@app.post("/api/<c>/historias")
+def mover_historias(c):
+    """Una serie de historias se mueve junta: agendar, corregir un texto, quitar o publicar."""
+    d, cuenta = request.get_json(silent=True) or {}, cuenta_de(c)
+    que = d.get("que")
+    if que == "publicar" and not conectado(cuenta)[1]:
+        raise ValueError("Falta terminar de conectar Instagram en Ajustes")
+    r = historias.cambiar(cuenta, str(d.get("serie", "")), que, d)
+    DESPERTAR.set()
+    return jsonify(r)
 
 
 @app.get("/api/<c>/posts/<int:pid>/ensayo")

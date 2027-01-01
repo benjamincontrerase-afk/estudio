@@ -12,7 +12,22 @@ En `claude/estados.json`, para cada pedido:
 Antes de preguntar dónde sale algo, búscalo en los `tramos` del catálogo.
 
 ### Catálogo por tramos
-Cada video del catálogo lleva además `"tramos":[[desde,hasta,"qué se ve"]]`, en segundos. Di quién sale, qué hace y qué objetos hay, aunque sean chicos: por eso se busca después. Un clip de más de 24 segundos viene en varias filas con el mismo número. Si no reconoces a la persona, descríbela, no adivines. Los videos exportados pueden traer pedazos de otro clip: si dos muestran lo mismo, dilo en `que`.
+Cada video del catálogo lleva además `"tramos":[[desde,hasta,"qué se ve"]]`, en segundos. Di quién sale, qué hace y qué objetos hay, aunque sean chicos: por eso se busca después. Un clip de más de 24 segundos viene en varias filas con el mismo número. Si no reconoces a la persona, descríbela, no adivines. Las hojas de `mirar` traen también videos que ya estaban sin tramos: completa su ficha, sin borrar lo demás. Los videos exportados pueden traer pedazos de otro clip: si dos muestran lo mismo, dilo en `que`.
+
+### Historias
+`claude/historias.json` dice cuántas series hay por decidir, cuáles ya se hicieron y qué hay publicado en el perfil (con su `ig`). Una serie va en `propuestas/<nombre>/propuesta.json`:
+```json
+{"formato":"historia","titulo":"…","porque":"una línea","cuadros":[
+ {"s":"<sha de foto o video>","a":3.2,"d":5,"texto":"Frase corta, con *cursiva*","y":0.2,"z":[1.6,0.5,0.6],"sticker":"Encuesta: ¿subes o te quedas?"},
+ {"ig":"<id de historias.json>","texto":"Lo que pasó después"}]}
+```
+- De 3 a 5 cuadros, en orden: dónde estamos, qué pasa, el remate. El último puede invitar a ver algo del perfil con `ig` (o `"propuesta":"<nombre>"` si salió desde Estudio): da curiosidad, no cuentes el final.
+- Una frase por cuadro, de menos de 60 letras y concreta: el nombre, el plato, el número. Nada que sirva para cualquier viaje. También sirve un cuadro sin texto si la toma habla sola.
+- `y` va de 0.2 (arriba) a 0.74 (abajo). Ponlo donde no tape la cara ni al animal.
+- `d` entre 3 y 8 segundos. `a`, `d` y `z` solo en videos.
+- `sticker` es una idea para quien la suba a mano: Instagram no deja ponerlos desde aquí.
+- Una toma puede estar además en un reel. No repitas una que ya salió en otra serie.
+- No inventes lugares, especies ni datos. No muestres a gente desconocida de cerca.
 
 ### Al corregir una propuesta
 - La voz grabada sigue a su parte aunque cambie de lugar, siempre que el `guion` sea igual letra por letra.

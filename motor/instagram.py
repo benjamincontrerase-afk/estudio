@@ -319,10 +319,9 @@ def turno(cuenta, publicar):
         p = con.execute("SELECT id FROM posts WHERE reintentar<=? AND (estado='publicando' OR (pedido=1 AND estado IN ('aprobado','listo')))"
                         " ORDER BY estado='publicando' DESC, id LIMIT 1", (ahora,)).fetchone()
         if not p and ajustes(cuenta)["auto"]:
-            ultima = con.execute("SELECT max(publicado) FROM posts WHERE estado='publicado'").fetchone()[0] or 0
-            if ahora - ultima >= SEPARACION:
-                p = con.execute("SELECT id FROM posts WHERE estado='listo' AND receta NOT LIKE '%\"guia\": true%' AND receta NOT LIKE '%\"espera_musica\": true%' AND programado>? AND intentos<3 AND reintentar<=?"
-                                " ORDER BY programado LIMIT 1", (ahora - MUY_TARDE, ahora)).fetchone()
+            ultima = con.execute("SELECT max(publicado) FROM posts WHERE estado='publicado' AND formato<>'historia'").fetchone()[0] or 0
+            p = con.execute("SELECT id FROM posts WHERE estado='listo' AND receta NOT LIKE '%\"guia\": true%' AND receta NOT LIKE '%\"espera_musica\": true%' AND programado>? AND intentos<3 AND reintentar<=? AND (formato='historia' OR ?)"
+                            " ORDER BY programado LIMIT 1", (ahora - MUY_TARDE, ahora, ahora - ultima >= SEPARACION)).fetchone()
     if p:
         try:
             publicar(cuenta, p["id"])
