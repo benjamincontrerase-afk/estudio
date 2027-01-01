@@ -3,7 +3,7 @@ import json
 import threading
 import time
 
-from . import base, version
+from . import base, guia, version
 
 CLASES = dict(idea="Idea", problema="Algo falla", cambio="Cambiaría algo", gusta="Me gusta")
 _cerrojo = threading.Lock()
@@ -55,7 +55,8 @@ def no_van(cuenta):
 
 
 def desde_claude(cuenta):
-    """Claude deja claude/estados.json con {id: enviado o listo}."""
+    """Claude deja claude/estados.json con {id: "listo", "enviado" o {"estado": "pregunta", "pregunta": "..."}}."""
+    guia.al_dia(cuenta)
     r = cuenta.dir / "claude" / "estados.json"
     if (nuevo := r.with_name("estados_88.json")).is_file() and not r.exists():      # lo que recién queda hecho con esta versión
         nuevo.replace(r)
@@ -66,8 +67,14 @@ def desde_claude(cuenta):
         with _cerrojo:
             xs = leer()
             for x in xs:
-                if x["cuenta"] == cuenta.id and d.get(x["id"]) in ("enviado", "listo"):
-                    x["estado"] = d[x["id"]]
+                v = d.get(x["id"]) if x["cuenta"] == cuenta.id else None
+                v = v if isinstance(v, dict) else dict(estado=v)
+                pregunta = str(v.get("pregunta") or "").strip()[:500]
+                if v.get("estado") == "pregunta" and pregunta:      # espera a la persona: Claude no lo vuelve a mirar hasta que responda
+                    x.update(estado="pregunta", pregunta=pregunta)
+                elif v.get("estado") in ("enviado", "listo", "pregunta"):
+                    x["estado"] = "enviado" if v["estado"] == "pregunta" else v["estado"]
+                    x.pop("pregunta", None)
             _guardar(xs)
     except (OSError, ValueError, AttributeError):
         if time.time() - r.stat().st_mtime < 120:
@@ -78,6 +85,26 @@ def desde_claude(cuenta):
 def estados(cuenta):
     """{id: estado} de los pedidos de esta cuenta, y las ideas que siguen pendientes."""
     return {x["id"]: x["estado"] for x in leer() if x["cuenta"] == cuenta.id}
+
+
+def preguntas(cuenta):
+    """Lo que Claude necesita saber para seguir con un pedido."""
+    return [{k: x[k] for k in ("id", "de", "texto", "pregunta")} for x in leer() if x["cuenta"] == cuenta.id and x["estado"] == "pregunta"]
+
+
+def responder(persona, id_, texto, puede):
+    """La respuesta se suma al pedido, que vuelve a la lista de Claude."""
+    texto = str(texto).strip()[:1000]
+    if not texto:
+        raise ValueError("Escribe tu respuesta")
+    with _cerrojo:
+        xs = leer()
+        x = next((x for x in xs if x["id"] == id_ and x["estado"] == "pregunta" and puede(persona, x["cuenta"])), None)
+        if not x:
+            raise ValueError("Esa pregunta ya se respondió")
+        x["texto"] = f"{x['texto']}\nClaude preguntó: {x.pop('pregunta')}\n{persona['nombre']} respondió: {texto}"[:6000]
+        x["estado"] = "nuevo"
+        _guardar(xs)
 
 
 def dejar(persona, cuenta, clase, texto, donde=""):

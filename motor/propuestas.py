@@ -220,8 +220,21 @@ def dar_sonido(cuenta):
     return False
 
 
+def _titulos(cuenta):
+    """Una sola vez: las corregidas antes de la 10.4 seguían con el título de su primera versión."""
+    marca = cuenta.dir / "titulos_al_dia.txt"
+    if marca.exists():
+        return
+    with cuenta.db() as con:
+        for p in con.execute("SELECT id,gancho,receta FROM posts WHERE estado='propuesto' AND receta LIKE '%\"externa\"%'").fetchall():
+            if (t := externa(p).get("titulo")) and t != p["gancho"]:
+                con.execute("UPDATE posts SET gancho=? WHERE id=?", (t, p["id"]))
+    marca.write_text("listo", "utf-8")
+
+
 def completar(cuenta):
     """Todas las ideas quedan armadas y a la vista. Nada se guarda aparte."""
+    _titulos(cuenta)
     quitar_musica_puesta(cuenta)
     _armar_otra_vez(cuenta, "sin_repetir")
     _con_captions(cuenta)
@@ -326,6 +339,44 @@ def _reservar(cuenta, nombre, x):
     _anota(cuenta, ex, _t(x, "caption", 2200), x.get("tapa"), False, float(x.get("orden") or 0))
 
 
+def _parejas(antes, partes):
+    """{parte nueva: parte de antes} con el mismo texto, aunque haya cambiado de lugar."""
+    viejas, libres, van = [q.get("borrador") or q["guion"] for q in antes], set(range(len(antes))), {}
+    for mismo in (True, False):      # primero las que siguen en su sitio
+        for i, q in enumerate(partes):
+            xs = [] if i in van else [j for j in sorted(libres) if viejas[j] == q["guion"] and (j == i or not mismo)]
+            if xs:      # con textos iguales, manda el título
+                van[i] = next((j for j in xs if antes[j].get("titulo") == q.get("titulo")), xs[0])
+                libres.discard(van[i])
+    return van
+
+
+def _mover_voces(cuenta, pid, van):
+    """Cada voz se va con su parte. Las de partes que ya no están, o que cambiaron de texto, se sueltan."""
+    suyas = {}
+    for j in range(30):
+        r = montaje.ruta_voz(cuenta, pid, j)
+        if r.is_file():
+            suyas[j] = r.with_name(f"mueve{j}.m4a")
+            r.replace(suyas[j])
+    for i, j in van.items():
+        if j in suyas:
+            suyas.pop(j).replace(montaje.ruta_voz(cuenta, pid, i))
+    for r in suyas.values():
+        r.unlink(missing_ok=True)
+
+
+def _caption_suyo(cuenta, nombre, x, p, e):
+    """El caption nuevo, salvo que la persona ya haya escrito el suyo."""
+    nuevo, hay, venia = _t(x, "caption", 2200), p["caption"].strip(), e.get("caption_base")
+    if venia is None:      # de antes de anotarlo: lo que decía el plan anterior
+        try:
+            venia = _t(json.loads((cuenta.dir / "propuestas" / nombre / "recibida.json").read_text("utf-8")), "caption", 2200)
+        except (OSError, ValueError, AttributeError):
+            venia = None
+    return nuevo if nuevo and (not hay or x.get("caption_nuevo") is True or hay == (venia or "").strip()) else p["caption"]
+
+
 def _guardar(cuenta, nombre, x):
     ex = _ficha(cuenta, nombre, x)
     plan = ex["plan"]
@@ -339,23 +390,29 @@ def _guardar(cuenta, nombre, x):
             pid, n = p["id"], p["version"] + 1
             ex["pedidos"] = [dict(q, listo=True) for q in e.get("pedidos", [])]
             antes = e.get("plan", {}).get("partes", [])
-            viejas = [q.get("borrador") or q["guion"] for q in antes]
-            for i in range(30):
-                if i < len(plan["partes"]) and i < len(antes) and "voz" not in plan["partes"][i] and viejas[i] == plan["partes"][i]["guion"]:      # de dónde sale la voz lo eligió la persona
-                    q, w = plan["partes"][i], antes[i]
-                    if w.get("voz") == "clip":
+            van = _parejas(antes, plan["partes"])
+            _mover_voces(cuenta, pid, van)
+            for i, j in van.items():
+                q, w = plan["partes"][i], antes[j]
+                if "voz" not in q and "voz" in w:      # de dónde sale la voz lo eligió la persona
+                    if w["voz"] == "clip":
                         q.update(cortes_off=q["cortes"], cortes=w["cortes"], habla=w["habla"])
-                    if "voz" in w:
-                        q["voz"] = w["voz"]
-                if montaje.ruta_voz(cuenta, pid, i).is_file() and (i >= len(viejas) or i >= len(plan["partes"]) or viejas[i] != plan["partes"][i]["guion"]):
-                    montaje.ruta_voz(cuenta, pid, i).unlink(missing_ok=True)
-            for q, w, v in zip(plan["partes"], antes, viejas):      # lo que ya se dijo no se pierde
-                if q["guion"] == v:
-                    q.update({k: w[k] for k in ("guion", "borrador", "dicho", "oido", "oyo") if k in w})
+                    q["voz"] = w["voz"]
+                q.update({k: w[k] for k in ("guion", "borrador", "dicho", "oido", "oyo") if k in w})      # lo que ya se dijo no se pierde
             plan["musica"] = e.get("plan", {}).get("musica", {})
+            if e.get("plan", {}).get("cambios"):      # los textos que corrigió a mano
+                plan["cambios"] = e["plan"]["cambios"]
+            if e.get("leido"):
+                ex["leido"] = {str(i): e["leido"][str(j)] for i, j in van.items() if str(j) in e["leido"]}
+            if isinstance(e.get("portada"), dict) and e["portada"].get("s") in {c["s"] for q in plan["partes"] for c in q["cortes"]}:      # la portada que eligió, si su toma sigue en el video
+                ex["portada"] = {k: v for k, v in e["portada"].items() if k != "k"}
+            if e.get("voz_ok") and all(montaje.ruta_voz(cuenta, pid, i).is_file() for i, q in enumerate(plan["partes"]) if montaje.graba(q)):
+                ex["voz_ok"] = True
+            con.execute("UPDATE posts SET gancho=?, caption=? WHERE id=?", (ex["titulo"], _caption_suyo(cuenta, nombre, x, p, e), pid))
             ex |= {k: e[k] for k in ("gusta", "etiquetas", "colab") if e.get(k) and not (k == "gusta" and x.get("revisar") is True)}      # si cambió mucho, se vuelve a decidir
         else:
             pid, n = _poner(con, ex, _t(x, "caption", 2200), x.get("tapa")), 0
+        ex["caption_base"] = _t(x, "caption", 2200)
     with cuenta.db() as con:
         con.execute("UPDATE posts SET receta=?, version=?, render='pendiente', previsto='' WHERE id=?", (json.dumps(dict(externa=ex)), n, pid))
 
@@ -745,8 +802,7 @@ def accion(cuenta, con, p, que, d, persona):
             corrige.de_estudio(cuenta, p["id"], ex)
         ex["elegida"] = ex["alta"] = d.get("si") is not False
         ex["gusta"], ex["agendar"] = True, d.get("agendar") is True
-        if estilo_capcut.sigue(cuenta):      # la música la pone la persona en CapCut: mientras no llegue, no se publica solo
-            ex["espera_musica"] = ex["elegida"] and not ex["plan"].get("musica")
+        ex["espera_musica"] = ex["elegida"] and not ex.get("demo") and not ex["plan"].get("musica")      # la música la pone la persona en CapCut: mientras no llegue, no se publica solo
         rehacer = True
     elif que == "guion":
         n = int(d.get("n", -1))

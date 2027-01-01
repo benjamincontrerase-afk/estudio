@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import color, estilo_capcut, final, montaje, video
 
-POR_HOJA, ALTO, ANCHO = 8, 266, 150      # videos por hoja; de fotos caben 5 por fila
+POR_HOJA, FILAS, CADA, ALTO, ANCHO = 8, 10, 24, 266, 150      # videos por hoja; de fotos caben 5 por fila
 POR_FILA = 5
 _error = {}
 
@@ -41,17 +41,24 @@ def _rafagas(ms):
     return van
 
 
-def _fila(m, ruta, letra, n):
-    fila = Image.new("RGB", (6 * (ANCHO + 6) + 70, ALTO + 26), "#111")
-    p = ImageDraw.Draw(fila)
-    p.text((8, 8), str(n), font=letra, fill="#ffd966")
-    for k, x in enumerate(video.fotos(ruta, 6, ALTO)):
+def _cuantas(m):
+    """Un clip largo lleva más filas: con 6 cuadros para 2 minutos se pierde lo que dura 3 segundos."""
+    return min(6, max(1, -int(-(m["segundos"] or 0) // CADA)))
+
+
+def _filas(m, ruta, letra, n):
+    total, filas = 6 * _cuantas(m), []
+    for k, x in enumerate(video.fotos(ruta, total, ALTO)):
+        if k % 6 == 0:
+            filas.append(Image.new("RGB", (6 * (ANCHO + 6) + 70, ALTO + 26), "#111"))
+            p = ImageDraw.Draw(filas[-1])
+            p.text((8, 8), str(n), font=letra, fill="#ffd966")
         with Image.open(io.BytesIO(x)) as i:
             i = i.convert("RGB")
             i.thumbnail((ANCHO, ALTO))
-            fila.paste(i, (70 + k * (ANCHO + 6), 0))
-        p.text((70 + k * (ANCHO + 6), ALTO + 2), f"{(k + .5) * m['segundos'] / 6:.1f} s", font=letra, fill="#fff")
-    return fila
+            filas[-1].paste(i, (70 + k % 6 * (ANCHO + 6), 0))
+        p.text((70 + k % 6 * (ANCHO + 6), ALTO + 2), f"{(k + .5) * m['segundos'] / total:.1f} s", font=letra, fill="#fff")
+    return filas
 
 
 def _fila_fotos(xs, letra):
@@ -98,6 +105,11 @@ def preparar(cuenta):
     if grupo[0]["tipo"] == "foto":
         grupo = _rafagas(grupo)
     fotos_, grupo = grupo[0]["tipo"] == "foto", grupo[:POR_HOJA * POR_FILA if grupo[0]["tipo"] == "foto" else POR_HOJA]
+    if not fotos_:      # que la hoja se pueda leer de una mirada
+        caben = 0
+        while caben < len(grupo) and sum(map(_cuantas, grupo[:caben + 1])) <= FILAS:
+            caben += 1
+        grupo = grupo[:max(1, caben)]
     casa.mkdir(parents=True, exist_ok=True)
     if not (d / "catalogo.json").is_file():
         (d / "catalogo.json").write_text("[]", "utf-8")
@@ -111,7 +123,7 @@ def preparar(cuenta):
                     i.thumbnail((400, 400))
                     sueltas.append((len(ficha) + 1, i))
             else:
-                filas.append(_fila(m, cuenta.originales / m["archivo"], letra, len(ficha) + 1))
+                filas += _filas(m, cuenta.originales / m["archivo"], letra, len(ficha) + 1)
         except Exception as e:      # uno malo no detiene a los demás
             _error[m["sha"]] = 1
             print(f"[{cuenta.id}] vista {m['sha'][:8]}: {type(e).__name__} {e}")

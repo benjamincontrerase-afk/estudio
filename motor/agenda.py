@@ -279,8 +279,16 @@ def ordenar(ps):
     return van
 
 
+def _cabe(dias, dia, tope):
+    """Si publicar ese día mantiene el ritmo de tope por semana, repartido parejo: ningún tramo de días se carga de más."""
+    ds = [(x - dia).days for x in dias]
+    return all(1 + sum(-k <= d < largo - k for d in ds) <= -(-largo * tope // 7) for largo in range(1, 8) for k in range(largo))
+
+
 def dias_libres(cuenta, con, n, ahora=None):
-    """Los próximos n turnos, uno por día, a la mejor hora de la cuenta."""
+    """Los próximos n turnos, uno por día como mucho, a la mejor hora de la cuenta y sin pasar de lo que eligió publicar por semana."""
+    s = semanal(cuenta)
+    tope = min(7, s["carrusel"] + s["reel"]) or 7
     ahora = datetime.fromtimestamp(ahora or time.time())
     llenos = {datetime.fromtimestamp(r[0]).date() for r in con.execute("SELECT coalesce(programado,publicado) FROM posts WHERE estado IN ('aprobado','listo','publicando','publicado') AND formato<>'historia' AND coalesce(programado,publicado) IS NOT NULL")}
     for (r,) in con.execute("SELECT receta FROM posts WHERE estado='propuesto' AND receta LIKE '%\"turno\"%'").fetchall():      # ya tienen fecha, y su video se está creando
@@ -290,7 +298,9 @@ def dias_libres(cuenta, con, n, ahora=None):
     h, res = mejor_hora(cuenta), []
     for d in range(730):
         t = (ahora + timedelta(days=d)).replace(hour=h, minute=10, second=0, microsecond=0)
-        if t > ahora + timedelta(minutes=30) and t.date() not in llenos:
+        cerca = [x for x in llenos if abs((x - t.date()).days) < 7]
+        if t > ahora + timedelta(minutes=30) and t.date() not in llenos and (tope == 7 or _cabe(cerca, t.date(), tope)):
+            llenos.add(t.date())
             res.append(t.timestamp())
             if len(res) >= n:
                 break

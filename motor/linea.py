@@ -54,6 +54,18 @@ def _cortes(cuenta, pid, plan):
     return anotar(cuenta, pid, plan, montaje.calcular(cuenta, pid, plan))
 
 
+def _catalogo(cuenta):
+    """{sha: (qué se ve, [[desde, hasta, qué]])}, para buscar una toma por lo que muestra."""
+    try:
+        xs, sal = json.loads((cuenta.dir / "claude" / "catalogo.json").read_text("utf-8")), {}
+        for x in xs if isinstance(xs, list) else xs.get("clips", []):
+            ts = [[float(t[0]), float(t[1]), str(t[2])[:160]] for t in x.get("tramos") or [] if isinstance(t, list) and len(t) == 3]
+            sal[x["sha"]] = str(x.get("que") or "")[:300], ts[:60]
+        return sal
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def ver(cuenta, pid):
     p, ex = _abierta(cuenta, pid)
     plan = ex["plan"]
@@ -62,14 +74,15 @@ def ver(cuenta, pid):
         shas = list(x["largos"])
         carps = [r[0] for r in con.execute(f"SELECT DISTINCT carpeta FROM medios WHERE sha IN ({','.join('?' * len(shas))})", shas)]
         ms = con.execute(f"SELECT sha,tipo,archivo,nombre,segundos FROM medios WHERE estado<>'error' AND (carpeta IN ({','.join('?' * len(carps))}) OR sha IN ({','.join('?' * len(shas))})) ORDER BY tomada,id", carps + shas).fetchall()
-    clips, vistos = [], set()
+    clips, vistos, cat = [], set(), _catalogo(cuenta)
     for m in sorted(ms, key=lambda m: m["sha"] not in x["largos"]):
         clave = f"{str(m['nombre'] or m['sha']).rsplit('.', 1)[0].lower()} {round(m['segundos'] or 0)}"
         largo = x["largos"][m["sha"]] if m["sha"] in x["largos"] else montaje.FOTO if m["tipo"] == "foto" else m["segundos"] or 0
         if m["sha"] not in x["largos"] and (clave in vistos or largo < .6 or not (cuenta.originales / m["archivo"]).is_file()):      # el mismo en otra calidad, o el archivo no está
             continue
         vistos.add(clave)
-        clips.append(dict(s=m["sha"], largo=round(largo, 2), clave=clave))
+        que, tramos = cat.get(m["sha"], ("", []))
+        clips.append(dict(s=m["sha"], largo=round(largo, 2), clave=clave, que=que, tramos=tramos))
     return dict(version=p["version"], alta=bool(ex.get("alta")), tocada=bool(ex.get("cortes_antes")), clips=clips,
                 partes=[dict(titulo=q.get("titulo") or f"Parte {i + 1}", fija=manda_voz(q, i in x["voces"]), n=n) for i, (q, n) in enumerate(zip(plan["partes"], x["partes"]))],
                 cortes=x["cortes"])
