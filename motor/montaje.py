@@ -46,8 +46,16 @@ def paso(clave):
 VOZ_POR_SEGUNDO = 2.55      # palabras: para calcular cuánto dura una parte antes de grabarla
 
 
-def _corre(args, cwd=None, espera=1800):
-    r = subprocess.run([video.exe(), "-hide_banner", "-v", "error", "-y", *map(str, args)], cwd=cwd, capture_output=True, timeout=espera, creationflags=video.VENTANA)
+def _corre(args, cwd=None, espera=1800, veces=1):
+    """veces: si se queda pegado, se corta y se intenta de nuevo."""
+    for k in range(veces):
+        try:
+            r = subprocess.run([video.exe(), "-nostdin", "-hide_banner", "-v", "error", "-y", *map(str, args)], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=espera, creationflags=video.VENTANA)
+            break
+        except subprocess.TimeoutExpired:
+            print(f"ffmpeg se quedó pegado {espera:.0f} s, intento {k + 1} de {veces}: {' '.join(map(str, args))[-300:]}", flush=True)
+            if k + 1 == veces:
+                raise ValueError("el programa de video se quedó pegado. Toca Rehacer para intentarlo de nuevo") from None
     if r.returncode:
         raise ValueError("ffmpeg: " + r.stderr.decode(errors="replace")[-300:])
 
@@ -570,6 +578,33 @@ def calcular(cuenta, pid, plan):
 VOLUMEN = dict(bajo=.12, medio=.22, alto=.42)
 
 
+def mezclar(d, seg, voces, musica=None):
+    """El sonido completo en d/mezcla.wav, aparte del video y con todo de largo exacto: juntos, a veces se esperaban el uno al otro para siempre. voces: [(archivo, desde)]; musica: (archivo, desde, volumen)"""
+    solo = not voces and not musica      # sin voz ni música el sonido del momento va adelante, ya nivelado clip por clip
+    ent, fil, mez, n = ["-f", "concat", "-i", "a.txt"], [f"[0:a]highpass=f=90,volume={1 if solo else .22},aformat=channel_layouts=stereo[amb]"], ["[amb]"], 1
+    for k, (r, desde) in enumerate(voces):
+        ent += ["-i", r.resolve()]
+        fil.append(f"[{n}:a]aresample=48000,adelay={round(desde * 1000)}:all=1[z{k}]")
+        n += 1
+    if voces:
+        fil.append("".join(f"[z{k}]" for k in range(len(voces))) + f"amix=inputs={len(voces)}:duration=longest:normalize=0,apad=whole_dur={seg:.3f},atrim=0:{seg:.3f},aformat=channel_layouts=stereo" + (",asplit[voz][llave]" if musica else "[voz]"))
+        mez.append("[voz]")
+    if musica:
+        r, desde, vol = musica
+        ent += ["-stream_loop", "-1", "-ss", f"{desde:.3f}", "-t", f"{seg + 1:.3f}", "-i", r.resolve()]
+        fil.append(f"[{n}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{seg:.3f},volume={vol * (1.5 if voces else 2.4):.2f},afade=t=out:st={max(0, seg - .8):.2f}:d=0.8[mus]")
+        if voces:
+            fil.append("[mus][llave]sidechaincompress=threshold=0.03:ratio=6:attack=50:release=380[mus2]")
+        mez.append("[mus2]" if voces else "[mus]")
+        n += 1
+    if not solo:      # un poquito de ruido, que no se oye: nivelar un silencio total da números imposibles y el video no se arma
+        ent += ["-f", "lavfi", "-i", f"anoisesrc=a=0.003:c=pink:r=48000:d={seg + 1:.3f}"]
+        fil.append(f"[{n}:a]aformat=channel_layouts=stereo[piso]")
+        mez.append("[piso]")
+    fil.append("".join(mez) + f"amix=inputs={len(mez)}:duration=first:normalize=0" + ("" if solo else ",loudnorm=I=-14:TP=-1.5:LRA=11") + ",aresample=48000[a]")
+    _corre([*ent, "-filter_complex", ";".join(fil), "-map", "[a]", "-t", f"{seg:.3f}", "-c:a", "pcm_s16le", "mezcla.wav"], cwd=d, espera=max(120, seg * 4), veces=2)
+
+
 def armar(cuenta, pid, plan, destino, alta=False):
     """Deja el video en destino. Devuelve los tiempos usados. La versión liviana va sin texto: la app lo dibuja encima y así se cambia al instante."""
     x, W, H = calcular(cuenta, pid, plan), *((1080, 1920) if alta else (720, 1280))
@@ -630,37 +665,12 @@ def armar(cuenta, pid, plan, destino, alta=False):
         for r in propias:
             shutil.copy(r, d / "letras")
         seg = x["total"] / FPS
-        ent, fil, mez, n = ["-f", "concat", "-i", "v.txt", "-f", "concat", "-i", "a.txt"], ["[0:v]" + ("ass=texto.ass:fontsdir=letras," if alta else "") + "format=yuv420p[v]", "[1:a]highpass=f=90,volume=0.22,aformat=channel_layouts=stereo[amb]"], ["[amb]"], 2
-        if x["voces"]:
-            vs = []
-            for i in x["voces"]:
-                ent += ["-i", str(voz_de(cuenta, pid, i, plan["partes"][i]).resolve())]
-                fil.append(f"[{n}:a]aresample=48000,adelay={round(x['partes'][i]['desde'] / FPS * 1000)}:all=1[z{i}]")
-                vs.append(f"[z{i}]")
-                n += 1
-            fil.append("".join(vs) + f"amix=inputs={len(vs)}:duration=longest:normalize=0,apad,atrim=0:{seg:.3f},aformat=channel_layouts=stereo,asplit[voz][llave]")
-            mez.append("[voz]")
         suena = x["cancion"] and not x["cancion"].get("muda") and not (alta and (plan["musica"].get("guia") or plan["musica"].get("ig")))      # de guía: calza los cortes, pero se agrega en Instagram
-        if suena:
-            ent += ["-stream_loop", "-1", "-ss", f"{x['empieza']:.3f}", "-i", str(ritmo.archivo(cuenta, x["cancion"]["id"]).resolve())]
-            vol = VOLUMEN.get((plan.get("musica") or {}).get("vol"), .22) * (1.5 if x["voces"] else 2.4)
-            fil.append(f"[{n}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{seg:.3f},volume={vol:.2f},afade=t=out:st={max(0, seg - .8):.2f}:d=0.8[mus]")
-            if x["voces"]:
-                fil.append("[mus][llave]sidechaincompress=threshold=0.03:ratio=6:attack=50:release=380[mus2]")
-            mez.append("[mus2]" if x["voces"] else "[mus]")
-        elif x["voces"]:
-            fil.append("[llave]anullsink")
-        solo = not x["voces"] and not suena      # sin voz ni música el sonido del momento va adelante, ya nivelado clip por clip
-        if solo:
-            fil[1] = fil[1].replace("volume=0.22", "volume=1")
-        # un poquito de ruido, que no se oye: nivelar un silencio total da números imposibles y el video no se arma
-        ent += [] if solo else ["-f", "lavfi", "-i", "anoisesrc=a=0.003:c=pink:r=48000"]
-        if not solo:
-            fil.append(f"[{n + bool(suena)}:a]aformat=channel_layouts=stereo[piso]")
-            mez.append("[piso]")
-        fil.append("".join(mez) + f"amix=inputs={len(mez)}:duration=first:normalize=0" + ("" if solo else ",loudnorm=I=-14:TP=-1.5:LRA=11") + ",aresample=48000[a]")
-        _corre([*ent, "-filter_complex", ";".join(fil), "-map", "[v]", "-map", "[a]", "-t", f"{seg:.3f}", *edicion.COLOR, "-c:v", "libx264", "-preset", "medium" if alta else "veryfast", "-crf", "17" if alta else "22",
-                *(["-maxrate", "18M", "-bufsize", "36M"] if alta else ["-maxrate", "5M", "-bufsize", "10M"]), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sale.mp4"], cwd=d)
+        mezclar(d, seg, [(voz_de(cuenta, pid, i, plan["partes"][i]), x["partes"][i]["desde"] / FPS) for i in x["voces"]],
+                (ritmo.archivo(cuenta, x["cancion"]["id"]), x["empieza"], VOLUMEN.get((plan.get("musica") or {}).get("vol"), .22)) if suena else None)
+        _corre(["-f", "concat", "-i", "v.txt", "-i", "mezcla.wav", "-map", "0:v", "-map", "1:a", "-vf", ("ass=texto.ass:fontsdir=letras," if alta else "") + "format=yuv420p", "-t", f"{seg:.3f}", *edicion.COLOR, "-c:v", "libx264",
+                "-preset", "medium" if alta else "veryfast", "-crf", "17" if alta else "22", *(["-maxrate", "18M", "-bufsize", "36M"] if alta else ["-maxrate", "5M", "-bufsize", "10M"]),
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "sale.mp4"], cwd=d, espera=max(900, seg * 40) if alta else max(240, seg * 10), veces=2)
         destino.unlink(missing_ok=True)
         (d / "sale.mp4").replace(destino)
         _limpia_cortes(listos)
