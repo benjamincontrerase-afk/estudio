@@ -833,7 +833,7 @@ def accion(cuenta, con, p, que, d, persona):
             texto = str(d.get("texto", "")).strip()[:1000]
             if len(texto) < 3:
                 raise ValueError("Cuenta qué cambiarías")
-            w["pedidos"] = [*w.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time(), id=buzon.dejar(persona, cuenta.id, "cambio", f"Fotos \"{w['titulo']}\" ({w['nombre']}): {texto}", "Revisar"))][-20:]
+            w["pedidos"] = [*w.get("pedidos", []), dict(texto=texto, de=persona["nombre"], fecha=time.time(), id=buzon.dejar(persona, cuenta.id, "cambio", f"{'Historia' if p['formato'] == 'historia' else 'Fotos'} \"{w['titulo']}\" ({w['nombre']}): {texto}", "Revisar"))][-20:]
             r["va"] = False      # queda esperando el cambio, y cuando llega se vuelve a decidir
             con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(r), p["id"]))
             return True

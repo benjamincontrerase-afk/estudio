@@ -36,6 +36,7 @@ Actualiza el primero solo cuando aprendas algo de verdad: un pedido, un motivo e
 - `d` entre 3 y 8 segundos. `a`, `d` y `z` solo en videos.
 - `sticker` es una idea para quien la suba a mano: Instagram no deja ponerlos desde aquí.
 - Una toma puede estar además en un reel. No repitas una que ya salió en otra serie.
+- Un pedido que parte con «Historia» pide cambiar una que está por decidir: entrega la historia entera otra vez, con el mismo nombre y solo ese cambio. Si pide otra foto, búscala en el catálogo por lo que se ve.
 - No inventes lugares, especies ni datos. No muestres a gente desconocida de cerca.
 
 ### Al corregir una propuesta
