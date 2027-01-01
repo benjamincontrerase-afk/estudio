@@ -156,14 +156,40 @@ def sin_texto(ps, x):
     return peor
 
 
-def dentro(ps, a, b):
-    """Las palabras de una parte, contadas desde su comienzo. La última a veces queda marcada después del final: se trae adentro para que no se pierda."""
+def _cabe(ps, a, b):
+    """Las palabras de una parte, contadas desde su comienzo. Lo que quedó marcado un poco afuera se trae adentro para que no se pierda."""
     dura, salen = b - a, []
     for w, x, y in ps:
-        if a - .5 <= (x + y) / 2 < b + .5:
-            x = max(0., min(x - a, dura - .3))
-            salen.append((w, x, max(x + .1, min(dura, y - a))))
+        x = max(0., min(x - a, dura - .3))
+        salen.append((w, x, max(x + .1, min(dura, y - a))))
     return salen
+
+
+def dentro(ps, a, b):
+    return _cabe([p for p in ps if a - .5 <= (p[1] + p[2]) / 2 < b + .5], a, b)
+
+
+def repartir(ps, donde, borradores):
+    """{parte: palabras}. En el silencio entre dos partes, la hora de una palabra no dice de cuál es: la primera de una a veces queda pegada al final de la anterior. Lo decide el borrador."""
+    partes, cortes = list(donde), [0]
+    llanas = [_llana(w) for w, _, _ in ps]
+    guion = [[x for x in map(_llana, borradores[i].replace("*", "").split()) if x] for i in partes]
+
+    def calza(i, k, lado):      # cuánto se parecen las palabras de este lado del corte a las del borrador
+        suyas, suma = (guion[i][-4:][::-1], 0) if lado < 0 else (guion[i][:4], 0)
+        hay = llanas[max(0, k - 5):k][::-1] if lado < 0 else llanas[k:k + 5]
+        for n, g in enumerate(suyas):
+            d = next((abs(m - n) for m, h in enumerate(hay) if h == g), None)
+            suma += 0 if d is None else (1 if d == 0 else .35) / (1 + n * .5)
+        return suma
+    for i in range(len(partes) - 1):
+        medio = (donde[partes[i]][1] + donde[partes[i + 1]][0]) / 2
+        base_ = sum((x + y) / 2 < medio for _, x, y in ps)
+        cerca = [k for k in range(max(cortes[-1], base_ - 4), min(len(ps), base_ + 4) + 1)
+                 if k == base_ or all(abs((ps[j][1] + ps[j][2]) / 2 - medio) < 1.8 for j in range(min(k, base_), max(k, base_)))]
+        cortes.append(max(cerca or [max(base_, cortes[-1])], key=lambda k: calza(i, k, -1) + calza(i + 1, k, 1) - abs(k - base_) * .12))
+    cortes.append(len(ps))
+    return {p: _cabe(ps[u:v], *donde[p]) for p, u, v in zip(partes, cortes, cortes[1:])}
 
 
 def en_trozos(ps, borrador=""):

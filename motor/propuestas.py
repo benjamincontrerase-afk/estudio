@@ -506,8 +506,9 @@ def _oir(cuenta, post, plan):
         donde = montaje.juntar_voces(cuenta, pid, faltan, wav)
         borr = lambda q: q.get("borrador") or q["guion"]
         ps = oir.palabras(wav, montaje.limpio(" ".join(borr(plan["partes"][i]) for i in faltan)))
-        for i, (a, b) in donde.items():
-            suyas, q = oir.dentro(ps, a, b), plan["partes"][i]
+        reparto = oir.repartir(ps, donde, {i: borr(plan["partes"][i]) for i in faltan})
+        for i in donde:
+            suyas, q = reparto[i], plan["partes"][i]
             suena = oir.voz.sonido(montaje.ruta_voz(cuenta, pid, i))
             hueco = oir.sin_texto(suyas, suena)
             if hueco > 1.2:      # al escuchar todo junto a veces se salta una frase: esa parte se escucha de nuevo, sola
