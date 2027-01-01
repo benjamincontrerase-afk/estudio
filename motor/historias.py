@@ -217,8 +217,58 @@ def agendar(cuenta, serie):
     return primero
 
 
+SEMANA = (1, 2, 1, 3, 1, 2, 1)      # de lunes a domingo: la mayoría de los días una sola, y una vez por semana una larga
+
+
+def agendar_mes(cuenta, dias=30):
+    """Reparte lo que está por decidir en los próximos días, mezclando largos y temas."""
+    with cuenta.db() as con:
+        series = {}
+        for p in con.execute("SELECT id,receta,render,carpeta FROM posts WHERE formato='historia' AND estado='propuesto' ORDER BY id").fetchall():
+            if f := ficha(p["receta"]):
+                series.setdefault(f["serie"], []).append(p)
+        elegidas = {n for n, ps in series.items() if (json.loads(ps[0]["receta"]).get("va"))}
+        quedan = [(n, min(3, len(ps)), ps[0]["carpeta"]) for n, ps in series.items() if all(p["render"] == "listo" for p in ps) and (not elegidas or n in elegidas)]
+        tope = time.time() + dias * 86400
+    hechas, ayer, primero, ultimo = 0, None, None, None
+    while quedan:
+        with cuenta.db() as con:
+            t = dia_libre(cuenta, con)
+        if t is None or t > tope:
+            break
+        quiero = SEMANA[datetime.fromtimestamp(t).weekday()]
+        cuantas = {k: sum(q[2] == k for q in quedan) for k in {q[2] for q in quedan}}
+        x = min(quedan, key=lambda q: (abs(q[1] - quiero), q[2] == ayer, -cuantas[q[2]]))      # el tema del que queda más va primero: así no se juntan al final
+        quedan.remove(x)
+        ultimo = agendar(cuenta, x[0])
+        primero, ayer, hechas = primero or ultimo, x[2], hechas + 1
+    if not hechas:
+        raise ValueError("No hay historias listas para agendar")
+    return dict(dias=hechas, desde=primero, hasta=ultimo)
+
+
+def votar(cuenta, serie, ids, voto):
+    """Va, no va, o deshacer lo último. Se vota la historia entera."""
+    if voto not in ("si", "no", "nada"):
+        raise KeyError(voto)
+    with cuenta.db() as con:
+        ps = [p for i in ids[:10] if (p := con.execute("SELECT id,receta,estado FROM posts WHERE id=? AND formato='historia' AND estado IN ('propuesto','rechazado')", (int(i),)).fetchone())]
+        ps = [p for p in ps if (ficha(p["receta"]) or {}).get("serie") == serie]
+        if not ps:
+            raise ValueError("Esa historia ya no está")
+        for p in ps:
+            r = json.loads(p["receta"])
+            r["va"] = voto == "si"
+            con.execute("UPDATE posts SET estado=?, receta=?, motivo='' WHERE id=?", ("rechazado" if voto == "no" else "propuesto", json.dumps(r), p["id"]))
+    return dict(ok=True)
+
+
 def cambiar(cuenta, serie, que, d):
     """agendar, quitar (toda la serie o un cuadro), texto, publicar."""
+    if que == "mes":
+        return agendar_mes(cuenta)
+    if que == "voto":
+        return votar(cuenta, serie, d.get("ids") or [], d.get("voto"))
     if que == "agendar":
         return dict(cuando=agendar(cuenta, serie))
     with cuenta.db() as con:
