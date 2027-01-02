@@ -127,61 +127,6 @@ def guardar_voz(cuenta, pid, n, origen):
         tmp.unlink(missing_ok=True)
 
 
-def partir_voz(cuenta, pid, plan, origen):
-    """Una grabación entera, con pausas entre partes: encuentra las pausas que calzan con el largo de cada texto."""
-    cuales = [i for i, p in enumerate(plan["partes"]) if graba(p)]
-    x, HZ = ritmo.sonido(origen), ritmo.HZ
-    paso_ = int(HZ * .02)
-    n = len(x) // paso_
-    if n < 50:
-        raise ValueError("Esa grabación dura muy poco")
-    db = 20 * np.log10(np.sqrt((x[:n * paso_].reshape(n, paso_) ** 2).mean(1)) + 1e-6)
-    habla = db > max(-52, np.percentile(db, 95) - 26)
-    if not habla.any():
-        raise ValueError("No se escucha voz en esa grabación")
-    ini, fin = habla.argmax(), n - habla[::-1].argmax()
-    huecos, k = [], ini
-    while k < fin:
-        if not habla[k]:
-            j = k
-            while not habla[j]:
-                j += 1
-            if (j - k) * .02 >= .45:
-                huecos.append((k * .02, j * .02))
-            k = j
-        k += 1
-    N = len(cuales)
-    claros = [h for h in huecos if h[1] - h[0] >= 1.4]
-    if len(claros) == N - 1:      # las pausas del guion están claras
-        huecos = claros
-    if len(huecos) < N - 1:
-        raise ValueError(f"Encontré {len(huecos)} pausas y necesito {N - 1}. Deja unos 2 segundos de silencio entre una parte y otra, o súbelas de a una.")
-    pal = np.array([len(limpio(plan["partes"][i]["guion"]).split()) + 1. for i in cuales])
-    a0, b0 = ini * .02, fin * .02
-    espera = pal / pal.sum() * (b0 - a0 - sum(sorted((b - a for a, b in huecos), reverse=True)[:N - 1]))
-    corta = [(a0, a0), *huecos, (b0, b0)]
-    costo = lambda i, u, v: np.log(max(.05, corta[v][0] - corta[u][1]) / max(.3, espera[i])) ** 2 - .35 * min(corta[v][1] - corta[v][0], 3)
-    mejor = {0: (0., [])}
-    for i in range(N):
-        sig = {}
-        for u, (c, camino) in mejor.items():
-            for v in ([len(corta) - 1] if i == N - 1 else range(u + 1, len(corta) - 1)):
-                if v > u:
-                    q = c + costo(i, u, v)
-                    if v not in sig or q < sig[v][0]:
-                        sig[v] = (q, camino + [(corta[u][1], corta[v][0])])
-        mejor = sig
-    tramos = mejor[len(corta) - 1][1]
-    tmp = cuenta.dir / f"tramo-{pid}.wav"
-    try:
-        for i, (a, b) in zip(cuales, tramos):
-            _corre(["-ss", f"{max(0, a - .12):.2f}", "-t", f"{b - a + .24:.2f}", "-i", origen, "-vn", "-ac", "1", "-ar", "48000", tmp])
-            guardar_voz(cuenta, pid, i, tmp)
-    finally:
-        tmp.unlink(missing_ok=True)
-    return N
-
-
 def partir_marcas(cuenta, pid, origen, marcas):
     """La app ya sabe cuándo empezó y terminó cada parte: solo se corta ahí. marcas: [[parte, desde, hasta]]"""
     tmp = cuenta.dir / f"tramo-{pid}.wav"
@@ -192,6 +137,160 @@ def partir_marcas(cuenta, pid, origen, marcas):
     finally:
         tmp.unlink(missing_ok=True)
     return len(marcas)
+
+
+# ---------- voz de corrido: una sola toma para todo el video ----------
+HZV = 48000
+CUADRO = HZV // FPS      # se corta justo en un cuadro: así las partes quedan pegadas sin hueco ni encime
+
+
+def _fuerza(x, ms=20):
+    """El volumen de cada pedacito, en dB."""
+    p = HZV * ms // 1000
+    n = len(x) // p
+    return 20 * np.log10(np.sqrt((x[:n * p].reshape(n, p).astype(np.float64) ** 2).mean(1)) + 1e-6)
+
+
+def _habla(x):
+    db = _fuerza(x)
+    return db > max(-48, np.percentile(db, 95) - 28) if len(db) else np.zeros(0, bool)
+
+
+def _tramos(si):
+    """[(desde, hasta)] de los pedacitos seguidos que son True."""
+    b = np.flatnonzero(np.diff(np.r_[False, si, False].astype(np.int8)))
+    return list(zip(b[::2], b[1::2]))
+
+
+def _sin_silencios(x, tope=.7, deja=.25):
+    """Una pausa larga queda en medio segundo: se oye como una respiración y no como un corte."""
+    p, habla, sal, en = HZV // 50, _habla(x), [], 0
+    for a, b in _tramos(~habla):
+        if (b - a) * .02 > tope and a and b < len(habla):
+            u, v = a * p + int(deja * HZV), b * p - int(deja * HZV)
+            sal.append(x[en:u])
+            en = v
+    sal.append(x[en:])
+    k = HZV // 100
+    junto = sal[0]
+    for y in sal[1:]:      # el empalme cae en silencio y se cruza en una centésima
+        if len(junto) > k and len(y) > k:
+            r = np.linspace(0, 1, k, dtype=np.float32)
+            junto = np.r_[junto[:-k], junto[-k:] * (1 - r) + y[:k] * r, y[k:]]
+        else:
+            junto = np.r_[junto, y]
+    return junto
+
+
+def _lee_corrida(cuenta, pid):
+    with wave.open(str(cuenta.listos / str(pid) / "corrida.wav"), "rb") as w:
+        return np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+
+
+def guardar_corrida(cuenta, pid, plan, origen, cuales):
+    """Todo el guion en una sola toma. Se limpia y se nivela entera, y se reparte entre las partes sin quitarle nada: al ponerlas seguidas suena igual que como la grabó."""
+    casa = cuenta.listos / str(pid)
+    casa.mkdir(parents=True, exist_ok=True)
+    tmp = casa / "corrida.tmp.wav"
+    borde = "silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.08"
+    try:
+        _corre(["-t", "600", "-i", origen, "-vn", "-ac", "1", "-af", f"highpass=f=80,{borde},areverse,{borde},areverse,afftdn=nr=8,acompressor=threshold=-20dB:ratio=2.5:attack=8:release=120,"
+                f"loudnorm=I=-16:TP=-1.5:LRA=9,aresample={HZV}", "-c:a", "pcm_s16le", tmp], espera=300)
+        with wave.open(str(tmp), "rb") as w:
+            x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+        if len(x) < HZV * max(1, .5 * len(cuales)) or not _habla(x).any():
+            raise ValueError("No se escucha voz en esa grabación. Prueba más cerca del micrófono.")
+        x = _sin_silencios(x)
+        with wave.open(str(tmp), "wb") as w:
+            w.setparams((1, 2, HZV, 0, "NONE", ""))
+            w.writeframes((np.clip(x, -1, 1) * 32767).astype(np.int16).tobytes())
+        tmp.replace(casa / "corrida.wav")
+    finally:
+        tmp.unlink(missing_ok=True)
+    for i in range(len(plan["partes"])):      # lo que había grabado antes ya no va
+        ruta_voz(cuenta, pid, i).unlink(missing_ok=True)
+    partir_corrida(cuenta, pid, cuales, _a_ojo(x, [len(limpio(plan["partes"][i].get("borrador") or plan["partes"][i]["guion"]).split()) + 1. for i in cuales]))
+    return len(cuales)
+
+
+def _a_ojo(x, pesos):
+    """Dónde termina cada parte, por el largo de los textos y las pausas. Después se afina con las palabras que se escuchan."""
+    sal, total = [], len(x) / HZV
+    for meta in np.cumsum(pesos)[:-1] / sum(pesos) * total:
+        quietos = [(a * .02, b * .02) for a, b in _tramos(~_habla(x)) if b - a >= 6]
+        sal.append(max(quietos, key=lambda q: min(q[1] - q[0], 1) * 2 - abs((q[0] + q[1]) / 2 - meta) / max(1.5, total * .08), default=(meta, meta)))
+        sal[-1] = sum(sal[-1]) / 2
+    return sal
+
+
+def al_silencio(x, t, radio=.3):
+    """El momento más callado cerca de t: cortar una palabra por la mitad se nota."""
+    db = np.convolve(_fuerza(x), np.ones(3) / 3, "same")
+    a, b = max(0, int((t - radio) / .02)), min(len(db), int((t + radio) / .02) + 1)
+    if b - a < 2:
+        return t
+    lejos = np.abs(np.arange(a, b) * .02 + .01 - t) * 12      # entre dos silencios parecidos, el de más cerca
+    return (a + int(np.argmin(np.maximum(db[a:b], -60) + lejos))) * .02 + .01
+
+
+def partir_corrida(cuenta, pid, cuales, cortes, lista=False):
+    """Reparte la toma entre las partes. Devuelve {parte: (desde, hasta)} en segundos de la toma."""
+    x, p, casa = _lee_corrida(cuenta, pid), HZV // 50, cuenta.listos / str(pid)
+    bordes = [0.] + [max(0., min(len(x) / HZV, c)) for c in cortes] + [len(x) / HZV]
+    bordes = np.maximum.accumulate(bordes)
+    habla, donde, ficha = _habla(x), {}, {}
+    grupos, g = [], [0]
+    for k in range(1, len(cuales)):      # las que no están una al lado de la otra llevan algo entre medio: ahí sí se recorta
+        if cuales[k] == cuales[k - 1] + 1:
+            g.append(k)
+        else:
+            grupos.append(g)
+            g = [k]
+    for g in [*grupos, g]:
+        u, v = int(bordes[g[0]] * HZV), int(bordes[g[-1] + 1] * HZV)
+        si = np.flatnonzero(habla[u // p:max(u // p + 1, v // p)])
+        if len(si):
+            u, v = max(u, (u // p + int(si[0])) * p - HZV // 12), min(v, (u // p + int(si[-1]) + 1) * p + HZV // 8)
+        marcas = [u] + [u + max(0, round((int(bordes[k] * HZV) - u) / CUADRO)) * CUADRO for k in g[1:]] + [v]
+        for n, k in enumerate(g):
+            a, b = marcas[n], max(marcas[n + 1], marcas[n] + CUADRO * 12)
+            if n + 1 < len(g):
+                marcas[n + 1] = b
+            b = min(b, len(x))
+            r = ruta_voz(cuenta, pid, cuales[k])
+            crudo, tmp = r.with_suffix(".tmp.wav"), r.with_suffix(".tmp.m4a")
+            try:
+                with wave.open(str(crudo), "wb") as w:
+                    w.setparams((1, 2, HZV, 0, "NONE", ""))
+                    w.writeframes((np.clip(x[a:b], -1, 1) * 32767).astype(np.int16).tobytes())
+                _corre(["-i", crudo, "-c:a", "aac", "-b:a", "192k", tmp], espera=120)
+                tmp.replace(r)
+            finally:
+                crudo.unlink(missing_ok=True)
+                tmp.unlink(missing_ok=True)
+            donde[cuales[k]] = (a / HZV, b / HZV)
+            ficha[cuales[k]] = dict(n=(b - a) // CUADRO if n + 1 < len(g) else 0, mt=r.stat().st_mtime_ns)
+    tmp = casa / "corrida.tmp"
+    tmp.write_text(json.dumps(dict(cuales=list(cuales), lista=lista, partes=ficha, en=donde)), "utf-8")
+    tmp.replace(casa / "corrida.json")
+    return donde
+
+
+def corrida(cuenta, pid):
+    """La ficha de la toma de corrido, o None si no hay o si después se grabó de nuevo alguna parte."""
+    try:
+        d = json.loads((cuenta.listos / str(pid) / "corrida.json").read_text("utf-8"))
+        d["partes"] = {int(i): q for i, q in d["partes"].items()}
+        d["bien"] = {i for i, q in d["partes"].items() if (r := ruta_voz(cuenta, pid, i)).is_file() and r.stat().st_mtime_ns == q["mt"]}
+        return d
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def seguidas(cuenta, pid):
+    """{parte: cuadros} de las que pasan a la siguiente sin silencio agregado, porque son la misma toma."""
+    d = corrida(cuenta, pid)
+    return {i: q["n"] for i, q in d["partes"].items() if q["n"] and {i, i + 1} <= d["bien"]} if d else {}
 
 
 def juntar_voces(cuenta, pid, cuales, destino):
@@ -216,7 +315,7 @@ def _segundos(ruta):
 
 
 # ---------- tiempos ----------
-def tiempos(plan, largos, voces, golpes=None):
+def tiempos(plan, largos, voces, golpes=None, pegadas=None):
     """[(parte, corte, inicio en el clip, velocidad, desde, cuadros)] y [(desde, cuadros, voz)] por parte. Cuadros exactos."""
     salen, partes, t = [], [], 0
     cerca = lambda s, menos, mas: next((g for _, g in sorted((abs(g - s), g) for g in golpes if s - menos <= g <= s + mas)), None) if golpes is not None and len(golpes) else None
@@ -225,7 +324,7 @@ def tiempos(plan, largos, voces, golpes=None):
         suelta = fijo and not habla and not graba(p)
         dura = habla + .22 if habla else sum(c["d"] for c in p["cortes"]) if suelta else max(float(p.get("min", 0)), len(limpio(p.get("guion", "")).split()) / VOZ_POR_SEGUNDO + .3 if p.get("guion") else sum(c["d"] for c in p["cortes"]))
         g = None if suelta else cerca(t / FPS + dura, 0 if habla else .25, .35)      # la parte termina en un golpe, sin pisar la voz
-        n = max(12, round((g - t / FPS if g else dura) * FPS))
+        n = max(12, round((g - t / FPS if g else dura) * FPS)) if not habla or i not in (pegadas or {}) else pegadas[i]      # la voz sigue de largo: ni un cuadro de más
         pesos = np.array([max(.1, float(c.get("d", 1))) for c in p["cortes"]])
         bordes = [t + round(x * n) for x in np.r_[0, np.cumsum(pesos) / pesos.sum()]]
         for k in range(1, len(bordes) - 1):
@@ -634,7 +733,7 @@ def calcular(cuenta, pid, plan):
     if cancion:
         # la de Instagram siempre parte del segundo cero
         empieza, golpes = (0, None if cancion.get("muda") else np.array(cancion["golpes"])) if m.get("ig") else ritmo.desde(cancion, m.get("desde", "inicio"))
-    cortes, partes, total = tiempos(plan, {s: d["segundos"] for s, d in datos.items()}, voces, golpes)
+    cortes, partes, total = tiempos(plan, {s: d["segundos"] for s, d in datos.items()}, voces, golpes, seguidas(cuenta, pid))
     with cuenta.db() as con:      # el mismo video en baja y en buena calidad es la misma toma
         igual = {r["sha"]: f"{str(r['nombre']).rsplit('.', 1)[0].lower()} {round(r['segundos'] or 0)}" for r in con.execute(f"SELECT sha,nombre,segundos FROM medios WHERE nombre<>'' AND sha IN ({','.join('?' * len(rutas))})", list(rutas))}
     cortes = sin_repetir(cortes, {s: d["segundos"] for s, d in datos.items()}, igual, lambda s, a, b: _se_ve(rutas[s], a, b))
@@ -650,7 +749,7 @@ def mezclar(d, seg, voces, musica=None):
     ent, fil, mez, n = ["-f", "concat", "-i", "a.txt"], [f"[0:a]highpass=f=90,volume={1 if solo else .22},aformat=channel_layouts=stereo[amb]"], ["[amb]"], 1
     for k, (r, desde) in enumerate(voces):
         ent += ["-i", r.resolve()]
-        fil.append(f"[{n}:a]aresample=48000,adelay={round(desde * 1000)}:all=1[z{k}]")
+        fil.append(f"[{n}:a]aresample=48000,adelay={round(desde * 48000)}S:all=1[z{k}]")
         n += 1
     if voces:
         fil.append("".join(f"[z{k}]" for k in range(len(voces))) + f"amix=inputs={len(voces)}:duration=longest:normalize=0,apad=whole_dur={seg:.3f},atrim=0:{seg:.3f},aformat=channel_layouts=stereo" + (",asplit[voz][llave]" if musica else "[voz]"))

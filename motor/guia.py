@@ -41,7 +41,7 @@ Un reel se cuenta, no se etiqueta. Antes de escribir, lee `claude/narracion.json
 7. **Palabras de conversación**, frases de largo distinto y ninguna que no dirías en voz alta. Sin «uno, dos, tres» ni frases de folleto. Los números importantes, con dígitos.
 8. **No inventes qué pasó.** Una exageración con humor sirve; un hecho, un precio o un diálogo que nadie contó, no.
 
-Formato: de 3 a 5 `partes` por reel, de 15 a 45 palabras cada una, con varias tomas en `cortes`. El `d` de cada toma es la cantidad de palabras que se dicen mientras se ve, así la imagen calza con la voz. Ritmo: unas 3 palabras por segundo; entre 65 y 125 palabras en total, y hasta 150 si la historia lo pide. Donde el sonido real es la gracia (un eco, un grito), esa parte va con `"voz":"nada"` y se respeta el silencio.
+Formato: de 3 a 5 `partes` por reel, de 15 a 45 palabras cada una, con varias tomas en `cortes`. El `d` de cada toma es la cantidad de palabras que se dicen mientras se ve, así la imagen calza con la voz. Ritmo: unas 3 palabras por segundo; entre 65 y 125 palabras en total, y hasta 150 si la historia lo pide. La persona lo graba de una sola vez, de corrido: las partes tienen que leerse como un solo texto, y el título no se dice. Donde el sonido real es la gracia (un eco, un grito), esa parte va con `"voz":"nada"` y se respeta el silencio.
 Antes de entregar, léelo entero en voz alta, de corrido. Si suena a lista, a folleto o a títulos pegados, no está listo.
 
 ### La descripción de un reel

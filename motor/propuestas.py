@@ -592,9 +592,21 @@ def _oir(cuenta, post, plan):
     wav = cuenta.dir / f"oir-{pid}.wav"
     montaje.avanza((cuenta.id, pid), "Escribiendo lo que dijiste")
     try:
-        donde = montaje.juntar_voces(cuenta, pid, faltan, wav)
         borr = lambda q: q.get("borrador") or q["guion"]
+        c, donde = montaje.corrida(cuenta, pid), None
+        entera = bool(c and not c["lista"] and c["cuales"] == faltan and set(faltan) == c["bien"])
+        if entera:      # una sola toma: se escucha entera, y las palabras dicen dónde termina cada parte
+            montaje._corre(["-i", cuenta.listos / str(pid) / "corrida.wav", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav])
+        else:
+            donde = montaje.juntar_voces(cuenta, pid, faltan, wav)
         ps = oir.palabras(wav, montaje.limpio(" ".join(borr(plan["partes"][i]) for i in faltan)))
+        if entera:
+            toma, cortes = montaje._lee_corrida(cuenta, pid), oir.alinear(ps, [borr(plan["partes"][i]) for i in faltan])
+            if cortes is None:      # lo contó de otra manera: se queda el reparto por las pausas
+                cortes = [(a + b) / 2 for a, b in zip([c["en"][str(i)][1] for i in faltan[:-1]], [c["en"][str(i)][0] for i in faltan[1:]])]
+            else:
+                cortes = [montaje.al_silencio(toma, t) for t in cortes]
+            donde = montaje.partir_corrida(cuenta, pid, faltan, cortes, True)
         reparto = oir.repartir(ps, donde, {i: borr(plan["partes"][i]) for i in faltan})
         for i in donde:
             suyas, q = reparto[i], plan["partes"][i]
@@ -999,7 +1011,7 @@ def voz(cuenta, pid, n, archivo):
     return s
 
 
-def voz_entera(cuenta, pid, archivo, marcas=None):
+def voz_entera(cuenta, pid, archivo, marcas=None, corrido=None):
     with cuenta.db() as con:
         plan = externa(_abierta(cuenta, con, pid))["plan"]
     cuales = [i for i, p in enumerate(plan["partes"]) if montaje.graba(p)]
@@ -1009,7 +1021,11 @@ def voz_entera(cuenta, pid, archivo, marcas=None):
             raise ValueError("Faltó una parte. Grábala de nuevo.")
         n = montaje.partir_marcas(cuenta, pid, archivo, marcas)
     else:
-        n = montaje.partir_voz(cuenta, pid, plan, archivo)
+        if corrido:      # solo estas partes; las demás van sin voz
+            if not set(map(int, corrido)) <= set(cuales):
+                raise ValueError("Cambió el guion mientras grababas. Ábrelo de nuevo.")
+            cuales = sorted(set(map(int, corrido)))
+        n = montaje.guardar_corrida(cuenta, pid, plan, archivo, cuales)
     _leida(cuenta, pid, cuales)
     return n
 

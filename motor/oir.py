@@ -1,4 +1,5 @@
 """Escribe lo que se dice en la voz en off, palabra por palabra y con su momento. Todo en este PC, gratis: whisper.cpp y su modelo turbo."""
+import difflib
 import json
 import os
 import re
@@ -190,6 +191,26 @@ def repartir(ps, donde, borradores):
         cortes.append(max(cerca or [max(base_, cortes[-1])], key=lambda k: calza(i, k, -1) + calza(i + 1, k, 1) - abs(k - base_) * .12))
     cortes.append(len(ps))
     return {p: _cabe(ps[u:v], *donde[p]) for p, u, v in zip(partes, cortes, cortes[1:])}
+
+
+def alinear(ps, guiones):
+    """A qué segundo termina cada parte en una toma de corrido, según las palabras. None si lo que se dijo casi no se parece al guion."""
+    dicho, guion, fines = [_llana(w) for w, _, _ in ps], [], []
+    for g in guiones:
+        guion += [x for x in map(_llana, g.replace("*", "").split()) if x]
+        fines.append(len(guion))
+    pares = [(b.a + k, b.b + k) for b in difflib.SequenceMatcher(None, guion, dicho, autojunk=False).get_matching_blocks() for k in range(b.size)]
+    if len(pares) < .35 * max(1, len(guion)):
+        return None
+    sal, desde = [], 1
+    for f in fines[:-1]:
+        antes, luego = max((p for p in pares if p[0] < f), default=(-1, -1)), min((p for p in pares if p[0] >= f), default=(len(guion), len(ps)))
+        a, b = max(desde, antes[1] + 1), max(desde, luego[1])
+        meta = min(b, a + max(0, f - antes[0] - 1))
+        k = max(range(a, min(b, len(ps) - 1) + 1) or [min(a, len(ps) - 1)], key=lambda k: (ps[k - 1][0][-1] in ".!?…") * .8 + min(1, max(0, ps[k][1] - ps[k - 1][2])) - abs(k - meta) * .25)
+        sal.append((ps[k - 1][2] + ps[k][1]) / 2)
+        desde = k + 1
+    return sal
 
 
 def en_trozos(ps, borrador=""):
