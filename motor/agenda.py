@@ -6,7 +6,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
-from . import aprendizaje, estilo_capcut, instagram, variar
+from . import aprendizaje, estilo_capcut, instagram, plan as plan_, variar
 
 MINIMO = {"carrusel": 3, "reel": 4, "historia": 1}
 
@@ -229,6 +229,11 @@ def en_orden(con, titulo):
     con.executemany("UPDATE posts SET programado=? WHERE id=?", [(t, i) for (_, i, _), t in zip(sorted(ps), turnos)])
 
 
+def movibles(con, ahora=None):
+    """Lo que ya tiene fecha pero falta: al llegar una tanda nueva, se vuelve a mezclar con ella."""
+    return con.execute("SELECT * FROM posts WHERE estado='aprobado' AND formato<>'historia' AND pedido=0 AND programado>? ORDER BY programado", ((ahora or time.time()) + plan_.FIJO,)).fetchall()
+
+
 def elegidas(con):
     """A lo que ya le dijiste Va y todavía no tiene fecha."""
     xs = []
@@ -243,40 +248,31 @@ def elegidas(con):
 PARTE = re.compile(r"(.+), parte (\d+)")
 
 
-def ordenar(ps):
-    """Una mezcla pareja: cada viaje se reparte a lo largo de toda la agenda, sin repetir tema ni formato de un día para otro.
+def _siguiente(estos, quedan, t, puestos, mapa, total):
+    """Qué conviene publicar ese día entre estos. quedan: todo lo que falta. puestos: [(cuándo, post o nada, tema)] de lo que ya tiene fecha, en orden.
 
-    Las partes de una historia van en orden y cerca, con dos o tres días entre una y otra: quien vio la primera todavía se acuerda.
+    Las partes de una historia van en orden y separadas por dos días o más, pero sin perderse. El mismo tema no va dos veces seguidas, y cada viaje se reparte.
     """
-    quedan, van = [*ps], []
-    total, puestas, serie = Counter(p["carpeta"] for p in ps), Counter(), {}      # serie: {historia: (última parte, en qué lugar quedó)}
-    de = lambda p: (lambda m: (m[1], int(m[2])) if m else None)(PARTE.fullmatch(p["gancho"] or ""))
-    resumen = lambda p: "resumen" in str(((json.loads(p["receta"] or "{}").get("externa") or {}).get("nombre", ""))).lower()
-    while quedan:
-        n, u = len(van), van[-1] if van else None
+    de = lambda p: (lambda m: (m[1], int(m[2])) if m else None)(PARTE.fullmatch(p["gancho"] or "")) if p else None
+    resumen = lambda p: "resumen" in str(plan_._ficha(p).get("nombre", "")).lower()
+    dia = lambda u: datetime.fromtimestamp(u).date()
+    dias = lambda u: (dia(t) - dia(u)).days
+    partes, abren = [x for p in quedan if (x := de(p))], {p["carpeta"] for p in quedan if resumen(p)}
+    hechas, atras = Counter(tm[1] for _, p, tm in puestos if p), [x for x in puestos if x[0] < t][::-1]
 
-        def puede(p):
-            x = de(p)
-            if not resumen(p) and any(resumen(y) and y["carpeta"] == p["carpeta"] for y in quedan):      # el resumen abre el viaje: promete lo que viene
-                return False
-            return not x or not any(y and y[0] == x[0] and y[1] < x[1] for y in map(de, quedan))
+    def nota(p):
+        x, tm = de(p), plan_.tema(mapa, p)
+        ultima = next((dias(u) for u, q, _ in atras if (y := de(q)) and x and y[0] == x[0] and y[1] < x[1]), None)
+        toca = ultima is not None and ultima >= 2
+        return ((ultima is not None and ultima < 2) * 20      # la parte que sigue, nunca al otro día
+                - (2 + min(3, ultima - 2) if toca else 0)      # y tampoco se hace esperar
+                + sum(w * plan_.roce(tm, y) for w, (_, _, y) in zip((6 if not toca else 1.5, 2, 1), atras))
+                + 1.2 * max(0, sum(plan_.roce(tm, y) == 1 for u, _, y in atras if dias(u) < 7) - (2 if x else 1))
+                + 2 * (hechas[tm[1]] + .5) / total[tm[1]], p["id"])
 
-        def nota(p):
-            x = de(p)
-            lejos = n - serie[x[0]][1] if x and x[0] in serie else 0
-            return (lejos == 1,      # la parte que sigue, nunca al otro día
-                    lejos < 2,      # ya toca la parte que sigue
-                    bool(u) and p["carpeta"] == u["carpeta"],
-                    (puestas[p["carpeta"]] + .5) / total[p["carpeta"]] + (.25 if u and p["formato"] == u["formato"] else 0) if u else p["formato"] != "reel",
-                    p["id"])
-
-        p = min(filter(puede, quedan), key=nota)
-        quedan.remove(p)
-        van.append(p)
-        puestas[p["carpeta"]] += 1
-        if x := de(p):
-            serie[x[0]] = (x[1], n)
-    return van
+    puede = [p for p in estos if (p["carpeta"] not in abren or resumen(p))      # el resumen abre el viaje: promete lo que viene
+             and not ((x := de(p)) and any(y[0] == x[0] and y[1] < x[1] for y in partes))]
+    return min(puede or estos, key=nota)
 
 
 def _cabe(dias, dia, tope):
@@ -285,12 +281,12 @@ def _cabe(dias, dia, tope):
     return all(1 + sum(-k <= d < largo - k for d in ds) <= -(-largo * tope // 7) for largo in range(1, 8) for k in range(largo))
 
 
-def dias_libres(cuenta, con, n, ahora=None):
+def dias_libres(cuenta, con, n, ahora=None, sin=()):
     """Los próximos n turnos, uno por día como mucho, a la mejor hora de la cuenta y sin pasar de lo que eligió publicar por semana."""
     s = semanal(cuenta)
     tope = min(7, s["carrusel"] + s["reel"]) or 7
     ahora = datetime.fromtimestamp(ahora or time.time())
-    llenos = {datetime.fromtimestamp(r[0]).date() for r in con.execute("SELECT coalesce(programado,publicado) FROM posts WHERE estado IN ('aprobado','listo','publicando','publicado') AND formato<>'historia' AND coalesce(programado,publicado) IS NOT NULL")}
+    llenos = {datetime.fromtimestamp(r[0]).date() for r in con.execute(f"SELECT coalesce(programado,publicado) FROM posts WHERE id NOT IN ({','.join(str(int(i)) for i in sin) or 0}) AND estado IN ('aprobado','listo','publicando','publicado') AND formato<>'historia' AND coalesce(programado,publicado) IS NOT NULL")}
     for (r,) in con.execute("SELECT receta FROM posts WHERE estado='propuesto' AND receta LIKE '%\"turno\"%'").fetchall():      # ya tienen fecha, y su video se está creando
         x = json.loads(r).get("externa") or {}
         if x.get("agendar") and x.get("turno"):
@@ -322,25 +318,29 @@ def _pipeline(con):
 
 def repartir(cuenta, con, ps, ahora=None):
     """(orden, turnos, reservados): cada día lleva lo que le toca según tu semana. Si toca reel y vienen en camino, ese día se les guarda."""
-    s, ps = semanal(cuenta), ordenar(ps)
+    sin, mapa = {p["id"] for p in ps if p["estado"] == "aprobado"}, plan_.temas(cuenta)
+    s, quedan, total = semanal(cuenta), [*ps], Counter(plan_.tema(mapa, p)[1] for p in ps)
+    puestos = [(t, None, y) for t, y in plan_.del_feed(con, mapa, sin)]
     r, todo = s["reel"], s["reel"] + s["carrusel"]
-    listos = {True: [p for p in ps if p["formato"] == "reel"], False: [p for p in ps if p["formato"] != "reel"]}
     vienen = _pipeline(con) if r and s["carrusel"] else 0
     desde = (ahora or time.time()) - 6 * 86400
     hay = [(t, _es_reel(f)) for t, f in con.execute("SELECT coalesce(programado,publicado),formato FROM posts WHERE estado IN ('aprobado','listo','publicando','publicado')"
-                                                   " AND formato<>'historia' AND coalesce(programado,publicado)>?", (desde,))]
+                                                   " AND formato<>'historia' AND coalesce(programado,publicado)>? AND id NOT IN (" + (",".join(str(int(i)) for i in sin) or "0") + ")", (desde,))]
     orden, turnos, reservados = [], [], []
-    for t in dias_libres(cuenta, con, len(ps) + vienen, ahora):
-        if not listos[True] and not listos[False]:
+    for t in dias_libres(cuenta, con, len(ps) + vienen, ahora, sin):
+        if not quedan:
             break
         antes = [x for u, x in hay if u < t]
         toca = bool(r) and sum(antes) * todo < r * (len(antes) + 1)
-        if toca and not listos[True] and vienen and listos[False] and t > (ahora or time.time()) + 2 * 86400 and not (reservados and (not turnos or reservados[-1] > turnos[-1])):      # un reel no alcanza a estar hoy ni mañana, y nunca dos días guardados seguidos
+        de_el = [p for p in quedan if _es_reel(p["formato"]) == toca]
+        if toca and not de_el and vienen and t > (ahora or time.time()) + 2 * 86400 and not (reservados and (not turnos or reservados[-1] > turnos[-1])):      # un reel no alcanza a estar hoy ni mañana, y nunca dos días guardados seguidos
             vienen -= 1
             reservados.append(t)
             hay.append((t, True))
             continue
-        p = (listos[toca] or listos[not toca]).pop(0)
+        p = _siguiente(de_el or quedan, quedan, t, sorted(puestos, key=lambda x: x[0]), mapa, total)
+        quedan.remove(p)
+        puestos.append((t, p, plan_.tema(mapa, p)))
         orden.append(p)
         turnos.append(t)
         hay.append((t, _es_reel(p["formato"])))

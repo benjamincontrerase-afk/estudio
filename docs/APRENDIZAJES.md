@@ -23,6 +23,8 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 
 - Un original se puede borrar solo si ninguna propuesta, historia o turno abierto lo nombra en su `receta`: las historias y los clips de un reel no quedan en `post_medios`.
 
+- Repartir primero y asignar días después rompe las reglas: las partes 1 y 2 de una serie caían en días seguidos al separar reels y posts. Elegir la pieza mirando el día exacto y lo que tiene alrededor.
+
 ## Interfaz
 - `web/index.html` tiene muchas clases cortas: buscar si el nombre existe antes de crear otra (`.mazo` chocó y rompió una pantalla).
 - `.contador button` y otras reglas generales deforman botones nuevos. Siempre mirar una captura.

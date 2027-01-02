@@ -17,7 +17,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, mudanza, muestra_apple, muestras, musica_ig, musica_libre, oir, pilares, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, mudanza, muestra_apple, muestras, musica_ig, musica_libre, oir, pilares, plan, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -1273,8 +1273,29 @@ def ver_agenda_propuesta(c):
     """Lo elegido, en el orden y los días que conviene. No agenda nada."""
     cuenta = cuenta_de(c)
     with cuenta.db() as con:
-        ps, turnos, reservados = agenda.repartir(cuenta, con, agenda.elegidas(con))
-        return jsonify(ids=[p["id"] for p in ps], turnos=turnos, reservados=reservados)
+        nuevas, fechadas = agenda.elegidas(con), agenda.movibles(con)
+        ps, turnos, reservados = agenda.repartir(cuenta, con, [*nuevas, *fechadas] if nuevas else [])
+        return jsonify(ids=[p["id"] for p in ps], turnos=turnos, reservados=reservados, movidas=[p["id"] for p in fechadas] if nuevas else [], **_plan_historias(cuenta, con, ps, turnos))
+
+
+def _plan_historias(cuenta, con, ps, turnos):
+    """Cómo quedan las historias al lado de esa agenda, y qué lleva cada semana."""
+    mapa = plan.temas(cuenta)
+    feed = [(t, plan.tema(mapa, p)) for p, t in zip(ps, turnos)]
+    hs, todas = plan.historias(cuenta, con, feed, {p["id"] for p in ps}), plan.series(con)
+    nombres = {f"carpeta {r[0]}": r[1] for r in con.execute("SELECT id,nombre FROM carpetas")}
+    return dict(historias=[dict(ids=[p["id"] for p in todas[k]], cuando=t, porque=x) for k, t, x in hs],
+                semanas=plan.resumen([(t, p["formato"], plan.tema(mapa, p)) for p, t in zip(ps, turnos)], [(t, plan.tema(mapa, todas[k][0])) for k, t, _ in hs], nombres))
+
+
+@app.post("/api/<c>/agenda/historias")
+def ver_historias_con(c):
+    """Cambiaste el orden: las historias se acomodan a eso. No agenda nada."""
+    cuenta, d = cuenta_de(c), request.get_json() or {}
+    with cuenta.db() as con:
+        suyas = {p["id"]: p for p in [*agenda.elegidas(con), *agenda.movibles(con)]}
+        ps = [suyas[int(i)] for i in d.get("ids", []) if int(i) in suyas]
+        return jsonify(_plan_historias(cuenta, con, ps, [float(t) for t in d.get("turnos", [])][:len(ps)]))
 
 
 @app.post("/api/<c>/agenda/propuesta")
@@ -1283,12 +1304,18 @@ def aceptar_agenda(c):
     ids, turnos, reservados = [int(x) for x in d.get("ids", [])], [float(x) for x in d.get("turnos", [])], [float(x) for x in d.get("reservados", [])]
     with cuenta.db() as con:
         ps = {p["id"]: p for p in agenda.elegidas(con)}
-        if not ids or len(set(ids)) != len(ids) or any(i not in ps for i in ids):
+        fechadas = {p["id"]: p for p in agenda.movibles(con) if p["id"] in ids}
+        ps |= fechadas
+        if not ids and d.get("historias") is not True or len(set(ids)) != len(ids) or any(i not in ps for i in ids):
             raise ValueError("Algo cambió mientras mirabas. Vuelve a abrir la agenda")
-        espera, libres = 0, set(agenda.dias_libres(cuenta, con, 400))      # los días que se vieron en pantalla, si siguen libres
+        espera, libres = 0, set(agenda.dias_libres(cuenta, con, 400, sin=fechadas))      # los días que se vieron en pantalla, si siguen libres
         if len(turnos) != len(ids) or len({*turnos, *reservados}) != len(turnos) + len(reservados) or not {*turnos, *reservados} <= libres:
             raise ValueError("Algo cambió mientras mirabas. Vuelve a abrir la agenda")
+        con.executemany("UPDATE posts SET programado=NULL WHERE id=?", [(i,) for i in fechadas])
         for i, t in zip(ids, turnos):
+            if i in fechadas:
+                con.execute("UPDATE posts SET programado=? WHERE id=?", (t, i))
+                continue
             p, ex = ps[i], propuestas.externa(ps[i])
             if p["render"] == "listo" and (not ex or ex.get("alta")):
                 aprobar(cuenta, con, p, turno=t)
@@ -1299,9 +1326,11 @@ def aceptar_agenda(c):
                 espera += 1
             else:
                 raise ValueError("Una de las fotos todavía se está preparando. Prueba en un minuto")
-    instagram.guardar_ajustes(cuenta, reservados=reservados)
+    if ids:
+        instagram.guardar_ajustes(cuenta, reservados=reservados)
+    hs = plan.agendar_historias(cuenta)["dias"] if d.get("historias") is True else 0
     DESPERTAR.set()
-    return jsonify(n=len(ids), espera=espera)
+    return jsonify(n=len(ids), espera=espera, historias=hs)
 
 
 @app.post("/api/<c>/historias")

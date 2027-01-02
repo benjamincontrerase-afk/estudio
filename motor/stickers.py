@@ -41,9 +41,9 @@ def leer(f):
         if pregunta and opciones:
             escrito = f"{_mayus(pregunta)} *{_lista(opciones)}*"
         elif pregunta:
-            escrito = f"{_mayus(pregunta)} *Cuéntame*"
+            escrito = _pregunta(_mayus(pregunta))
         elif tipo == "cuestionario" and opciones:
-            escrito = f"¿{_mayus(_lista(opciones))}? *Cuéntame*"
+            escrito = _pregunta(f"¿{_mayus(_lista(opciones))}?")
         elif tipo == "pregunta" and resto:
             escrito = _mayus(resto)
     elif tipo == "lugar":
@@ -55,6 +55,15 @@ def leer(f):
     if "escrito" in f:
         escrito = f["escrito"]
     return dict(tipo=tipo, real=tipo in REALES, idea=s, pide=pregunta or ("" if tipo in ("enlace", "cuestionario") else resto), opciones=opciones, escrito=escrito, cuentas=cuentas)
+
+
+INVITA = ("Cuéntame", "Te leo", "Dime")
+
+
+def _pregunta(t):
+    """«¿Oficina *o isla*?» se responde sola. Las demás llevan una invitación, que va cambiando para no cansar."""
+    m = re.search(r"\s(?=[ou]\s[^?]{1,32}\?$)", t)
+    return f"{t[:m.start()]} *{t[m.end():-1]}*?" if m else f"{t} *{INVITA[sum(map(ord, t)) % len(INVITA)]}*"
 
 
 def _lista(xs):
