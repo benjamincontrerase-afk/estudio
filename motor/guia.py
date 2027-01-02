@@ -92,7 +92,11 @@ La app reparte posts, reels e historias en un solo calendario (`motor/plan.py`).
 ### Al corregir una propuesta
 - La voz grabada sigue a su parte aunque cambie de lugar, siempre que el `guion` sea igual letra por letra.
 - El `titulo` y el `caption` nuevos reemplazan a los anteriores. Si la persona escribió su propio caption, se respeta; para cambiarlo porque lo pidió, agrega `"caption_nuevo":true`.
-- En `falta` va solo lo que sigue faltando. Saca lo que ya respondieron."""
+- En `falta` va solo lo que sigue faltando. Saca lo que ya respondieron.
+- Ya pueden cambiar ellos los textos del video y poner un círculo o una flecha, desde Elegir deslizando (el lápiz) o desde Ajustar. Antes de corregir, lee el `recibida.json`, pero no asumas que es lo último: lo que cambiaron en la app puede no estar ahí. Si piden tocar un texto, cambia solo esa parte.
+
+### Círculos y flechas
+Para señalar algo, agrega al plan, al lado de `partes`: `"marcas":[{"tipo":"circulo","r":0.12,"s":"<sha>","puntos":[[segundo del clip, x, y]]}]`. `tipo` es `circulo` o `flecha`; `x` e `y` van de 0 a 1 en el cuadro vertical ya recortado; `r` es el tamaño (0.08 chico, 0.2 grande). Con un punto dura 2,5 segundos; con varios, sigue lo que se mueve. Solo si viste el cuadro y sabes dónde está: si no, deja que lo ponga la persona y dilo en `falta`. Si no mandas `marcas`, se conservan las que puso; `"marcas":[]` las quita. No pasan al proyecto de CapCut."""
 
 
 def al_dia(cuenta):

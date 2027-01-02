@@ -48,6 +48,9 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 - Video cortado o enorme en "Elegir deslizando" en un iPhone: primero los ajustes del teléfono. Se resolvió con Safari > Zoom de página al 100 % (también "Otros sitios web"), Zoom de pantalla en Estándar, Tamaño en Normal y cerrar la app por completo; no se supo cuál de esos fue. Desde el ícono no hay barra de Safari: el zoom se cambia en los ajustes del iPhone. Si el usuario dice que es un ajuste, partir por ahí. En la rama `claude/mazo-letra-grande` hay un arreglo sin probar en iPhone.
 - Dejar abierta la pantalla de la app puede demorar la actualización.
 
+- Una regla general como `#mazo svg` achicó el círculo que se dibuja sobre el video solo dentro del mazo. Probar lo que va encima del video en las tres partes donde sale: ficha, pantalla completa y mazo.
+- Lo que señala algo en un video se guarda con el segundo del clip original, no con el del video armado: al grabar la voz cambian todos los tiempos.
+
 ## Estados
 - Al rehacer algo, mirar siempre la última versión: la reemplazada aparecía como rechazada.
 - Lo que el usuario se salta no debe seguir contando como pendiente.

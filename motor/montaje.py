@@ -416,6 +416,72 @@ def escribir_ass(plan, partes, ruta, letra, vista=None):
     ruta.write_text("\n".join(L) + "\n", "utf-8")
 
 
+# ---------- círculos y flechas ----------
+def limpia_marcas(xs):
+    """[{tipo: circulo|flecha, r: tamaño, s: sha del clip, puntos: [[segundo del clip, x, y]]}]. Van atadas al clip y no al segundo del video: si la voz cambia los tiempos, siguen señalando lo mismo."""
+    sal = []
+    for m in xs or []:
+        ps = sorted([round(max(0., float(e)), 3), round(min(1., max(0., float(x))), 4), round(min(1., max(0., float(y))), 4)] for e, x, y in m["puntos"])
+        if not re.fullmatch(r"[0-9a-f]{64}", str(m["s"])) or not 0 < len(ps) <= 40 or not all(np.isfinite(ps).ravel()):
+            raise ValueError("No entendí esa marca")
+        sal.append(dict(tipo="flecha" if m.get("tipo") == "flecha" else "circulo", r=round(min(.4, max(.04, float(m.get("r") or .12))), 3), s=m["s"], puntos=ps))
+    if len(sal) > 12:
+        raise ValueError("Son muchas marcas para un video: deja hasta 12")
+    return sal
+
+
+SOLA, ANTES, COLA = 2.5, .15, .6      # segundos que dura una marca de un solo toque, y lo que aparece antes y sigue después de los toques
+
+
+def marcas_en(plan, cortes):
+    """Cuándo y dónde se ve cada marca: [{k, tipo, r, sube, a, b, de: [x, y], a_: [x, y]}] en segundos del video. cortes: [dict(s, ini, v, desde, n)]"""
+    sal = []
+    for k, m in enumerate(plan.get("marcas") or []):
+        ps = m["puntos"]
+        es, xs, ys = zip(*ps)
+        fin = es[-1] + (SOLA if len(ps) == 1 else COLA)
+        donde = lambda e: [round(float(np.interp(e, es, xs)), 4), round(float(np.interp(e, es, ys)), 4)]
+        for q in cortes:
+            if q["s"] != m["s"]:
+                continue
+            a, b = max(es[0] - ANTES, q["ini"]), min(fin, q["ini"] + q["n"] / FPS * q["v"])
+            if b - a < .1:
+                continue
+            t = lambda e: round(q["desde"] / FPS + (e - q["ini"]) / q["v"], 3)
+            bordes = [a, *(e for e in es if a < e < b), b]
+            sal += [dict(k=k, tipo=m["tipo"], r=m["r"], sube=ps[0][2] < .25, a=t(u), b=t(w), de=donde(u), a_=donde(w)) for u, w in zip(bordes, bordes[1:]) if t(w) > t(u)]
+    return sal
+
+
+def _dibujo(m):
+    """La forma en el idioma de los subtítulos, en una caja que parte en 0,0, y dónde queda el punto que señala: (trazos, x, y)."""
+    R = m["r"] * 1080
+    if m["tipo"] == "circulo":
+        g, sale = max(7, R * .09), ""
+        for r, gira in ((R, 1), (R - g, -1)):      # el de adentro al revés: así queda hueco
+            c = r * .5523
+            p = [(r, 0), (r, c), (c, r), (0, r), (-c, r), (-r, c), (-r, 0), (-r, -c), (-c, -r), (0, -r), (c, -r), (r, -c), (r, 0)]
+            p = [f"{round(x + R)} {round(y * gira + R)}" for x, y in p]
+            sale += f"m {p[0]} b {' '.join(p[1:])} "
+        return sale.strip(), R, R
+    alto, abajo = R * 2, m["sube"]      # la flecha cae desde arriba; muy arriba no cabe, y sube desde abajo
+    p = [(.36, 0), (.64, 0), (.64, .55), (1, .55), (.5, 1), (0, .55), (.36, .55)]
+    p = [(x * alto * .6, (1 - y if abajo else y) * alto) for x, y in p]
+    return "m " + " l ".join(f"{round(x)} {round(y)}" for x, y in p), alto * .3, -24 if abajo else alto + 24
+
+
+def escribir_marcas(segs, ruta):
+    """Suma los círculos y las flechas al archivo de textos."""
+    L = []
+    for m in segs:
+        d, cx, cy = _dibujo(m)
+        (x0, y0), (x1, y1) = ((round(x * 1080 - cx, 1), round(y * 1920 - cy, 1)) for x, y in (m["de"], m["a_"]))
+        L.append(f"Dialogue: 1,{_hms(m['a'])},{_hms(m['b'])},S,,0,0,0,,{{\\an7\\move({x0},{y0},{x1},{y1})\\1c&H4DD8FF&\\3c&H000000&\\3a&H90&\\bord2\\shad0\\p1}}{d}{{\\p0}}")
+    if L:
+        with open(ruta, "a", encoding="utf-8") as f:
+            f.write("\n".join(L) + "\n")
+
+
 # ---------- sonido del momento ----------
 def callados(cuenta, cortes, todo=False):
     """[True si ese corte va sin su sonido]. Se escucha todo, menos lo que alguien conversa: eso solo entra si la persona lo elige. Con todo=True no se calla nada: el sonido es la gracia del video. cortes: [(sha, desde, segundos, sinc)]"""
@@ -661,6 +727,8 @@ def armar(cuenta, pid, plan, destino, alta=False):
         *letra, propias = gustos.elegidas(cuenta)
         letra.append([x[1] for x in gustos.archivos(cuenta)])
         escribir_ass(plan, x["partes"], d / "texto.ass", letra, estilo_capcut.vista(cuenta))
+        x["marcas"] = marcas_en(plan, [dict(s=q["c"]["s"], ini=q["ini"], v=q["v"], desde=q["desde"], n=q["n"]) for q in x["cortes"]])
+        escribir_marcas(x["marcas"], d / "texto.ass")
         shutil.copytree(LETRAS, d / "letras")
         for r in propias:
             shutil.copy(r, d / "letras")

@@ -54,7 +54,7 @@ def _plan(x):
             partes[-1].update(voz="clip", habla=dict(s=h["s"], a=round(float(h["a"]), 2), b=round(float(h["b"]), 2)))
     if not partes:
         raise ValueError("el plan no tiene partes")
-    return dict(partes=partes, musica={})
+    return dict(partes=partes, musica={}, **({"marcas": montaje.limpia_marcas(x["marcas"])} if "marcas" in x else {}))
 
 
 def recibir(cuenta):
@@ -432,6 +432,8 @@ def _guardar(cuenta, nombre, x):
             plan["musica"] = e.get("plan", {}).get("musica", {})
             if e.get("plan", {}).get("cambios"):      # los textos que corrigió a mano
                 plan["cambios"] = e["plan"]["cambios"]
+            if "marcas" not in plan and e.get("plan", {}).get("marcas"):      # los círculos y flechas que puso
+                plan["marcas"] = e["plan"]["marcas"]
             if e.get("leido"):
                 ex["leido"] = {str(i): e["leido"][str(j)] for i, j in van.items() if str(j) in e["leido"]}
             if isinstance(e.get("portada"), dict) and e["portada"].get("s") in {c["s"] for q in plan["partes"] for c in q["cortes"]}:      # la portada que eligió, si su toma sigue en el video
@@ -651,7 +653,7 @@ def renderizar(cuenta, post, destino):
     from . import linea      # aquí para no cruzar las importaciones
     linea.anotar(cuenta, pid, plan, x)
     info |= dict(dura=round(x["total"] / montaje.FPS, 1), cortes=len(x["cortes"]), empieza=round(x["empieza"], 1), voces=[round(x["voces"].get(i, 0), 1) for i in range(len(plan["partes"]))],
-                 lineas=montaje.lineas(plan, x["partes"]), desde=[round(q["desde"] / montaje.FPS, 2) for q in x["partes"]], largo=[round(q["n"] / montaje.FPS, 2) for q in x["partes"]], paquete=False)
+                 lineas=montaje.lineas(plan, x["partes"]), marcas=x["marcas"], desde=[round(q["desde"] / montaje.FPS, 2) for q in x["partes"]], largo=[round(q["n"] / montaje.FPS, 2) for q in x["partes"]], paquete=False)
     tapa = casa / f"tapa{post['version']}.jpg"
     with cuenta.db() as con:
         m = con.execute("SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id WHERE x.post_id=?", (pid,)).fetchone()
@@ -778,7 +780,7 @@ def _usuarios(xs, tope):
     return salen
 
 
-SUYAS = ("fuente", "va", "elegir", "pedir", "guion", "cancion", "rearmar", "iterar", "textos", "cortes")
+SUYAS = ("fuente", "va", "elegir", "pedir", "guion", "cancion", "rearmar", "iterar", "textos", "cortes", "escrito", "marcas")
 
 
 def _en_guion(parte, antes, t, salta):
@@ -790,6 +792,33 @@ def _en_guion(parte, antes, t, salta):
             return False
     parte["guion"] = g[:i] + t + g[i + len(antes):]
     return True
+
+
+def _escrito(ex, d):
+    """d: {partes: {n: {guion, rotulo: [líneas]}}}. Devuelve True si algo cambió. Una parte que ya tiene lo que se dijo no se toca: esa se corrige en Textos en pantalla."""
+    plan, llano, cambio = ex["plan"], lambda t, n: re.sub(r"\s+", " ", str(t or "")).strip()[:n], False
+    if ex.get("final"):
+        raise ValueError("Este video ya viene de CapCut: los textos se cambian allá")
+    cambios = plan.setdefault("cambios", {})
+    for i, t in (d.get("partes") or {}).items():
+        if not str(i).isdigit() or int(i) >= len(plan["partes"]):
+            raise ValueError("Esa parte no existe")
+        q = plan["partes"][int(i)]
+        if "guion" in t and not q.get("dicho"):
+            g = llano(t["guion"], 600)
+            if not g and q.get("voz", "off") == "off" and q.get("guion"):
+                raise ValueError("Una parte con voz no puede quedar sin texto")
+            if g != q.get("guion", ""):
+                q["guion"], cambio = g, True
+        if "rotulo" in t:
+            r = [y for y in (llano(y, 40) for y in t["rotulo"][:3]) if y]
+            if r != [y for y in (cambios.get(y, y) for y in q.get("rotulo") or []) if y]:
+                for y in q.get("rotulo") or []:
+                    cambios.pop(y, None)
+                for y in r:
+                    cambios.pop(y, None)
+                q["rotulo"], cambio = r, True
+    return cambio
 
 
 def _leida(cuenta, pid, cuales):
@@ -930,6 +959,15 @@ def accion(cuenta, con, p, que, d, persona):
         from . import linea      # aquí para no cruzar las importaciones
         linea.guardar(cuenta, con, p, ex, d)
         rehacer = True
+    elif que == "escrito":      # los textos completos, parte por parte, antes de grabar
+        rehacer = _escrito(ex, d)
+    elif que == "marcas":
+        from . import linea      # aquí para no cruzar las importaciones
+        if ex.get("final"):
+            raise ValueError("Este video ya viene de CapCut: las marcas se ponen allá")
+        ex["plan"]["marcas"] = montaje.limpia_marcas(d.get("marcas"))
+        ex["info"] = dict(ex.get("info") or {}, marcas=montaje.marcas_en(ex["plan"], linea.armados(cuenta, p["id"])))
+        rehacer = bool(ex.get("alta"))      # en alta van pegadas al video
     elif que == "rearmar":
         rehacer = True
     else:

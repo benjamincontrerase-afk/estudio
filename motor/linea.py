@@ -54,6 +54,19 @@ def _cortes(cuenta, pid, plan):
     return anotar(cuenta, pid, plan, montaje.calcular(cuenta, pid, plan))
 
 
+def armados(cuenta, pid):
+    """Los cortes del video que se está viendo, con el cuadro en que parte cada uno."""
+    try:
+        cs = json.loads((cuenta.listos / str(pid) / "linea.json").read_text("utf-8"))["cortes"]
+    except (OSError, KeyError, json.JSONDecodeError):
+        raise ValueError("El video todavía se está armando. Prueba en un momento.")
+    t, sal = 0, []
+    for c in cs:
+        sal.append(dict(s=c["s"], ini=c["a"], v=c["v"], desde=t, n=c["n"]))
+        t += c["n"]
+    return sal
+
+
 def _catalogo(cuenta):
     """{sha: (qué se ve, [[desde, hasta, qué]])}, para buscar una toma por lo que muestra."""
     try:
