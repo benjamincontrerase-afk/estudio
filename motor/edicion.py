@@ -568,9 +568,18 @@ def liviana(cuenta, ruta):
         raise KeyError(ruta)
     finally:
         tmp.unlink(missing_ok=True)
-    for f in sorted(carpeta.glob("*.jpg"), key=lambda f: f.stat().st_mtime)[:-800]:
-        f.unlink(missing_ok=True)
+    _podar(carpeta)
     return final
+
+
+def _podar(carpeta, tope=800):
+    """Deja las últimas. Varias se hacen a la vez: una puede desaparecer mientras se miran."""
+    try:
+        xs = [(f.stat().st_mtime, f) for f in carpeta.glob("*.jpg") if not f.name.endswith(".tmp.jpg")]
+        for _, f in sorted(xs, key=lambda x: x[0])[:-tope]:
+            f.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def archivos(cuenta, post):
