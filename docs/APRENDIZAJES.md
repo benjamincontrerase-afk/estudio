@@ -31,6 +31,7 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 - En el celular todo pasa por una conexión lenta. Nunca mostrar fotos o videos en tamaño completo sin algo liviano antes: usar `/liviana/<archivo>` y cargar el video encima. Un cuadro vacío se ve como algo roto.
 - Probar lo que se pide de a varios con 20 pedidos a la vez y la carpeta vacía: `/liviana` fallaba solo la primera vez, porque un archivo temporal de otro pedido desaparecía mientras se listaba.
 - Probar las pantallas del celular también con red lenta y con el PC sin responder.
+- Video cortado o enorme en "Elegir deslizando" en un iPhone: primero los ajustes del teléfono. Se resolvió con Safari > Zoom de página al 100 % (también "Otros sitios web"), Zoom de pantalla en Estándar, Tamaño en Normal y cerrar la app por completo; no se supo cuál de esos fue. Desde el ícono no hay barra de Safari: el zoom se cambia en los ajustes del iPhone. Si el usuario dice que es un ajuste, partir por ahí. En la rama `claude/mazo-letra-grande` hay un arreglo sin probar en iPhone.
 - Dejar abierta la pantalla de la app puede demorar la actualización.
 
 ## Estados
