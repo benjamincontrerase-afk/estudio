@@ -1,5 +1,6 @@
 """Cuida el disco del PC: borra lo que ya cumplió, avisa de lo que no se usa y no toca nada que aún sirva."""
 import json
+import re
 import shutil
 import time
 
@@ -60,6 +61,32 @@ def _peso(ruta):
         return 0
 
 
+SHA = re.compile(r"\b[0-9a-f]{64}\b")
+
+
+def _ya_cumplieron(con, ids):
+    """Todo lo que usó algo publicado, también los clips sueltos de un video, menos lo que otra propuesta, historia o turno todavía necesita."""
+    if not ids:
+        return []
+    abiertos = "('propuesto','aprobado','listo','publicando')"
+    de = lambda donde: {s for (r,) in con.execute(f"SELECT receta FROM posts WHERE {donde}") for s in SHA.findall(r or "")} | \
+        {s for (s,) in con.execute(f"SELECT m.sha FROM post_medios x JOIN medios m ON m.id=x.medio_id JOIN posts p ON p.id=x.post_id WHERE {donde.replace('estado', 'p.estado').replace('id IN', 'p.id IN')}")}
+    sobran = de(f"id IN ({','.join(str(int(i)) for i in ids)})") - de(f"estado IN {abiertos}")
+    return [m for m in con.execute("SELECT id,sha,archivo FROM medios WHERE sin_original=0 AND estado<>'mapa'").fetchall() if m["sha"] in sobran]
+
+
+def _avisar_claude(cuenta):
+    """claude/sin_original.json: lo que ya se publicó y salió del PC. No sirve para propuestas nuevas."""
+    d = cuenta.dir / "claude"
+    if d.is_dir():
+        with cuenta.db() as con:
+            xs = [s for (s,) in con.execute("SELECT sha FROM medios WHERE sin_original=1")]
+        try:
+            (d / "sin_original.json").write_text(json.dumps(xs), "utf-8")
+        except OSError:
+            pass
+
+
 def limpiar(cuenta, forzar=False):
     """Una vez por hora. Devuelve los bytes liberados."""
     if not activo(cuenta) or (not forzar and time.time() - _ultima.get(cuenta.id, 0) < 3600):
@@ -68,12 +95,10 @@ def limpiar(cuenta, forzar=False):
     libres, dias = 0, limites()["dias"]
     with cuenta.db() as con:
         posts = {p["id"]: p for p in con.execute("SELECT id,estado,version,render,publicado FROM posts")}
-        usados = con.execute("SELECT m.id,m.archivo,x.post_id FROM medios m JOIN post_medios x ON x.medio_id=m.id WHERE m.sin_original=0").fetchall()
-    # 1. originales de lo que ya se publicó, solo si el resultado final existe
+        salidos = [p for p in posts.values() if p["estado"] == "publicado" and p["publicado"] and time.time() - p["publicado"] >= dias * 86400 and edicion.archivos(cuenta, p)]
+        usados = _ya_cumplieron(con, [p["id"] for p in salidos])
+    # 1. originales de lo que ya se publicó, solo si el resultado final existe y nadie más los espera
     for m in usados:
-        p = posts[m["post_id"]]
-        if p["estado"] != "publicado" or not p["publicado"] or time.time() - p["publicado"] < dias * 86400 or not edicion.archivos(cuenta, p):
-            continue
         ruta = cuenta.originales / m["archivo"]
         n = _peso(ruta)
         try:
@@ -83,6 +108,17 @@ def limpiar(cuenta, forzar=False):
         libres += n
         with cuenta.db() as con:
             con.execute("UPDATE medios SET sin_original=1 WHERE id=?", (m["id"],))
+    for p in salidos:      # el proyecto de CapCut y la versión para stickers ya no hacen falta
+        casa = cuenta.listos / str(p["id"])
+        for f in [casa / "capcut.zip", *(casa / str(p["version"])).glob("limpia.*")]:
+            n = _peso(f)
+            try:
+                f.unlink(missing_ok=True)
+                libres += n
+            except OSError:
+                continue
+    if usados:
+        _avisar_claude(cuenta)
     # 2. versiones de edición que ya fueron reemplazadas, y las de propuestas que ya no existen
     for d in cuenta.listos.iterdir():
         p = posts.get(int(d.name)) if d.name.isdigit() and d.is_dir() else None

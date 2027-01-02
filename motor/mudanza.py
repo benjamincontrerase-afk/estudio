@@ -1,10 +1,11 @@
 """Una copia completa de Estudio en un disco externo: sirve de respaldo y para pasarse a otro PC.
 
 Lleva el código, las dos cuentas, los originales y los accesos. Si se repite sobre la misma copia, solo lleva lo nuevo.
-Nunca borra nada del disco: los originales que Estudio ya sacó del PC siguen allá.
+Lo ya publicado queda como salió, en la carpeta Publicado. Sus originales salen del disco cuando salen del PC. Nada más se borra, y nunca fuera de Respaldo Estudio.
 """
 import json
 import os
+import re
 import shutil
 import sqlite3
 import string
@@ -34,6 +35,8 @@ PARA PASARLA A UN PC NUEVO
    Está en estudio\cuentas\pajaros\claude\mudanza y trae la skill y las tareas diarias.
 
 La publicación automática llega apagada, para que los dos PC no publiquen lo mismo.
+
+En "Publicado" está lo que ya subiste, tal como salió, con su texto y su enlace.
 
 CUIDADO: aquí van los accesos a Instagram y todas sus fotos y videos. Guarda este disco como guardarías tus llaves.
 """
@@ -177,9 +180,63 @@ def copiar(raiz, destino):
     malos = [str(rel) for o, rel, tam, _ in lista if o.suffix != ".db" and rel.name != "ajustes.json" and o.is_file() and o.stat().st_size == tam and not ((casa / rel).is_file() and (casa / rel).stat().st_size == tam)]
     if malos:
         raise OSError(f"{len(malos)} archivos no quedaron iguales, como {malos[0]}")
+    PASO["que"] = "Guardando lo publicado"
+    _soltar(raiz, casa, _publicado(raiz, destino))
     (destino / "PASAR A ESTE PC.bat").write_bytes(PASAR.replace("\n", "\r\n").encode("ascii"))
     (destino / "LEEME PRIMERO.txt").write_text(LEEME.format(fecha=time.strftime("%d/%m/%Y a las %H:%M")), "utf-8-sig")
     return len(lista), nuevos
+
+
+def _publicado(raiz, destino):
+    """Publicado/<cuenta>/<fecha título>/: lo que se subió, con su texto y su enlace. Devuelve, por cuenta, lo que ya puede salir de la copia."""
+    sueltos = {}
+    for bd in sorted((raiz / "cuentas").glob("*/estudio.db")):
+        cuenta = bd.parent
+        if cuenta.name.startswith("_"):
+            continue
+        with closing(sqlite3.connect(f"{bd.resolve().as_uri()}?mode=ro", uri=True, timeout=30)) as con:
+            con.row_factory = sqlite3.Row
+            ps = con.execute("SELECT id,formato,version,gancho,caption,hashtags,publicado,enlace,receta FROM posts WHERE estado='publicado' AND publicado IS NOT NULL").fetchall()
+            fuera = {r[0] for r in con.execute("SELECT archivo FROM medios WHERE sin_original=1")}
+            no_van = {str(r[0]) for r in con.execute("SELECT id FROM posts WHERE estado='rechazado'")}
+        for p in ps:
+            r = json.loads(p["receta"] or "{}")
+            x = r.get("externa") or r.get("pensado") or {}
+            n = (x.get("historia") or {}).get("n")
+            titulo = re.sub(r"[^\w .,-]", "", str(x.get("titulo") or p["gancho"] or p["formato"])).strip(" .")[:60]
+            casa = destino / "Publicado" / cuenta.name / f"{time.strftime('%Y-%m-%d', time.localtime(p['publicado']))} {p['formato']} {titulo}{f' {n}' if n else ''} ({p['id']})"
+            suyos = [f for f in (cuenta / "listos" / str(p["id"]) / str(p["version"])).glob("*") if f.stem.isdigit() and f.suffix in (".jpg", ".mp4")]
+            if not suyos or (casa / "texto.txt").is_file():
+                continue
+            casa.mkdir(parents=True, exist_ok=True)
+            for f in suyos:
+                tmp = casa / f"{f.name}.copiando"
+                shutil.copy2(f, tmp)
+                os.replace(tmp, casa / f.name)
+            (casa / "texto.txt").write_text("\n\n".join(t for t in (p["caption"], p["hashtags"], p["enlace"]) if t) or "Sin texto", "utf-8-sig")      # al final: dice que está completo
+        sueltos[cuenta.name] = fuera, no_van
+    return sueltos
+
+
+def _soltar(raiz, casa, sueltos):
+    """Saca de la copia lo que el PC ya soltó: originales publicados y ediciones reemplazadas. Solo si en el PC tampoco están."""
+    for cuenta, (fuera, no_van) in sueltos.items():
+        aqui, alla = raiz / "cuentas" / cuenta, casa / "cuentas" / cuenta
+        for a in fuera:
+            if a and Path(a).name == a and not (aqui / "originales" / a).exists():
+                (alla / "originales" / a).unlink(missing_ok=True)
+        for d in (alla / "listos").glob("*"):
+            pc = aqui / "listos" / d.name
+            if not d.is_dir() or not d.name.isdigit():
+                continue
+            if d.name in no_van and not pc.exists():
+                shutil.rmtree(d, ignore_errors=True)
+            elif pc.is_dir():
+                for v in d.iterdir():
+                    if v.is_dir() and v.name.isdigit() and not (pc / v.name).exists() and any(q.is_dir() and q.name.isdigit() and int(q.name) > int(v.name) for q in pc.iterdir()):
+                        shutil.rmtree(v, ignore_errors=True)
+            if pc.is_dir() and not (pc / "capcut.zip").exists():
+                (d / "capcut.zip").unlink(missing_ok=True)
 
 
 def _trabaja(disco):

@@ -29,6 +29,12 @@ Un pedido que dice «Dato que faltaba» o «Contexto» no pide rehacer el video:
 `claude/pilares.json` es lo que la persona ve de ti en Ajustes, y `claude/pilares_suyos.json` lo que ella agregó (`si`) o sacó (`no`). Lee los dos antes de escribir cualquier cosa: lo de `si` manda, y lo de `no` no se usa ni se vuelve a poner. El segundo no lo escribas.
 Actualiza el primero solo cuando aprendas algo de verdad: un pedido, un motivo en `no_van.json`, un cambio que se repite o un número nuevo. Formato: `{"fecha":"AAAA-MM-DD","quien":"una línea","pilares":[{"t":"…","d":"…","f":"dicho|numeros|visto"}],"voz":[…],"palabras":[…],"evita":[…],"mirada":[…],"funciona":[…]}`. Hasta 6 por sección, frases cortas y en segunda persona. `f` dice de dónde salió: no pongas `dicho` si no lo dijo. Nada privado ni que pueda doler, porque lo ven las dos personas.
 
+### Largo de los textos
+- Carrusel: 35 a 60 palabras. Una foto sola: 50 a 75. Reel: 30 a 60. Más largo solo si es una guía paso a paso o una historia que lo pide.
+- Más información, no más texto: la primera línea engancha en menos de 100 letras, después el lugar con su nombre, un dato útil o curioso comprobado, y una pregunta fácil de responder. Párrafos de una o dos frases.
+- Si un dato no está confirmado, no va. Hasta 5 hashtags: es el tope de Instagram.
+- `sin_original.json`, si existe, son tomas ya publicadas que salieron del PC: no las uses en propuestas nuevas.
+
 ### Historias
 `claude/historias.json` dice cuántas series hay por decidir, cuáles ya se hicieron y qué hay publicado en el perfil (con su `ig`). Una serie va en `propuestas/<nombre>/propuesta.json`:
 ```json
