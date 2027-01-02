@@ -40,6 +40,7 @@ Actualiza el primero solo cuando aprendas algo de verdad: un pedido, un motivo e
 La app reparte posts, reels e historias en un solo calendario (`motor/plan.py`). Para eso necesita lo que solo tú sabes:
 - `claude/temas.json`: `{"<nombre de la propuesta o de la historia>":"tema"}`. Agrega una línea por cada cosa nueva que entregues, sin borrar las otras. Usa los temas que ya existen; uno nuevo solo si va a tener varias piezas. Entre 8 y 14 temas por cuenta, en minúscula y que se lean bien, porque salen en pantalla. `"_mixtas":"1,4"` son las carpetas que no son un viaje.
 - Las historias con `ig` invitan a algo que ya está en el perfil: va una por semana. Ten 3 o 4 por decidir o aprobadas, las mejores, y no más: muchas juntas se ven iguales. Elige lo que más alcance, guardados o envíos tuvo y ya pasó hace un mes, sin repetir el `ig`, y que no sean todas del mismo tema. Nómbralas "R tema". No se vuelve a publicar lo antiguo: se invita a verlo.
+- Primero sale el reel o el post de un tema y después sus historias, con otros temas entre medio. Una historia espera a la publicación de su mismo viaje y tema, así que usa en las dos exactamente el mismo tema. Las historias se agendan cuando ya no queda nada por elegir.
 - Una serie de reels se titula igual y termina en ", parte N": así sale en orden, con dos días o más entre una y otra.
 - Propón mirando qué falta: si un tema ya tiene 6 piezas por salir, busca otro. Cada semana debería haber algo para guardar, algo para reír y algo del tema principal de la cuenta.
 

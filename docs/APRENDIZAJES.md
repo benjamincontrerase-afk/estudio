@@ -27,6 +27,9 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 
 - Las historias que invitan a un post se veían todas iguales porque compartían una sola plantilla: el problema era el diseño, no el texto. Variar `molde`, y nunca cerrar todas con la misma palabra.
 
+- Un botón de «Agendar las historias» al final del mazo se tocó sin querer y puso fecha a un mes entero, sin forma de volver atrás. Lo que cambia muchas cosas de una vez se hace desde un solo lugar, mostrando antes el resultado, y necesita su botón para deshacer.
+- El plan de historias no miraba lo que faltaba por salir: 21 de 26 iban antes que el reel o post de su tema. `plan.abre` lo decide; si el reel no tiene fecha, la historia espera.
+
 ## Notificaciones
 - En iPhone solo llegan si Estudio se abre desde el ícono de la pantalla de inicio y la persona las activa con un toque. El cifrado se probó contra el ejemplo oficial (RFC 8291); falta confirmar la llegada a un iPhone real.
 - Solo se aceptan suscripciones de Apple, Google, Mozilla y Microsoft: la app no debe escribirle a cualquier dirección.

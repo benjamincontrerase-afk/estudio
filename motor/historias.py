@@ -375,7 +375,12 @@ def agendar(cuenta, serie):
             raise ValueError("Esa serie ya no está")
         if any(p["render"] != "listo" for p in ps):
             raise ValueError("Todavía se está preparando. Prueba en un minuto")
-        t, usados = dia_libre(cuenta, con), {r[0] for r in con.execute("SELECT programado FROM posts WHERE estado IN ('aprobado','listo')")}
+        from . import plan      # aquí para no cruzar las importaciones
+        mapa = plan.temas(cuenta)
+        desde = plan.abre(con, mapa, plan.del_feed(con, mapa))(plan.tema(mapa, ps[0]), plan.invita(ps))
+        if desde is None:
+            raise ValueError("Primero va su reel o su post. Cuando ese tenga fecha, esta entra después")
+        t, usados = dia_libre(cuenta, con, max(time.time(), desde)), {r[0] for r in con.execute("SELECT programado FROM posts WHERE estado IN ('aprobado','listo')")}
         primero = t
         for p in ps:
             while t in usados:
@@ -383,15 +388,6 @@ def agendar(cuenta, serie):
             con.execute("UPDATE posts SET estado='aprobado', programado=? WHERE id=?", (t, p["id"]))
             t += SALTO
     return primero
-
-
-def agendar_mes(cuenta, dias=30):
-    """Reparte las que gustaron en los próximos días, mirando también lo que sale en el perfil."""
-    from . import plan      # aquí para no cruzar las importaciones
-    r = plan.agendar_historias(cuenta, dias)
-    if not r["dias"]:
-        raise ValueError("No hay historias listas para agendar")
-    return r
 
 
 def votar(cuenta, serie, ids, voto):
@@ -412,8 +408,9 @@ def votar(cuenta, serie, ids, voto):
 
 def cambiar(cuenta, serie, que, d):
     """agendar, quitar (toda la serie o un cuadro), texto, publicar."""
-    if que == "mes":
-        return agendar_mes(cuenta)
+    if que == "soltar":
+        from . import plan      # aquí para no cruzar las importaciones
+        return dict(n=plan.soltar_historias(cuenta))
     if que == "voto":
         return votar(cuenta, serie, d.get("ids") or [], d.get("voto"))
     if que == "agendar":

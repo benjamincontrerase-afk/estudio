@@ -1302,16 +1302,17 @@ def ver_agenda_propuesta(c):
     with cuenta.db() as con:
         nuevas, fechadas = agenda.elegidas(con), agenda.movibles(con)
         ps, turnos, reservados = agenda.repartir(cuenta, con, [*nuevas, *fechadas] if nuevas else [])
-        return jsonify(ids=[p["id"] for p in ps], turnos=turnos, reservados=reservados, movidas=[p["id"] for p in fechadas] if nuevas else [], **_plan_historias(cuenta, con, ps, turnos))
+        return jsonify(ids=[p["id"] for p in ps], turnos=turnos, reservados=reservados, movidas=[p["id"] for p in fechadas] if nuevas else [], **_plan_historias(cuenta, con, ps, turnos, request.args.get("todo") == "1"))
 
 
-def _plan_historias(cuenta, con, ps, turnos):
+def _plan_historias(cuenta, con, ps, turnos, todo):
     """Cómo quedan las historias al lado de esa agenda, y qué lleva cada semana."""
     mapa = plan.temas(cuenta)
     feed = [(t, plan.tema(mapa, p)) for p, t in zip(ps, turnos)]
-    hs, todas = plan.historias(cuenta, con, feed, {p["id"] for p in ps}), plan.series(con)
+    suyos = {p["id"] for p in ps}
+    hs, todas = plan.historias(cuenta, con, feed, suyos, nuevas=todo), plan.series(con)
     nombres = {f"carpeta {r[0]}": r[1] for r in con.execute("SELECT id,nombre FROM carpetas")}
-    return dict(historias=[dict(ids=[p["id"] for p in todas[k]], cuando=t, porque=x) for k, t, x in hs],
+    return dict(historias=[dict(ids=[p["id"] for p in todas[k]], cuando=t, porque=x) for k, t, x in hs], esperan=plan.esperan(cuenta, con, feed, suyos),
                 semanas=plan.resumen([(t, p["formato"], plan.tema(mapa, p)) for p, t in zip(ps, turnos)], [(t, plan.tema(mapa, todas[k][0])) for k, t, _ in hs], nombres))
 
 
@@ -1322,7 +1323,7 @@ def ver_historias_con(c):
     with cuenta.db() as con:
         suyas = {p["id"]: p for p in [*agenda.elegidas(con), *agenda.movibles(con)]}
         ps = [suyas[int(i)] for i in d.get("ids", []) if int(i) in suyas]
-        return jsonify(_plan_historias(cuenta, con, ps, [float(t) for t in d.get("turnos", [])][:len(ps)]))
+        return jsonify(_plan_historias(cuenta, con, ps, [float(t) for t in d.get("turnos", [])][:len(ps)], d.get("todo") is True))
 
 
 @app.post("/api/<c>/agenda/propuesta")
@@ -1355,7 +1356,7 @@ def aceptar_agenda(c):
                 raise ValueError("Una de las fotos todavía se está preparando. Prueba en un minuto")
     if ids:
         instagram.guardar_ajustes(cuenta, reservados=reservados)
-    hs = plan.agendar_historias(cuenta)["dias"] if d.get("historias") is True else 0
+    hs = plan.agendar_historias(cuenta, nuevas=d.get("historias") is True)["dias"]      # sin todo revisado, solo se acomodan las que ya tenían fecha
     DESPERTAR.set()
     return jsonify(n=len(ids), espera=espera, historias=hs)
 
