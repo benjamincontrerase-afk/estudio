@@ -70,13 +70,19 @@ def recibir(cuenta):
             continue
         try:
             x = json.loads(ficha.read_text("utf-8"))
-            if x.get("formato") == "descripciones":      # {propuesta: [como estaba, como queda]}. Lo que la persona ya cambió no se toca
+            if x.get("formato") == "descripciones":      # cambios: {propuesta: [como estaba, como queda]}. Lo que la persona ya cambió no se toca. datos: {propuesta: pregunta}, para pedir contexto sin rehacer el video
                 with cuenta.db() as con:
                     for p in con.execute("SELECT id,caption,receta FROM posts WHERE estado IN ('propuesto','aprobado')").fetchall():
                         q = json.loads(p["receta"] or "{}")
-                        cual = x["cambios"].get((q.get("externa") or q.get("pensado") or {}).get("nombre"))
+                        w = q.get("externa") or q.get("pensado") or {}
+                        cual, dato = x.get("cambios", {}).get(w.get("nombre")), _t(x.get("datos") or {}, w.get("nombre"), 300)
                         if cual and p["caption"].strip() == cual[0].strip():
-                            con.execute("UPDATE posts SET caption=? WHERE id=?", (_t(dict(c=cual[1]), "c", 2200), p["id"]))
+                            w["caption_base"] = _t(dict(c=cual[1]), "c", 2200)
+                            con.execute("UPDATE posts SET caption=? WHERE id=?", (w["caption_base"], p["id"]))
+                        if dato:
+                            w["falta"] = dato
+                        if cual or dato:
+                            con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(q), p["id"]))
                 ficha.replace(d / "recibida.json")
                 continue
             if x.get("formato") == "quitar":      # lo que la persona pidió borrar, y los avisos que ya respondió. Los originales no se tocan

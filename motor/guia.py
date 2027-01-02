@@ -44,6 +44,13 @@ Un reel se cuenta, no se etiqueta. Antes de escribir, lee `claude/narracion.json
 Formato: de 3 a 5 `partes` por reel, de 15 a 45 palabras cada una, con varias tomas en `cortes`. El `d` de cada toma es la cantidad de palabras que se dicen mientras se ve, así la imagen calza con la voz. Ritmo: unas 3 palabras por segundo; entre 65 y 125 palabras en total, y hasta 150 si la historia lo pide. Donde el sonido real es la gracia (un eco, un grito), esa parte va con `"voz":"nada"` y se respeta el silencio.
 Antes de entregar, léelo entero en voz alta, de corrido. Si suena a lista, a folleto o a títulos pegados, no está listo.
 
+### La descripción de un reel
+- Se escribe como se cuenta: dos a cuatro frases que se siguen, en un solo párrafo, y aparte una pregunta o una invitación. Nada de listas, fichas, «Dato: valor» ni frases sueltas una debajo de otra. En una guía, los precios y las horas van dentro de la frase.
+- La primera frase engancha sola, lleva el lugar si se puede y cabe en unas 125 letras, que es lo que se ve sin abrir.
+- Cuenta algo que el video no dice: el dato, la excusa, lo que pasó después. No repite la voz ni el título.
+- De 30 a 65 palabras y hasta 5 hashtags al final.
+- Para pedir contexto sin rehacer el video: `{"formato":"descripciones","cambios":{},"datos":{"<propuesta>":"¿una pregunta concreta?"}}`. Pocas, y solo donde una anécdota suya mejoraría de verdad el guion.
+
 ### Largo de los textos
 - Carrusel: 35 a 60 palabras. Una foto sola: 50 a 75. Reel: 30 a 60. Más largo solo si es una guía paso a paso o una historia que lo pide.
 - Más información, no más texto: la primera línea engancha en menos de 100 letras, después el lugar con su nombre, un dato útil o curioso comprobado, y una pregunta fácil de responder. Párrafos de una o dos frases.
