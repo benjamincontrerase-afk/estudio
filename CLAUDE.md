@@ -8,6 +8,7 @@ App Flask para un PC con Windows, en `http://127.0.0.1:8790`, instalada en `%USE
 
 - `app.py`: rutas y trabajo de fondo. `SOLO_DUENO` lista las funciones que solo usa el dueño.
 - `motor/*.py`: un archivo por tema. `web/index.html`: toda la interfaz.
+- Hoy (`V.inicio`), en este orden: lo que falló, una sola cosa que hacer, la pregunta de Claude, los próximos 7 días, «Después» y «Claude» (pedirle algo y qué pasó). Nada se repite, y lo que no es de hoy va en su pestaña. El buzón se llama «Pedirle algo a Claude» en la pantalla y `buzon` en el código.
 - `motor/plan.py`: el calendario de posts, reels e historias juntos. Antes de cambiarlo, simular un mes con contenido real y medir: temas seguidos, máximo de un tema en 7 días, días entre invitaciones, e historias que salen antes que su reel o post (tienen que ser 0). Las historias entran al plan solo cuando no queda nada por elegir, nunca pegadas a algo del mismo viaje.
 - `motor/avisos.py`: «Qué pasó» y las notificaciones del celular (Web Push). Cada pedido que se marca `listo` lleva `hecho`, lo que la persona va a leer.
 - `motor/narra.py`: escucha los reels publicados y escribe `claude\narracion.json`. De ahí sale cómo narra cada persona.

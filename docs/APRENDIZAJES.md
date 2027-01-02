@@ -40,6 +40,7 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 - `PUERTO` usa también el siguiente para lo público: al probar dos copias, separar los puertos por más de uno.
 
 ## Interfaz
+- Hoy fue sumando tarjetas hasta medir más de tres pantallas: avisos ya vistos arriba de la tarea principal, «Qué pasó» dos veces y la semana al final. Antes de agregar algo ahí, ver si cabe en una fila que ya existe o en otra pestaña, y mirar la captura completa.
 - `web/index.html` tiene muchas clases cortas: buscar si el nombre existe antes de crear otra (`.mazo` chocó y rompió una pantalla).
 - `.contador button` y otras reglas generales deforman botones nuevos. Siempre mirar una captura.
 - En el celular todo pasa por una conexión lenta. Nunca mostrar fotos o videos en tamaño completo sin algo liviano antes: usar `/liviana/<archivo>` y cargar el video encima. Un cuadro vacío se ve como algo roto.
