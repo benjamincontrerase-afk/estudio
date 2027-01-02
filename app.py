@@ -165,6 +165,10 @@ def fondo():
                 pass
             except Exception:
                 traceback.print_exc()
+        try:
+            mudanza.sola()
+        except (OSError, ValueError) as e:
+            print(f"respaldo: {e}")
         actualizar_sola()      # aunque quede trabajo: lo pendiente sigue después de abrir de nuevo
         if not queda:
             DESPERTAR.wait(30)
@@ -175,7 +179,7 @@ def actualizar_sola():
     try:
         if os.environ.get("ESTUDIO_LANZADOR") != "1" or not (numero := version.por_instalar()):
             return
-        quieta = lambda: time.time() - max(USO[0], *ULTIMA_SUBIDA.values(), 0) > 60 and not albumes.ACTIVO and not propuestas.armando_proyecto() \
+        quieta = lambda: time.time() - max(USO[0], *ULTIMA_SUBIDA.values(), 0) > 60 and not albumes.ACTIVO and not mudanza.PASO["anda"] and not propuestas.armando_proyecto() \
             and not any(publicando(c) or ingesta.en_cola(c) for c in map(base.Cuenta, base.ids()))
         if not quieta():
             return
@@ -340,7 +344,11 @@ def ver_mudanza():
 
 @app.post("/api/mudanza")
 def mudar():
-    mudanza.empezar(str((request.get_json(silent=True) or {}).get("disco", "")))
+    d = request.get_json(silent=True) or {}
+    if "sola" in d:
+        mudanza.cambiar_sola(bool(d["sola"]))
+    else:
+        mudanza.empezar(str(d.get("disco", "")))
     return jsonify(mudanza.estado())
 
 

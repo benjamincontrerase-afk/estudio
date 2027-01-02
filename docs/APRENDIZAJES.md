@@ -26,5 +26,8 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 
 ## Cambio de PC
 - Las bases de datos se copian con la función de respaldo de SQLite, no como archivo suelto.
+- La copia nunca borra en el disco. Se pone al día sola una vez al día, pero la primera la pide el dueño desde Ajustes.
+- Actualizar la app no debe cortar una copia: `actualizar_sola` espera a que termine.
+- El navegador de Claude puede estar con la sesión de otra persona. Mirar `/api/yo` antes de asumir que una función de dueño falla.
 - La copia parte con la publicación automática apagada, para que dos PCs no publiquen lo mismo.
 - `PASAR A ESTE PC.bat` no se ha probado en un Windows nuevo. Al usarlo la primera vez, acompañar y anotar aquí qué pasó.
