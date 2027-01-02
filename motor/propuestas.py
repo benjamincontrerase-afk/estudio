@@ -257,6 +257,7 @@ def completar(cuenta):
     """Todas las ideas quedan armadas y a la vista. Nada se guarda aparte."""
     from . import historias      # aquí para no cruzar las importaciones
     historias.escribir_stickers(cuenta)
+    historias.una_letra(cuenta)
     _titulos(cuenta)
     quitar_musica_puesta(cuenta)
     _armar_otra_vez(cuenta, "sin_repetir")
@@ -375,7 +376,7 @@ def _parejas(antes, partes):
 
 
 def _mover_voces(cuenta, pid, van):
-    """Cada voz se va con su parte. Las de partes que ya no están, o que cambiaron de texto, salen del video y quedan en voces_antes."""
+    """Cada voz se va con su parte. Las de partes que ya no están, o que cambiaron de texto, se borran."""
     suyas = {}
     for j in range(30):
         r = montaje.ruta_voz(cuenta, pid, j)
@@ -385,11 +386,8 @@ def _mover_voces(cuenta, pid, van):
     for i, j in van.items():
         if j in suyas:
             suyas.pop(j).replace(montaje.ruta_voz(cuenta, pid, i))
-    if suyas:      # lo que grabó una persona no se puede volver a hacer: se guarda
-        casa = montaje.ruta_voz(cuenta, pid, 0).parent / "voces_antes" / time.strftime("%Y%m%d-%H%M%S")
-        casa.mkdir(parents=True, exist_ok=True)
-        for j, r in suyas.items():
-            r.replace(casa / f"voz{j}.m4a")
+    for r in suyas.values():
+        r.unlink(missing_ok=True)
 
 
 def _caption_suyo(cuenta, nombre, x, p, e):

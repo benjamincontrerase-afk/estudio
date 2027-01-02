@@ -16,7 +16,8 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 - Reenviar una foto con el mismo archivo y sin `caption_nuevo` conserva el visto bueno.
 
 - Once reels grabados sonaban robóticos: 7 a 14 partes de unas 4 palabras, cada una grabada suelta, y el teleprompter pedía una pausa de 1,5 segundos entre una y otra. La voz se pide en 2 a 5 partes largas, con varias tomas cada una.
-- `espacio.limpiar` borra toda carpeta de `listos/<id>` que no sea la versión actual. Si se agrega otra (como `voces_antes`), hay que nombrarla ahí.
+- `espacio.limpiar` borra toda carpeta de `listos/<id>` que no sea la versión actual: no guardar ahí nada que deba quedar.
+- Las historias van con una sola letra: la destacada en cursiva y crema se veía rara al lado de la blanca. `historias._texto` saca los asteriscos. Los reels y posts siguen con las dos.
 
 ## Instagram
 - Instagram no acepta encuestas, preguntas, enlaces, lugares ni emojis desde una app. `motor/stickers.py` los escribe sobre la historia o los deja para ponerlos a mano (`limpia.*` es la versión sin la pregunta). No proponer nada en pantalla que al publicar se pierda: decir siempre qué va a pasar.

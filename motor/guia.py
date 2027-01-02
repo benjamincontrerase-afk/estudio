@@ -48,13 +48,14 @@ La app reparte posts, reels e historias en un solo calendario (`motor/plan.py`).
 `claude/historias.json` dice cuántas series hay por decidir, cuáles ya se hicieron y qué hay publicado en el perfil (con su `ig`). Una serie va en `propuestas/<nombre>/propuesta.json`:
 ```json
 {"formato":"historia","titulo":"…","porque":"una línea","cuadros":[
- {"s":"<sha de foto o video>","a":3.2,"d":5,"texto":"Frase corta, con *cursiva*","y":0.2,"z":[1.6,0.5,0.6],"sticker":"Encuesta: ¿subes o te quedas?"},
+ {"s":"<sha de foto o video>","a":3.2,"d":5,"texto":"Frase corta","y":0.2,"z":[1.6,0.5,0.6],"sticker":"Encuesta: ¿subes o te quedas?"},
  {"ig":"<id de historias.json>","texto":"Lo que pasó después"}]}
 ```
 - Se sube una por día, mezclando largos: la mayoría de un solo cuadro, algunas de 2 y una por semana de 3 o 4. Propón en esa proporción.
 - Para mandar muchas a la vez, un solo archivo: `{"formato":"historias","series":{"<nombre>":{"titulo":"…","cuadros":[…]}}}`.
 - Las largas van en orden: dónde estamos, qué pasa, el remate. El último puede invitar a ver algo del perfil con `ig` (o `"propuesta":"<nombre>"` si salió desde Estudio): da curiosidad, no cuentes el final.
 - Una frase por cuadro, de menos de 60 letras y concreta: el nombre, el plato, el número. Nada que sirva para cualquier viaje. También sirve un cuadro sin texto si la toma habla sola.
+- Sin asteriscos: las historias van con una sola letra, la blanca.
 - `y` va de 0.2 (arriba) a 0.74 (abajo). Ponlo donde no tape la cara ni al animal.
 - `d` entre 3 y 8 segundos. `a`, `d` y `z` solo en videos.
 - `sticker`: Instagram solo deja que una app mencione cuentas. Lo demás la app lo escribe sobre la historia, en el lado contrario a `texto`, y la gente responde por mensaje. La persona también puede ponerlo a mano. Escribe uno de estos, tal cual:

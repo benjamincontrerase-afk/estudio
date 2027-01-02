@@ -123,9 +123,9 @@ def ciclo(cuenta):
     kpis.actualizar(cuenta)
     analisis.estudiar(cuenta)
     revisa.recibir(cuenta)
+    narra.escuchar(cuenta)
     if not llenas:
         revisa.publicados(cuenta)
-        narra.escuchar(cuenta)
         llenas = vistas.preparar(cuenta) or llenas
         destino.escribir(cuenta)
         dichos.de_fondo(cuenta)
@@ -1154,7 +1154,7 @@ def cuentas():
     return jsonify([dict(id=i, nombre=(c := base.Cuenta(i)).perfil["nombre"], usuario=conectado(c)[0], dibujo=_dibujo(c)) for i in mias])   # la propia primero
 
 
-DIBUJOS = dict(ave=r"\baves?\b|p[aá]jar|birds?", comida=r"nutri|comida|receta|cocina|salud|wellness|holistic", camara=r"foto|viaje|travel|aventura|lens")
+DIBUJOS = dict(zorro=r"\baves?\b|p[aá]jar|birds?", delfin=r"nutri|comida|receta|cocina|salud|wellness|holistic", camara=r"foto|viaje|travel|aventura|lens")
 
 
 def _dibujo(cuenta):

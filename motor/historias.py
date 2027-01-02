@@ -123,6 +123,20 @@ def escribir_stickers(cuenta):
     marca.write_text("listo", "utf-8")
 
 
+def una_letra(cuenta):
+    """Una sola vez: las historias que no han salido y tenían una palabra con otra letra se arman de nuevo."""
+    marca = cuenta.dir / "historias_una_letra.txt"
+    if marca.exists():
+        return
+    with cuenta.db() as con:
+        for p in con.execute("SELECT id,receta FROM posts WHERE formato='historia' AND estado IN ('propuesto','aprobado','listo') AND pedido=0").fetchall():
+            f = ficha(p["receta"]) or {}
+            x = stickers.leer(f) or {}
+            if "*" in f"{f.get('texto')}{x.get('escrito')}" or f and not f.get("s"):
+                con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE id=?", (p["id"],))
+    marca.write_text("listo", "utf-8")
+
+
 def _quitar(cuenta, con, nombre):
     for p in con.execute("SELECT id,receta FROM posts WHERE formato='historia' AND estado='propuesto'").fetchall():
         if (ficha(p["receta"]) or {}).get("serie") == nombre:
@@ -271,16 +285,21 @@ def _dibujar(cuenta, f, molde, fotos, carpeta):
     for nombre, _ in versiones(f):
         img, otra = base, (x or {}).get("escrito", "") if nombre == "1" else ""
         if f.get("texto"):
-            img = edicion.texto_en_foto(cuenta, img, f["texto"], arriba, True, tinta)
+            img = _texto(cuenta, img, f["texto"], arriba, True, tinta)
         otra = otra or ("" if f.get("s") else LLAMA[molde])
         if otra and abajo:
-            img = edicion.texto_en_foto(cuenta, img, otra, abajo, False, tinta)
+            img = _texto(cuenta, img, otra, abajo, False, tinta)
         Image.fromarray(img).save(carpeta / f"{nombre}.jpg", quality=94, subsampling=0)
+
+
+def _texto(cuenta, img, t, *resto):
+    """Una sola letra en toda la historia, la blanca de siempre: dos juntas se veían raras."""
+    return edicion.texto_en_foto(cuenta, img, t.replace("*", ""), *resto)
 
 
 def _escribe(cuenta, img, frases):
     for t, y in frases:
-        img = edicion.texto_en_foto(cuenta, img, t, y)
+        img = _texto(cuenta, img, t, y)
     return img
 
 
