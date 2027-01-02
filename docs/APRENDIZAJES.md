@@ -15,6 +15,11 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 - Un caption que el usuario tocó no se reemplaza, salvo con `"caption_nuevo": true`.
 - Reenviar una foto con el mismo archivo y sin `caption_nuevo` conserva el visto bueno.
 
+## Instagram
+- Las historias aceptan menciones con `user_tags` y sin coordenadas, pero no stickers ni colaboración. `collaborators` sirve solo en posts, carruseles y reels.
+- Volver a compartir una historia en la cuenta mencionada es un toque a mano: no hay forma de hacerlo desde la app.
+- Un extra que falla (una mención) no puede impedir que salga la publicación: se reintenta sin él y se avisa.
+
 ## Interfaz
 - `web/index.html` tiene muchas clases cortas: buscar si el nombre existe antes de crear otra (`.mazo` chocó y rompió una pantalla).
 - `.contador button` y otras reglas generales deforman botones nuevos. Siempre mirar una captura.

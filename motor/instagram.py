@@ -188,11 +188,36 @@ def _esperar(a, contenedor):
     raise ErrorIG("Instagram sigue procesando. Lo reviso de nuevo en un momento.", dudoso=True)
 
 
-def _crear(a, post, urls, portada=""):
+def _menciona(cuenta, post):
+    """A quién se menciona en esta historia. Solo en el primer cuadro: así llega un aviso por historia y no uno por cada toque."""
+    f = (json.loads(post["receta"] or "{}").get("pensado") or {}).get("historia") or {}
+    return ajustes(cuenta).get("menciones") or [] if f.get("n", 1) == 1 else []
+
+
+def _historia(cuenta, a, post, url):
+    datos, quienes = {"video_url" if url.endswith(".mp4") else "image_url": url}, _menciona(cuenta, post)
+    ruta = f"{a['ig_id']}/media"
+    if quienes:
+        try:
+            r = _pedir(a, "POST", ruta, media_type="STORIES", user_tags=json.dumps([dict(username=u) for u in quienes]), **datos)["id"]
+            if ajustes(cuenta).get("mencion_aviso"):
+                guardar_ajustes(cuenta, mencion_aviso="")
+            return r
+        except ErrorIG as e:      # una mención no puede dejar la historia sin salir
+            if e.dudoso or e.codigo == 190:
+                raise
+            fallo = str(e)
+        r = _pedir(a, "POST", ruta, media_type="STORIES", **datos)["id"]
+        guardar_ajustes(cuenta, mencion_aviso=fallo[:300])      # sin la mención sí salió: el problema era ella
+        return r
+    return _pedir(a, "POST", ruta, media_type="STORIES", **datos)["id"]
+
+
+def _crear(cuenta, a, post, urls, portada=""):
     texto = cinco("\n\n".join(t for t in (post["caption"], post["hashtags"]) if t))
     ruta = f"{a['ig_id']}/media"
     if post["formato"] == "historia":
-        return _pedir(a, "POST", ruta, media_type="STORIES", **{"video_url" if urls[0].endswith(".mp4") else "image_url": urls[0]})["id"]
+        return _historia(cuenta, a, post, urls[0])
     if post["formato"] == "reel":
         prueba = post["prueba"] in ("MANUAL", "SS_PERFORMANCE")      # primero solo a quienes no te siguen
         extra = dict(trial_params=json.dumps(dict(graduation_strategy=post["prueba"]))) if prueba else dict(share_to_feed="true")
@@ -271,7 +296,7 @@ def publicar(cuenta, pid):
                 llaves.append(secrets.token_urlsafe(24))
                 PUBLICOS[llaves[-1]] = r
                 portada = f"{base}/p/{llaves[-1]}.jpg"
-            contenedor = _crear(a, post, urls, portada)
+            contenedor = _crear(cuenta, a, post, urls, portada)
             _marcar(cuenta, pid, contenedor=contenedor)     # antes de publicar: así nunca se duplica
             estado = _esperar(a, contenedor)
         media_id = ""

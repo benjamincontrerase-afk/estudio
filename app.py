@@ -937,6 +937,17 @@ def vaciar_revisar(c):
     return jsonify(n=carpetas.vaciar(cuenta_de(c)))
 
 
+@app.post("/api/<c>/menciones")
+def cambiar_menciones(c):
+    """Las cuentas que se mencionan solas en cada historia que publica Estudio."""
+    cuenta = cuenta_de(c)
+    quienes = propuestas._usuarios((request.get_json(silent=True) or {}).get("quienes"), 3)
+    if (conectado(cuenta)[0] or "").lower() in quienes:
+        raise ValueError("Esa es esta misma cuenta. Escribe la otra.")
+    instagram.guardar_ajustes(cuenta, menciones=quienes, mencion_aviso="")
+    return jsonify(menciones=quienes)
+
+
 @app.post("/api/<c>/visto")
 def pedir_visto(c):
     si, cuenta = (request.get_json(silent=True) or {}).get("si") is True, cuenta_de(c)
@@ -1139,7 +1150,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), simple=bool(estilo_capcut.sigue(cuenta)), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), nube=bool(capcut_pc.carpeta()) and not prueba.es(cuenta.id), pedidos=buzon.estados(cuenta), preguntas=buzon.preguntas(cuenta), reservados=[t for t in instagram.ajustes(cuenta).get("reservados") or [] if t > time.time()], oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), simple=bool(estilo_capcut.sigue(cuenta)), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), nube=bool(capcut_pc.carpeta()) and not prueba.es(cuenta.id), pedidos=buzon.estados(cuenta), menciones=instagram.ajustes(cuenta).get("menciones") or [], mencion_aviso=instagram.ajustes(cuenta).get("mencion_aviso", ""), preguntas=buzon.preguntas(cuenta), reservados=[t for t in instagram.ajustes(cuenta).get("reservados") or [] if t > time.time()], oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    prueba=prueba.es(cuenta.id), ia=captions.disponible() and not prueba.es(cuenta.id), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"], tiktok=para_tiktok(cuenta),
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
