@@ -79,7 +79,8 @@ def _otra(cuenta, con, q):
     m = con.execute("SELECT tipo,segundos,archivo FROM medios WHERE sha=? AND estado NOT IN ('error','mapa')", (q["s"],)).fetchone()
     if not m or not (cuenta.originales / m["archivo"]).is_file():
         raise ValueError("un clip o una foto ya no está")
-    return dict(s=q["s"], a=min(max(0., float(q.get("a") or 0)), max(0., (m["segundos"] or 1) - .2)) if m["tipo"] == "video" else 0)
+    z = q.get("z") and [min(3., max(1., float(q["z"][0]))), *(min(1., max(0., float(v))) for v in q["z"][1:3])]
+    return dict(s=q["s"], a=min(max(0., float(q.get("a") or 0)), max(0., (m["segundos"] or 1) - .2)) if m["tipo"] == "video" else 0, **({"z": z} if z else {}))
 
 
 def _molde_libre(con, ya=()):
