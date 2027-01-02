@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from . import color, edicion, estilo, ingesta, tailscale
+from . import color, edicion, estilo, ingesta, stickers, tailscale
 
 VERSION = "v26.0"
 HOSTS = {"instagram": "https://graph.instagram.com", "facebook": "https://graph.facebook.com"}
@@ -191,7 +191,8 @@ def _esperar(a, contenedor):
 def _menciona(cuenta, post):
     """A quién se menciona en esta historia. Solo en el primer cuadro: así llega un aviso por historia y no uno por cada toque."""
     f = (json.loads(post["receta"] or "{}").get("pensado") or {}).get("historia") or {}
-    return ajustes(cuenta).get("menciones") or [] if f.get("n", 1) == 1 else []
+    suyas = (stickers.leer(f) or {}).get("cuentas", [])      # un sticker de mención sí se puede poner solo
+    return list(dict.fromkeys([*suyas, *(ajustes(cuenta).get("menciones") or [] if f.get("n", 1) == 1 else [])]))
 
 
 def _historia(cuenta, a, post, url):
@@ -345,8 +346,10 @@ def turno(cuenta, publicar):
                         " ORDER BY estado='publicando' DESC, id LIMIT 1", (ahora,)).fetchone()
         if not p and ajustes(cuenta)["auto"]:
             ultima = con.execute("SELECT max(publicado) FROM posts WHERE estado='publicado' AND formato<>'historia'").fetchone()[0] or 0
-            p = con.execute("SELECT id FROM posts WHERE estado='listo' AND receta NOT LIKE '%\"guia\": true%' AND receta NOT LIKE '%\"espera_musica\": true%' AND programado>? AND intentos<3 AND reintentar<=? AND (formato='historia' OR ?)"
-                            " ORDER BY programado LIMIT 1", (ahora - MUY_TARDE, ahora, ahora - ultima >= SEPARACION)).fetchone()
+            ps = con.execute("SELECT id,formato,receta FROM posts WHERE estado='listo' AND receta NOT LIKE '%\"guia\": true%' AND receta NOT LIKE '%\"espera_musica\": true%' AND programado>? AND intentos<3 AND reintentar<=? AND (formato='historia' OR ?)"
+                            " ORDER BY programado", (ahora - MUY_TARDE, ahora, ahora - ultima >= SEPARACION)).fetchall()
+            mano = ajustes(cuenta).get("stickers_mano")
+            p = next((q for q in ps if not (mano and q["formato"] == "historia" and stickers.espera_mano(con, q))), None)
     if p:
         try:
             publicar(cuenta, p["id"])

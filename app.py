@@ -937,6 +937,14 @@ def vaciar_revisar(c):
     return jsonify(n=carpetas.vaciar(cuenta_de(c)))
 
 
+@app.post("/api/<c>/stickers")
+def cambiar_stickers(c):
+    """Escritos en la historia, que sale sola, o puestos a mano por la persona."""
+    mano = (request.get_json(silent=True) or {}).get("mano") is True
+    instagram.guardar_ajustes(cuenta_de(c), stickers_mano=mano)
+    return jsonify(mano=mano)
+
+
 @app.post("/api/<c>/menciones")
 def cambiar_menciones(c):
     """Las cuentas que se mencionan solas en cada historia que publica Estudio."""
@@ -1099,6 +1107,8 @@ def ver_post(cuenta, con, p):
         con_voz = {r[0] for r in con.execute(f"SELECT sha FROM medios WHERE habla=1 AND sha IN ({','.join('?' * len(shas))})", list(shas))}
         d["hablan"] = [any(c["s"] in con_voz for c in q.get("cortes_off") or q["cortes"]) for q in d["receta"]["externa"].get("plan", {}).get("partes", [])]
     d["archivos"] = edicion.archivos(cuenta, p)
+    if p["formato"] == "historia":
+        d["sticker"] = historias.ver_sticker(cuenta, con, p)
     d["medios"] = [dict(m) for m in con.execute(
         "SELECT m.id,m.sha,m.tipo,m.especie,m.animal,m.lugar,m.tomada,m.segundos,m.habla FROM post_medios x JOIN medios m ON m.id=x.medio_id"
         " WHERE x.post_id=? ORDER BY x.orden", (p["id"],))]
@@ -1150,7 +1160,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), simple=bool(estilo_capcut.sigue(cuenta)), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), nube=bool(capcut_pc.carpeta()) and not prueba.es(cuenta.id), pedidos=buzon.estados(cuenta), menciones=instagram.ajustes(cuenta).get("menciones") or [], mencion_aviso=instagram.ajustes(cuenta).get("mencion_aviso", ""), preguntas=buzon.preguntas(cuenta), reservados=[t for t in instagram.ajustes(cuenta).get("reservados") or [] if t > time.time()], oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), simple=bool(estilo_capcut.sigue(cuenta)), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), nube=bool(capcut_pc.carpeta()) and not prueba.es(cuenta.id), pedidos=buzon.estados(cuenta), stickers_mano=bool(instagram.ajustes(cuenta).get("stickers_mano")), menciones=instagram.ajustes(cuenta).get("menciones") or [], mencion_aviso=instagram.ajustes(cuenta).get("mencion_aviso", ""), preguntas=buzon.preguntas(cuenta), reservados=[t for t in instagram.ajustes(cuenta).get("reservados") or [] if t > time.time()], oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    prueba=prueba.es(cuenta.id), ia=captions.disponible() and not prueba.es(cuenta.id), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"], tiktok=para_tiktok(cuenta),
                    version=version.actual(), cola=ingesta.en_cola(cuenta))

@@ -16,6 +16,7 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 - Reenviar una foto con el mismo archivo y sin `caption_nuevo` conserva el visto bueno.
 
 ## Instagram
+- Instagram no acepta encuestas, preguntas, enlaces, lugares ni emojis desde una app. `motor/stickers.py` los escribe sobre la historia o los deja para ponerlos a mano (`limpia.*` es la versión sin la pregunta). No proponer nada en pantalla que al publicar se pierda: decir siempre qué va a pasar.
 - Las historias aceptan menciones con `user_tags` y sin coordenadas, pero no stickers ni colaboración. `collaborators` sirve solo en posts, carruseles y reels.
 - Volver a compartir una historia en la cuenta mencionada es un toque a mano: no hay forma de hacerlo desde la app.
 - Un extra que falla (una mención) no puede impedir que salga la publicación: se reintenta sin él y se avisa.

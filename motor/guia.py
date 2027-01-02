@@ -42,7 +42,9 @@ Actualiza el primero solo cuando aprendas algo de verdad: un pedido, un motivo e
 - Una frase por cuadro, de menos de 60 letras y concreta: el nombre, el plato, el número. Nada que sirva para cualquier viaje. También sirve un cuadro sin texto si la toma habla sola.
 - `y` va de 0.2 (arriba) a 0.74 (abajo). Ponlo donde no tape la cara ni al animal.
 - `d` entre 3 y 8 segundos. `a`, `d` y `z` solo en videos.
-- `sticker` es una idea para quien la suba a mano: Instagram no deja ponerlos desde aquí.
+- `sticker`: Instagram solo deja que una app mencione cuentas. Lo demás la app lo escribe sobre la historia, en el lado contrario a `texto`, y la gente responde por mensaje. La persona también puede ponerlo a mano. Escribe uno de estos, tal cual:
+  `Encuesta: ¿pregunta? Sí / No`, `Cuestionario: ¿pregunta? a, b o c`, `Pregunta: ¿pregunta?`, `Deslizador: ¿pregunta?`, `Ubicación: lugar`, `Mención: @usuario`, `Enlace: qué es`. Pregunta de menos de 45 letras, opciones de menos de 25.
+  Deja libre el lado contrario a `texto`: ahí va la pregunta y no puede tapar caras ni animales. Que `texto` no regale la respuesta ni repita la pregunta. No más de la mitad de las historias con pregunta.
 - Una toma puede estar además en un reel. No repitas una que ya salió en otra serie.
 - Un pedido que parte con «Historia» pide cambiar una que está por decidir: entrega la historia entera otra vez, con el mismo nombre y solo ese cambio. Si pide otra foto, búscala en el catálogo por lo que se ve.
 - No inventes lugares, especies ni datos. No muestres a gente desconocida de cerca.

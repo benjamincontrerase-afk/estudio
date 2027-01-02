@@ -255,6 +255,8 @@ def _titulos(cuenta):
 
 def completar(cuenta):
     """Todas las ideas quedan armadas y a la vista. Nada se guarda aparte."""
+    from . import historias      # aquí para no cruzar las importaciones
+    historias.escribir_stickers(cuenta)
     _titulos(cuenta)
     quitar_musica_puesta(cuenta)
     _armar_otra_vez(cuenta, "sin_repetir")

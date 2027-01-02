@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import edicion, instagram, kpis, montaje, video
+from . import edicion, instagram, kpis, montaje, stickers, video
 
 W, H = 1080, 1920
 ARRIBA, ABAJO = .2, .74      # fuera de ahí Instagram pone su barra, tu nombre y el cuadro para responder
@@ -67,6 +67,32 @@ def guardar(cuenta, nombre, x):
         for f, carpeta in nuevas:
             r = dict(pensado=dict(nombre=nombre, titulo=_frase(x.get("titulo"), 80) or nombre, porque=_frase(x.get("porque"), 600), falta=_frase(x.get("falta"), 400), historia=f))
             con.execute("INSERT INTO posts(formato,estado,carpeta,gancho,caption,render,receta,tocado,ia) VALUES('historia','propuesto',?,?,'','pendiente',?,1,1)", (carpeta, r["pensado"]["titulo"], json.dumps(r)))
+
+
+def ver_sticker(cuenta, con, p):
+    """Lo que la pantalla necesita saber del sticker de un cuadro: cómo sale solo y qué hay que pegar si se pone a mano."""
+    f = ficha(p["receta"]) or {}
+    x = stickers.leer(f)
+    if not x:
+        return None
+    if x["tipo"] == "enlace":
+        x["pide"] = kpis.leer(cuenta).get("medios", {}).get(f["ig"], {}).get("enlace", "") if f.get("ig") else \
+            (con.execute("SELECT enlace FROM posts WHERE id=?", (f["post"],)).fetchone() or [""])[0] or "" if f.get("post") else ""
+    casa = cuenta.listos / str(p["id"]) / str(p["version"])
+    x["limpia"] = next((f"{p['id']}/{p['version']}/limpia{e}" for e in (".jpg", ".mp4") if (casa / f"limpia{e}").is_file()), "")
+    return x
+
+
+def escribir_stickers(cuenta):
+    """Una sola vez: las que ya estaban hechas se arman de nuevo con su pregunta o su lugar escritos."""
+    marca = cuenta.dir / "stickers_escritos.txt"
+    if marca.exists():
+        return
+    with cuenta.db() as con:
+        for p in con.execute("SELECT id,receta FROM posts WHERE formato='historia' AND estado IN ('propuesto','aprobado','listo') AND render='listo'").fetchall():
+            if len(versiones(ficha(p["receta"]) or {"y": ABAJO})) > 1:
+                con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE id=?", (p["id"],))
+    marca.write_text("listo", "utf-8")
 
 
 def _quitar(cuenta, con, nombre):
@@ -124,7 +150,7 @@ def _tapa(cuenta, f):
     return edicion.abrir(grande if grande.is_file() else chica)
 
 
-def _tarjeta(cuenta, f):
+def _tarjeta(cuenta, f, escrito=""):
     """La portada sobre su propio fondo desenfocado, con la frase arriba y la invitación abajo."""
     img = _tapa(cuenta, f)
     fondo = cv2.GaussianBlur(edicion.recortar(img, .5, .5, 270, 480), (0, 0), 16)
@@ -139,44 +165,67 @@ def _tarjeta(cuenta, f):
     img = np.asarray(hoja)
     if f.get("texto"):
         img = edicion.texto_en_foto(cuenta, img, f["texto"], .2, True)
-    return edicion.texto_en_foto(cuenta, img, "Está en *mi perfil*", .765)
+    return edicion.texto_en_foto(cuenta, img, escrito or "Está en *mi perfil*", .785 if escrito else .765)
 
 
-def _letras(cuenta, t, y, destino):
-    """La frase sola, transparente, para ponerla sobre un video."""
-    negro, blanco = (edicion.texto_en_foto(cuenta, np.full((H, W, 3), v, np.uint8), t, y).astype(np.float32) for v in (0, 255))
+def _escribe(cuenta, img, frases):
+    for t, y in frases:
+        img = edicion.texto_en_foto(cuenta, img, t, y)
+    return img
+
+
+def _letras(cuenta, frases, destino):
+    """Las frases solas, transparentes, para ponerlas sobre un video."""
+    negro, blanco = (_escribe(cuenta, np.full((H, W, 3), v, np.uint8), frases).astype(np.float32) for v in (0, 255))
     alfa = 1 - np.clip((blanco - negro).mean(2, keepdims=True) / 255, 0, 1)
     color = np.where(alfa > .004, negro / np.maximum(alfa, .004), 0)
     Image.fromarray(np.dstack([np.clip(color, 0, 255), alfa * 255]).astype(np.uint8), "RGBA").save(destino)
 
 
+def versiones(f):
+    """[(nombre, frases)]: «1» es la que sale sola, con la pregunta o el lugar escritos. «limpia» es la misma sin eso, para ponerle el sticker a mano."""
+    suya = [(f["texto"], f["y"])] if f.get("texto") else []
+    x = stickers.leer(f)
+    if not x or not x["escrito"]:
+        return [("1", suya)]
+    return [("1", [*suya, (x["escrito"], ABAJO - .02 if not suya or f["y"] < .6 else ARRIBA)]), ("limpia", suya)]
+
+
 def armar(cuenta, post, f, carpeta):
+    vs = versiones(f)
     if not f.get("s"):
-        return Image.fromarray(_tarjeta(cuenta, f)).save(carpeta / "1.jpg", quality=94, subsampling=0)
+        for nombre, _ in vs:
+            Image.fromarray(_tarjeta(cuenta, f, stickers.leer(f)["escrito"] if len(vs) > 1 and nombre == "1" else "")).save(carpeta / f"{nombre}.jpg", quality=94, subsampling=0)
+        return
     with cuenta.db() as con:
         m = con.execute("SELECT * FROM medios WHERE sha=?", (f["s"],)).fetchone()
     ruta, z = cuenta.originales / m["archivo"], f.get("z") or [1, m["foco_x"] or .5, m["foco_y"] or .5]
     if m["tipo"] == "foto":
         img = edicion.vertical(edicion.revelar(edicion.abrir(ruta), cuenta.perfil.get("edicion", {})), z[1], z[2])
-        if f["texto"]:
-            img = edicion.texto_en_foto(cuenta, img, f["texto"], f["y"])
-        return Image.fromarray(img).save(carpeta / "1.jpg", quality=94, subsampling=0)
+        for nombre, frases in vs:
+            Image.fromarray(_escribe(cuenta, img, frases)).save(carpeta / f"{nombre}.jpg", quality=94, subsampling=0)
+        return
+    for nombre, frases in vs:
+        _video(cuenta, m, ruta, z, f, frases, carpeta, nombre)
+
+
+def _video(cuenta, m, ruta, z, f, frases, carpeta, nombre):
     d, capa, giro = video.info(ruta), carpeta / "letras.png", carpeta / "giro.mp4"
     zw, zh = int(W * z[0] / 2) * 2, int(H * z[0] / 2) * 2
     llena = f"scale={zw}:{zh}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}:(iw-{W})*{z[1]}:(ih-{H})*{z[2]},setsar=1{video.a_normal(d)}"
     args = ["-ss", f"{f['a']:.3f}", "-t", f"{f['d']:.3f}", "-i", ruta.resolve()]
     if not d["audio"]:
         args += ["-f", "lavfi", "-t", f"{f['d']:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
-    if f["texto"]:
-        _letras(cuenta, f["texto"], f["y"], capa)
+    if frases:
+        _letras(cuenta, frases, capa)
         args += ["-i", capa.resolve()]
     n = 1 + (not d["audio"])
-    filtro = f"[0:v]{llena},fps=30,sidedata=mode=delete:type=DISPLAYMATRIX[v]" + (f";[v][{n}:v]overlay=0:0,format=yuv420p[s]" if f["texto"] else ";[v]format=yuv420p[s]")
+    filtro = f"[0:v]{llena},fps=30,sidedata=mode=delete:type=DISPLAYMATRIX[v]" + (f";[v][{n}:v]overlay=0:0,format=yuv420p[s]" if frases else ";[v]format=yuv420p[s]")
     try:
         montaje._corre([*args, "-filter_complex", filtro, "-map", "[s]", "-map", "0:a:0" if d["audio"] else "1:a:0", *edicion.COLOR, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "12M", "-bufsize", "24M",
                         "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-t", f"{f['d']:.3f}", "-map_metadata", "-1", giro], espera=240)
         # un video del iPhone puede dejar su giro anotado aunque ya venga derecho: se vería acostado
-        montaje._corre(["-display_rotation:v:0", "0", "-i", giro.resolve(), "-map", "0", "-c", "copy", "-map_metadata", "-1", "-movflags", "+faststart", carpeta / "1.mp4"], espera=60)
+        montaje._corre(["-display_rotation:v:0", "0", "-i", giro.resolve(), "-map", "0", "-c", "copy", "-map_metadata", "-1", "-movflags", "+faststart", carpeta / f"{nombre}.mp4"], espera=60)
     finally:
         capa.unlink(missing_ok=True)
         giro.unlink(missing_ok=True)
@@ -282,13 +331,16 @@ def cambiar(cuenta, serie, que, d):
         elif que == "texto" and uno and uno["estado"] == "propuesto":
             r = json.loads(uno["receta"])
             r["pensado"]["historia"]["texto"] = _frase(d.get("texto"))
+            if "escrito" in d:
+                r["pensado"]["historia"]["escrito"] = _frase(d["escrito"], 110)
             if "y" in d:
                 r["pensado"]["historia"]["y"] = _altura(d["y"])
             con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?", (json.dumps(r), uno["id"]))
         elif que == "publicar":
             con.execute(f"UPDATE posts SET pedido=1, intentos=0, reintentar=0, aviso='' WHERE estado IN ('aprobado','listo') AND id IN ({','.join('?' * len(ps))})", [p["id"] for p in ps])
-        elif que == "subidas":
-            con.execute(f"UPDATE posts SET estado='publicado', publicado=? WHERE estado IN ('aprobado','listo') AND id IN ({','.join('?' * len(ps))})", [time.time(), *(p["id"] for p in ps)])
+        elif que == "subidas":      # toda la serie, o el cuadro que subió con su sticker
+            ids = [p["id"] for p in ([uno] if uno else ps)]
+            con.execute(f"UPDATE posts SET estado='publicado', publicado=? WHERE estado IN ('aprobado','listo') AND id IN ({','.join('?' * len(ids))})", [time.time(), *ids])
         else:
             raise KeyError(que)
     return dict(ok=True)
