@@ -48,7 +48,8 @@ Los POST necesitan el encabezado `X-Estudio: 1`.
 Español simple y corto, sin jerga. Primero el resultado, después lo que tiene que hacer él. Decir con claridad qué no se probó.
 
 ## Regla de retroalimentación
-Al terminar cada trabajo:
+Obligatoria, sin que el usuario lo pida. Anota en el momento en que te corrigen o algo falla, y antes de responder comprueba que quedó escrito. Cierra con "Anotado: …" o "Nada nuevo que anotar".
+
 - Lección técnica: `docs/APRENDIZAJES.md`.
 - Lección de contenido o corrección del usuario: `claude\aprendizajes.md` de esa cuenta.
 - Gusto o palabra suya: `claude\pilares.json`.
