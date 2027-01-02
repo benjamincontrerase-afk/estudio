@@ -415,8 +415,8 @@ def a_mano(img, r):
     return (np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB), 0, 1) * 255 + .5).astype(np.uint8)
 
 
-def texto_en_foto(cuenta, img, t, y=.8, grande=False):
-    """Una frase corta sobre la foto, con las letras de la cuenta. *Así* sale destacado, igual que en los videos."""
+def texto_en_foto(cuenta, img, t, y=.8, grande=False, tinta=None):
+    """Una frase corta sobre la foto, con las letras de la cuenta. *Así* sale destacado, igual que en los videos. tinta: (color, color destacado) sobre un papel claro, sin sombra."""
     from . import gustos      # aquí para no cruzar las importaciones
     H, W = img.shape[:2]
     (fb, _), (fa, _) = gustos.archivos(cuenta)
@@ -453,8 +453,10 @@ def texto_en_foto(cuenta, img, t, y=.8, grande=False):
             letra = ac if d else base
             x += h
             q.text((x, linea), w, font=letra, fill=255, anchor="ls", stroke_width=max(2, px // 14))
-            p.text((x, linea), w, font=letra, fill="#ffeebe" if d else "#ffffff", anchor="ls")
+            p.text((x, linea), w, font=letra, fill=(tinta or ("#ffffff", "#ffeebe"))[d], anchor="ls")
             x += n
+    if tinta:
+        return np.asarray(Image.alpha_composite(Image.fromarray(img).convert("RGBA"), capa).convert("RGB"))
     s = np.asarray(sombra, np.float32) / 255
     oscuro = np.clip(cv2.GaussianBlur(s, (0, 0), px * .35) * .75 + cv2.GaussianBlur(s, (0, 0), px * .08) * .45, 0, .82)[..., None]
     f = Image.fromarray((img * (1 - oscuro)).astype(np.uint8)).convert("RGBA")

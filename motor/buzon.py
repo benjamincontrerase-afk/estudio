@@ -1,9 +1,10 @@
 """El buzón: quien usa la app deja ideas y problemas, y el dueño los recibe listos para pasárselos a Claude."""
 import json
+import re
 import threading
 import time
 
-from . import base, guia, version
+from . import avisos, base, guia, version
 
 CLASES = dict(idea="Idea", problema="Algo falla", cambio="Cambiaría algo", gusta="Me gusta")
 _cerrojo = threading.Lock()
@@ -55,7 +56,10 @@ def no_van(cuenta):
 
 
 def desde_claude(cuenta):
-    """Claude deja claude/estados.json con {id: "listo", "enviado" o {"estado": "pregunta", "pregunta": "..."}}."""
+    """Claude deja claude/estados.json con {id: "listo", "enviado" o {"estado": "listo|pregunta", "hecho": "qué cambió", "pregunta": "..."}}.
+
+    "_nota": {"titulo", "texto"} avisa de algo que hizo sin que hubiera un pedido.
+    """
     guia.al_dia(cuenta)
     r = cuenta.dir / "claude" / "estados.json"
     if (nuevo := r.with_name("estados_88.json")).is_file() and not r.exists():      # lo que recién queda hecho con esta versión
@@ -63,10 +67,11 @@ def desde_claude(cuenta):
     if not r.is_file():
         return
     try:
-        d = json.loads(r.read_text("utf-8"))
+        d, cuenta_ = json.loads(r.read_text("utf-8")), []
         with _cerrojo:
             xs = leer()
             for x in xs:
+                antes = x["estado"]
                 v = d.get(x["id"]) if x["cuenta"] == cuenta.id else None
                 v = v if isinstance(v, dict) else dict(estado=v)
                 pregunta = str(v.get("pregunta") or "").strip()[:500]
@@ -75,7 +80,20 @@ def desde_claude(cuenta):
                 elif v.get("estado") in ("enviado", "listo", "pregunta"):
                     x["estado"] = "enviado" if v["estado"] == "pregunta" else v["estado"]
                     x.pop("pregunta", None)
+                if x["estado"] != antes and x["estado"] in ("listo", "pregunta"):
+                    cuenta_.append((x, str(v.get("hecho") or "").strip()[:400]))
             _guardar(xs)
+        for x, hecho in cuenta_:
+            m = re.match(r'(?:Propuesta|Historia|Fotos) "(.+?)" \([^)]*\): (.+)', x["texto"], re.S)
+            que, pidio = (f" en «{m[1]}»", m[2]) if m else ("", x["texto"])
+            pidio = pidio.split("\nClaude preguntó:")[0].strip()
+            if x["estado"] == "pregunta":
+                avisos.agregar(cuenta, "pregunta", f"Claude necesita un dato{que}", x["pregunta"], "inicio")
+            else:
+                avisos.agregar(cuenta, "claude", f"Listo el pedido{'' if x['de'] == 'Yo' else ' de ' + x['de']}{que}", hecho or f"Pedido: {pidio[:200]}", "revisar")
+        n = d.get("_nota")
+        if isinstance(n, dict) and n.get("titulo"):
+            avisos.agregar(cuenta, "claude", n["titulo"], n.get("texto", ""), "revisar")
     except (OSError, ValueError, AttributeError):
         if time.time() - r.stat().st_mtime < 120:
             return

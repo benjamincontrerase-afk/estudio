@@ -57,13 +57,10 @@ def leer(f):
     return dict(tipo=tipo, real=tipo in REALES, idea=s, pide=pregunta or ("" if tipo in ("enlace", "cuestionario") else resto), opciones=opciones, escrito=escrito, cuentas=cuentas)
 
 
-INVITA = ("Cuéntame", "Te leo", "Dime")
-
-
 def _pregunta(t):
-    """«¿Oficina *o isla*?» se responde sola. Las demás llevan una invitación, que va cambiando para no cansar."""
+    """La pregunta basta sola: «Cuéntame» o «Te leo» al final de cada historia cansaba."""
     m = re.search(r"\s(?=[ou]\s[^?]{1,32}\?$)", t)
-    return f"{t[:m.start()]} *{t[m.end():-1]}*?" if m else f"{t} *{INVITA[sum(map(ord, t)) % len(INVITA)]}*"
+    return f"{t[:m.start()]} *{t[m.end():-1]}*?" if m else t
 
 
 def _lista(xs):

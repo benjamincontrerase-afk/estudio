@@ -2,6 +2,7 @@
 
 No ocupan el material: la misma toma puede estar además en un reel. Todo queda en la receta del post.
 """
+import io
 import json
 import re
 import subprocess
@@ -39,7 +40,7 @@ def medio(cuenta, con, p):
 
 
 def guardar(cuenta, nombre, x):
-    """Una serie de Claude: {formato: historia, titulo, porque, cuadros: [{s, a, d, texto, y, sticker} o {ig o propuesta, texto}]}"""
+    """Una serie de Claude: {formato: historia, titulo, porque, cuadros: [{s, a, d, texto, y, sticker, molde, mas} o {ig o propuesta, texto, molde}]}"""
     cuadros = x["cuadros"]
     if not 1 <= len(cuadros) <= 7:
         raise ValueError("una serie lleva entre 1 y 7 cuadros")
@@ -57,15 +58,34 @@ def guardar(cuenta, nombre, x):
                     f.update(a=a, d=round(min(15., max(2., float(c.get("d") or 6)), max(1., (m["segundos"] or 6) - a)), 2))
                 if c.get("z"):
                     f["z"] = [min(3., max(1., float(c["z"][0]))), *(min(1., max(0., float(v))) for v in c["z"][1:3])]
+                if c.get("molde") in CUANTAS:
+                    f.update(molde=c["molde"], mas=[_otra(cuenta, con, q) for q in (c.get("mas") or [])[:CUANTAS[c["molde"]]]])
+                    if len(f["mas"]) < CUANTAS[c["molde"]]:
+                        raise ValueError("a ese molde le faltan fotos")
                 carpeta = m["carpeta"] or 0
             else:
                 f |= _invita(cuenta, con, c)
+                f["molde"] = c["molde"] if c.get("molde") in INVITAN else _molde_libre(con, [x["molde"] for x, _ in nuevas if x.get("molde")])
                 carpeta = 0
             nuevas.append((f, carpeta))
         _quitar(cuenta, con, nombre)
         for f, carpeta in nuevas:
             r = dict(pensado=dict(nombre=nombre, titulo=_frase(x.get("titulo"), 80) or nombre, porque=_frase(x.get("porque"), 600), falta=_frase(x.get("falta"), 400), historia=f))
             con.execute("INSERT INTO posts(formato,estado,carpeta,gancho,caption,render,receta,tocado,ia) VALUES('historia','propuesto',?,?,'','pendiente',?,1,1)", (carpeta, r["pensado"]["titulo"], json.dumps(r)))
+
+
+def _otra(cuenta, con, q):
+    """Otra foto, o un momento de un video, dentro del mismo cuadro."""
+    m = con.execute("SELECT tipo,segundos,archivo FROM medios WHERE sha=? AND estado NOT IN ('error','mapa')", (q["s"],)).fetchone()
+    if not m or not (cuenta.originales / m["archivo"]).is_file():
+        raise ValueError("un clip o una foto ya no está")
+    return dict(s=q["s"], a=min(max(0., float(q.get("a") or 0)), max(0., (m["segundos"] or 1) - .2)) if m["tipo"] == "video" else 0)
+
+
+def _molde_libre(con, ya=()):
+    """El que menos llevan las invitaciones de ahora: así no se ven todas iguales."""
+    usados = [*ya, *((ficha(r[0]) or {}).get("molde") for r in con.execute("SELECT receta FROM posts WHERE formato='historia' AND estado<>'rechazado' ORDER BY id DESC LIMIT 120"))]
+    return min(INVITAN, key=lambda k: (usados.count(k), INVITAN.index(k)))
 
 
 def ver_sticker(cuenta, con, p):
@@ -83,14 +103,22 @@ def ver_sticker(cuenta, con, p):
 
 
 def escribir_stickers(cuenta):
-    """Una sola vez: las que ya estaban hechas se arman de nuevo con su pregunta o su lugar escritos."""
-    marca = cuenta.dir / "stickers_escritos_2.txt"
+    """Una sola vez por cada cambio de diseño: las que ya estaban hechas se arman de nuevo. No pierden el me gusta ni la fecha."""
+    marca = cuenta.dir / "historias_124.txt"
     if marca.exists():
         return
     with cuenta.db() as con:
         for p in con.execute("SELECT id,receta FROM posts WHERE formato='historia' AND estado IN ('propuesto','aprobado','listo') AND render='listo'").fetchall():
-            if len(versiones(ficha(p["receta"]) or {"y": ABAJO})) > 1:
-                con.execute("UPDATE posts SET version=version+1, render='pendiente' WHERE id=?", (p["id"],))
+            r = json.loads(p["receta"])
+            f = ficha(r)
+            if not f:
+                continue
+            m = f.get("s") and con.execute("SELECT tipo,ancho,alto FROM medios WHERE sha=?", (f["s"],)).fetchone()
+            if not f.get("s") and not f.get("molde"):
+                f["molde"] = _molde_libre(con)
+            elif len(versiones(f)) < 2 and not (m and m["tipo"] == "foto" and m["ancho"] and m["alto"] / m["ancho"] < 1.25):
+                continue
+            con.execute("UPDATE posts SET receta=?, version=version+1, render='pendiente' WHERE id=?", (json.dumps(r), p["id"]))
     marca.write_text("listo", "utf-8")
 
 
@@ -149,22 +177,104 @@ def _tapa(cuenta, f):
     return edicion.abrir(grande if grande.is_file() else chica)
 
 
-def _tarjeta(cuenta, f, escrito=""):
-    """La portada sobre su propio fondo desenfocado, con la frase arriba y la invitación abajo."""
-    img = _tapa(cuenta, f)
-    fondo = cv2.GaussianBlur(edicion.recortar(img, .5, .5, 270, 480), (0, 0), 16)
-    fondo = cv2.convertScaleAbs(cv2.resize(fondo, (W, H), interpolation=cv2.INTER_CUBIC), alpha=.55)
-    alto = 860
-    ancho = round(alto * min(.8, max(.5625, img.shape[1] / img.shape[0])))
-    tapa = Image.fromarray(edicion.recortar(img, .5, .5, ancho, alto))
-    forma = Image.new("L", (ancho * 2, alto * 2), 0)
-    ImageDraw.Draw(forma).rounded_rectangle((0, 0, ancho * 2 - 1, alto * 2 - 1), 72, fill=255)
-    hoja = Image.fromarray(fondo)
-    hoja.paste(tapa, ((W - ancho) // 2, 520), forma.resize((ancho, alto), Image.LANCZOS))
-    img = np.asarray(hoja)
-    if f.get("texto"):
-        img = edicion.texto_en_foto(cuenta, img, f["texto"], .2, True)
-    return edicion.texto_en_foto(cuenta, img, escrito or "Está en *mi perfil*", .785 if escrito else .765)
+# Una invitación a un post no se ve siempre igual: cada una toma el diseño que menos se ha usado.
+INVITAN = ("entera", "papel", "color")
+LLAMA = dict(entera="Está en *mi perfil*", papel="Completo en *mi perfil*", color="Pasa a *verlo*")
+CUANTAS = dict(papel=0, quieta=0, dos=1, tira=2)      # cuántas fotos más lleva cada molde
+
+
+def _tono(img, s, v):
+    """El color que manda en la foto, llevado a claro o a oscuro, para que el fondo combine con ella."""
+    chica = cv2.cvtColor(cv2.resize(img, (48, 48), interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2HSV).reshape(-1, 3).astype(np.float32)
+    peso = chica[:, 1] * chica[:, 2] + 1
+    a = chica[:, 0] * np.pi / 90
+    h = (np.degrees(np.arctan2((np.sin(a) * peso).sum(), (np.cos(a) * peso).sum())) / 2) % 180
+    return tuple(int(x) for x in cv2.cvtColor(np.uint8([[[h, s * 255, v * 255]]]), cv2.COLOR_HSV2RGB)[0, 0])
+
+
+def _pegar(hoja, pieza, cx, cy, giro=0., sombra=90):
+    """Una pieza con sus puntas limpias aunque vaya girada, y una sombra suave debajo."""
+    pieza = pieza.convert("RGBA").rotate(giro, Image.BICUBIC, expand=True)
+    x, y = round(cx - pieza.width / 2), round(cy - pieza.height / 2)
+    s = Image.new("L", hoja.size, 0)
+    s.paste(pieza.getchannel("A").point(lambda v: v * sombra // 255), (x, y + 14))
+    s = Image.fromarray(cv2.GaussianBlur(np.asarray(s), (0, 0), 22))
+    hoja.paste(Image.new("RGB", hoja.size, "#000"), (0, 0), s)
+    hoja.paste(pieza, (x, y), pieza)
+
+
+def _marco(fotos, ancho, alto, borde, abajo):
+    """Fotos impresas, una debajo de otra, sobre papel blanco."""
+    p = Image.new("RGB", (ancho + borde * 2, (alto + borde) * len(fotos) + abajo), "#fffdf8")
+    for k, i in enumerate(fotos):
+        p.paste(Image.fromarray(edicion.recortar(i, .5, .42, ancho, alto)), (borde, borde + k * (alto + borde)))
+    return p
+
+
+def _lamina(molde, fotos):
+    """(imagen, tinta de las letras, altura de la frase, altura de la segunda o None si no cabe)"""
+    img = fotos[0]
+    prop = img.shape[1] / img.shape[0]
+    if molde == "dos":      # mitad y mitad, para elegir o comparar
+        h = Image.new("RGB", (W, H), "#fffdf8")
+        for k, i in enumerate(fotos[:2]):
+            h.paste(Image.fromarray(edicion.recortar(i, .5, .45, W, H // 2)), (0, k * H // 2))
+        return np.asarray(h), None, .5, .8
+    if molde == "entera":
+        sal = edicion.recortar(img, .5, .5, W, H).astype(np.float32)
+        y = np.linspace(0, 1, H, dtype=np.float32)[:, None, None]
+        return (sal * (1 - .5 * np.clip(1 - y / .42, 0, 1) - .55 * np.clip((y - .6) / .4, 0, 1))).astype(np.uint8), None, ARRIBA, ABAJO
+    if molde == "color":
+        hoja = Image.new("RGB", (W, H), _tono(img, .5, .26))
+        ancho = 900 if prop > .7 else 690
+        alto = min(1080, round(ancho / max(.5625, min(1.5, prop))))
+        t, forma = Image.fromarray(edicion.recortar(img, .5, .5, ancho, alto)).convert("RGBA"), Image.new("L", (ancho * 2, alto * 2), 0)
+        ImageDraw.Draw(forma).rounded_rectangle((0, 0, ancho * 2 - 1, alto * 2 - 1), 80, fill=255)
+        t.putalpha(forma.resize((ancho, alto), Image.LANCZOS))
+        _pegar(hoja, t, W / 2, 970)
+        return np.asarray(hoja), None, .5 - alto / 2 / H - .07, min(.85, .505 + alto / 2 / H + .065)
+    hoja, tinta = Image.new("RGB", (W, H), _tono(img, .16, .95)), ("#22302a", "#%02x%02x%02x" % _tono(img, .7, .45))
+    if molde == "tira":      # como las de una cabina de fotos
+        _pegar(hoja, _marco(fotos[:3], 620, 392, 26, 0), W / 2, 1060, -2.5)
+        return np.asarray(hoja), tinta, .15, None
+    ancho = 820 if prop > .7 else 620
+    alto = min(1020, round(ancho / max(.5625, min(1.6, prop))))
+    _pegar(hoja, _marco([img], ancho, alto, 34, 90), W / 2, 970, 2.4 if prop > 1 else -2.4)
+    return np.asarray(hoja), tinta, .5 - alto / 2 / H - .1, min(.86, .505 + alto / 2 / H + .095)
+
+
+def _imagen(cuenta, con, q, z=None):
+    """Una foto, o un momento quieto de un video."""
+    m = con.execute("SELECT * FROM medios WHERE sha=?", (q["s"],)).fetchone()
+    ruta = cuenta.originales / m["archivo"]
+    if m["tipo"] == "foto":
+        return edicion.revelar(edicion.abrir(ruta), cuenta.perfil.get("edicion", {}))
+    d = video.info(ruta)
+    r = subprocess.run([video.exe(), "-v", "error", "-ss", f"{q.get('a') or 0:.3f}", "-i", str(ruta), "-frames:v", "1", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2" + video.a_normal(d),
+                        "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True, timeout=120, creationflags=video.VENTANA)
+    if not r.stdout:
+        raise RuntimeError("no pude sacar la foto del video")
+    with Image.open(io.BytesIO(r.stdout)) as i:
+        img = np.asarray(i.convert("RGB"))
+    if z and z[0] > 1:
+        h, w = img.shape[:2]
+        ch, cw = round(h / z[0]), round(w / z[0])
+        y, x = round((h - ch) * z[2]), round((w - cw) * z[1])
+        img = img[y:y + ch, x:x + cw]
+    return img
+
+
+def _dibujar(cuenta, f, molde, fotos, carpeta):
+    base, tinta, arriba, abajo = _lamina(molde, fotos)
+    x = stickers.leer(f)
+    for nombre, _ in versiones(f):
+        img, otra = base, (x or {}).get("escrito", "") if nombre == "1" else ""
+        if f.get("texto"):
+            img = edicion.texto_en_foto(cuenta, img, f["texto"], arriba, True, tinta)
+        otra = otra or ("" if f.get("s") else LLAMA[molde])
+        if otra and abajo:
+            img = edicion.texto_en_foto(cuenta, img, otra, abajo, False, tinta)
+        Image.fromarray(img).save(carpeta / f"{nombre}.jpg", quality=94, subsampling=0)
 
 
 def _escribe(cuenta, img, frases):
@@ -193,14 +303,22 @@ def versiones(f):
 def armar(cuenta, post, f, carpeta):
     vs = versiones(f)
     if not f.get("s"):
-        for nombre, _ in vs:
-            Image.fromarray(_tarjeta(cuenta, f, stickers.leer(f)["escrito"] if len(vs) > 1 and nombre == "1" else "")).save(carpeta / f"{nombre}.jpg", quality=94, subsampling=0)
-        return
+        img = _tapa(cuenta, f)
+        molde = f.get("molde") if f.get("molde") in INVITAN else "papel"
+        return _dibujar(cuenta, f, "papel" if molde == "entera" and img.shape[1] > img.shape[0] else molde, [img], carpeta)
+    if f.get("molde") in CUANTAS and f["molde"] != "quieta":
+        with cuenta.db() as con:
+            fotos = [_imagen(cuenta, con, q, q.get("z")) for q in (f, *f.get("mas", []))]
+        return _dibujar(cuenta, f, f["molde"], fotos, carpeta)
     with cuenta.db() as con:
         m = con.execute("SELECT * FROM medios WHERE sha=?", (f["s"],)).fetchone()
     ruta, z = cuenta.originales / m["archivo"], f.get("z") or [1, m["foco_x"] or .5, m["foco_y"] or .5]
-    if m["tipo"] == "foto":
-        img = edicion.vertical(edicion.revelar(edicion.abrir(ruta), cuenta.perfil.get("edicion", {})), z[1], z[2])
+    if m["tipo"] == "foto" or f.get("molde") == "quieta":
+        with cuenta.db() as con:
+            img = _imagen(cuenta, con, f, f.get("z"))
+        if img.shape[0] / img.shape[1] < 1.25:      # acostada: impresa sobre papel, en vez de franjas borrosas arriba y abajo
+            return _dibujar(cuenta, f, "papel", [img], carpeta)
+        img = edicion.vertical(img, z[1], z[2])
         for nombre, frases in vs:
             Image.fromarray(_escribe(cuenta, img, frases)).save(carpeta / f"{nombre}.jpg", quality=94, subsampling=0)
         return

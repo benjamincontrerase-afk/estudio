@@ -6,9 +6,10 @@ REGLAS = """## Reglas que mandan sobre lo de arriba
 
 ### Estados de un pedido
 En `claude/estados.json`, para cada pedido:
-- `"listo"`: solo si hiciste **todo** lo que pide. Repásalo frase por frase antes de marcarlo.
+- `{"estado":"listo","hecho":"qué cambió, en una o dos frases simples"}`: solo si hiciste **todo** lo que pide. Repásalo frase por frase antes de marcarlo. `hecho` llega como aviso a la app y al celular de las personas: di qué van a ver distinto y qué no pudiste hacer.
 - `{"estado":"pregunta","pregunta":"¿…?"}`: te falta un dato que solo la persona sabe. Estudio se la muestra y, cuando responde, el pedido vuelve con su respuesta al final. Una pregunta corta y concreta. Haz igual todo lo demás del pedido.
 - `"enviado"`: es sobre la app misma, no sobre un video.
+- `"_nota":{"titulo":"…","texto":"…"}`, en el mismo archivo: avisa de un trabajo que hiciste sin que hubiera un pedido. Una por vez, y solo si cambió algo que les importa.
 Antes de preguntar dónde sale algo, búscalo en los `tramos` del catálogo.
 
 ### Catálogo por tramos
@@ -38,7 +39,7 @@ Actualiza el primero solo cuando aprendas algo de verdad: un pedido, un motivo e
 ### El plan
 La app reparte posts, reels e historias en un solo calendario (`motor/plan.py`). Para eso necesita lo que solo tú sabes:
 - `claude/temas.json`: `{"<nombre de la propuesta o de la historia>":"tema"}`. Agrega una línea por cada cosa nueva que entregues, sin borrar las otras. Usa los temas que ya existen; uno nuevo solo si va a tener varias piezas. Entre 8 y 14 temas por cuenta, en minúscula y que se lean bien, porque salen en pantalla. `"_mixtas":"1,4"` son las carpetas que no son un viaje.
-- Las historias con `ig` invitan a algo que ya está en el perfil: va una por semana, o cada cuatro días si hay muchas. Que haya siempre al menos 4 por decidir o aprobadas. Elige lo que más alcance, guardados o envíos tuvo y ya pasó hace un mes, sin repetir el `ig`. Nómbralas "R tema". No se vuelve a publicar lo antiguo: se invita a verlo.
+- Las historias con `ig` invitan a algo que ya está en el perfil: va una por semana. Ten 3 o 4 por decidir o aprobadas, las mejores, y no más: muchas juntas se ven iguales. Elige lo que más alcance, guardados o envíos tuvo y ya pasó hace un mes, sin repetir el `ig`, y que no sean todas del mismo tema. Nómbralas "R tema". No se vuelve a publicar lo antiguo: se invita a verlo.
 - Una serie de reels se titula igual y termina en ", parte N": así sale en orden, con dos días o más entre una y otra.
 - Propón mirando qué falta: si un tema ya tiene 6 piezas por salir, busca otro. Cada semana debería haber algo para guardar, algo para reír y algo del tema principal de la cuenta.
 
@@ -60,6 +61,9 @@ La app reparte posts, reels e historias en un solo calendario (`motor/plan.py`).
   Deja libre el lado contrario a `texto`: ahí va la pregunta y no puede tapar caras ni animales. Que `texto` no regale la respuesta ni repita la pregunta. No más de la mitad de las historias con pregunta.
 - Una toma puede estar además en un reel. No repitas una que ya salió en otra serie.
 - Un pedido que parte con «Historia» pide cambiar una que está por decidir: entrega la historia entera otra vez, con el mismo nombre y solo ese cambio. Si pide otra foto, búscala en el catálogo por lo que se ve.
+- **Que no se vean iguales.** `molde` cambia el diseño del cuadro. En una invitación (`ig` o `propuesta`): `entera` (la foto llena la pantalla; no si la portada ya trae letras), `papel` (impresa sobre un papel del color de la foto) o `color` (fondo oscuro del tono de la foto). Si no lo pones, la app elige el menos usado. En un cuadro con `s`: `papel`; `quieta` (una foto sacada de un video en el segundo `a`); `dos`, con `"mas":[{"s","a"}]`, para elegir entre dos cosas; `tira`, con dos en `mas`, como foto de cabina, para tres caras o tres momentos. Las fotos acostadas salen solas en `papel`.
+- En cada tanda mezcla: algo que da risa, un lugar, una comida, un animal, una cara, un dato, una de elegir entre dos y una invitación. Máximo dos con el mismo molde y una de cada tres con pregunta. Nada de cerrar siempre igual.
+- Antes de proponer, mira el cuadro en grande. Fuera lo borroso, oscuro, sin nada que mirar, o que solo se entiende si se explica. Menos y mejores: 4 a 8 por tanda.
 - No inventes lugares, especies ni datos. No muestres a gente desconocida de cerca.
 
 ### Al corregir una propuesta

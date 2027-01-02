@@ -9,6 +9,8 @@ App Flask para un PC con Windows, en `http://127.0.0.1:8790`, instalada en `%USE
 - `app.py`: rutas y trabajo de fondo. `SOLO_DUENO` lista las funciones que solo usa el dueño.
 - `motor/*.py`: un archivo por tema. `web/index.html`: toda la interfaz.
 - `motor/plan.py`: el calendario de posts, reels e historias juntos. Antes de cambiarlo, simular un mes con contenido real y medir: temas seguidos, máximo de un tema en 7 días y días entre invitaciones.
+- `motor/avisos.py`: «Qué pasó» y las notificaciones del celular (Web Push). Cada pedido que se marca `listo` lleva `hecho`, lo que la persona va a leer.
+- `motor/historias.py`: los diseños de las historias (`molde`). Mirar siempre una hoja con todas juntas: de a una no se nota que se repiten.
 - `lanzador.py`: instala versiones y vuelve atrás si una falla. `motor/mudanza.py`: copia a un disco y cambio de PC.
 - `motor/guia.py`: mantiene el bloque de reglas dentro de la `GUIA.md` de cada cuenta. Las reglas comunes se cambian ahí.
 

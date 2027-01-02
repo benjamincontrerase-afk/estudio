@@ -25,6 +25,13 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 
 - Repartir primero y asignar días después rompe las reglas: las partes 1 y 2 de una serie caían en días seguidos al separar reels y posts. Elegir la pieza mirando el día exacto y lo que tiene alrededor.
 
+- Las historias que invitan a un post se veían todas iguales porque compartían una sola plantilla: el problema era el diseño, no el texto. Variar `molde`, y nunca cerrar todas con la misma palabra.
+
+## Notificaciones
+- En iPhone solo llegan si Estudio se abre desde el ícono de la pantalla de inicio y la persona las activa con un toque. El cifrado se probó contra el ejemplo oficial (RFC 8291); falta confirmar la llegada a un iPhone real.
+- Solo se aceptan suscripciones de Apple, Google, Mozilla y Microsoft: la app no debe escribirle a cualquier dirección.
+- `PUERTO` usa también el siguiente para lo público: al probar dos copias, separar los puertos por más de uno.
+
 ## Interfaz
 - `web/index.html` tiene muchas clases cortas: buscar si el nombre existe antes de crear otra (`.mazo` chocó y rompió una pantalla).
 - `.contador button` y otras reglas generales deforman botones nuevos. Siempre mirar una captura.
