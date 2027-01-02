@@ -16,6 +16,8 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 - Reenviar una foto con el mismo archivo y sin `caption_nuevo` conserva el visto bueno.
 
 - Once reels grabados sonaban robóticos: 7 a 14 partes de unas 4 palabras, cada una grabada suelta, y el teleprompter pedía una pausa de 1,5 segundos entre una y otra. La voz se pide en 2 a 5 partes largas, con varias tomas cada una. Aun así sonaba cortada: el teleprompter pasaba de parte con 1,5 segundos de silencio, hacía leer el título y cada parte se nivelaba sola. Desde la 13.2 es una sola toma (`montaje.guardar_corrida`): se limpia entera, se corta justo en un cuadro y las partes seguidas no llevan silencio agregado. Si se toca algo de eso, comparar la voz rearmada con la toma: la diferencia tiene que ser casi cero.
+- `loudnorm` de una pasada sube y baja la voz sola y levanta el ruido entre frases. Para voz, medir y aplicar una sola ganancia con límite en los picos (`acabado.nivelar`).
+- Un efecto de voz va sobre la pista completa, no parte por parte: si no, se notan los empalmes. Comprobar volumen, largo y desfase contra la versión anterior, y que **cada** video que debía cambiar cambió: un reemplazo de código mal hecho dejó sin cambiar justo el que se estaba mirando.
 - `espacio.limpiar` borra toda carpeta de `listos/<id>` que no sea la versión actual: no guardar ahí nada que deba quedar.
 - Las historias van con una sola letra: la destacada en cursiva y crema se veía rara al lado de la blanca. `historias._texto` saca los asteriscos. Los reels y posts siguen con las dos.
 

@@ -17,7 +17,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, avisos, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, mudanza, muestra_apple, muestras, musica_ig, musica_libre, narra, oir, pilares, plan, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
+from motor import acabado, acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, avisos, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, mudanza, muestra_apple, muestras, musica_ig, musica_libre, narra, oir, pilares, plan, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -1188,7 +1188,7 @@ def estado(c):
     return jsonify(nombre=cuenta.perfil["nombre"], posts=posts, material=agenda.material(cuenta), medios=cuentas_medios,
                    publicados=publicados, publicadas=publicadas, semana=semana, semanal=agenda.semanal(cuenta), topes=agenda.TOPE,
                    estilo=bool(estilo.leer(cuenta)), ia_error=IA[cuenta.id]["error"],
-                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), simple=bool(estilo_capcut.sigue(cuenta)), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), nube=bool(capcut_pc.carpeta()) and not prueba.es(cuenta.id), pedidos=buzon.estados(cuenta), stickers_mano=bool(instagram.ajustes(cuenta).get("stickers_mano")), menciones=instagram.ajustes(cuenta).get("menciones") or [], mencion_aviso=instagram.ajustes(cuenta).get("mencion_aviso", ""), preguntas=buzon.preguntas(cuenta), avisos=[] if prueba.es(cuenta.id) else avisos.ver(cuenta, g.persona), reservados=[t for t in instagram.ajustes(cuenta).get("reservados") or [] if t > time.time()], oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
+                   variantes=variar.para_pantalla(cuenta), estilo_video=muestras.resumen(cuenta)["listo"], espera=carpetas.en_espera(cuenta), simple=bool(estilo_capcut.sigue(cuenta)), en_prueba=en_prueba, creando=editor.avance(cuenta), letras=gustos.archivos(cuenta), captions=estilo_capcut.vista(cuenta), nube=bool(capcut_pc.carpeta()) and not prueba.es(cuenta.id), pedidos=buzon.estados(cuenta), acabado=acabado.de_siempre(cuenta), stickers_mano=bool(instagram.ajustes(cuenta).get("stickers_mano")), menciones=instagram.ajustes(cuenta).get("menciones") or [], mencion_aviso=instagram.ajustes(cuenta).get("mencion_aviso", ""), preguntas=buzon.preguntas(cuenta), avisos=[] if prueba.es(cuenta.id) else avisos.ver(cuenta, g.persona), reservados=[t for t in instagram.ajustes(cuenta).get("reservados") or [] if t > time.time()], oido=oir.estado(), musica_ig=musica_ig.acceso(cuenta).get("usuario", ""), claves=_claves_por_vencer(), ahora=ahora.estado(cuenta) if not prueba.es(cuenta.id) else None, buzon=sum(x["estado"] == "nuevo" for x in buzon.ver(g.persona)), entrenada=carpetas.entrenada(cuenta), aprendiendo=sum(muestras.resumen(carpetas.ambito(cuenta, k))["midiendo"] for k in (0, *carpetas.TIPO_DE)), espacio=espacio.resumen(cuenta), visto=carpetas.pide_visto(cuenta),
                    prueba=prueba.es(cuenta.id), ia=captions.disponible() and not prueba.es(cuenta.id), animales=cuenta.perfil.get("animales", True), entrada=cuenta.entrada.is_dir(),
                    instagram=conectado(cuenta)[0], auto=instagram.ajustes(cuenta)["auto"], tiktok=para_tiktok(cuenta),
                    version=version.actual(), cola=ingesta.en_cola(cuenta))
@@ -1413,6 +1413,19 @@ def tramo_linea(c, pid, sha):
     q = request.args
     r = linea.tramo(cuenta_de(c), pid, sha, q.get("a", 0., float), q.get("d", 2., float), q.get("v", 1., float), q.get("z", ""))
     return send_from_directory(r.parent, r.name, max_age=3600)
+
+
+@app.get("/api/<c>/posts/<int:pid>/acabado/<t>-<int:f>.m4a")
+def oir_acabado(c, pid, t, f):
+    """La voz de este video con ese acabado, para compararla antes de elegir."""
+    cuenta, d = cuenta_de(c), acabado.limpio(dict(t=t, f=f))
+    with cuenta.db() as con:
+        p = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+    ex = p and propuestas.externa(p)
+    if not ex or not d:
+        raise KeyError(pid)
+    r = acabado.muestra(cuenta, pid, ex["plan"], d)
+    return send_from_directory(r.parent, r.name, max_age=0)
 
 
 @app.post("/api/<c>/posts/<int:pid>/nube")

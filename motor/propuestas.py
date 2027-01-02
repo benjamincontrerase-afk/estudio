@@ -434,6 +434,8 @@ def _guardar(cuenta, nombre, x):
                 plan["cambios"] = e["plan"]["cambios"]
             if "marcas" not in plan and e.get("plan", {}).get("marcas"):      # los círculos y flechas que puso
                 plan["marcas"] = e["plan"]["marcas"]
+            if e.get("plan", {}).get("acabado"):      # cómo quiere que suene su voz
+                plan["acabado"] = e["plan"]["acabado"]
             if e.get("leido"):
                 ex["leido"] = {str(i): e["leido"][str(j)] for i, j in van.items() if str(j) in e["leido"]}
             if isinstance(e.get("portada"), dict) and e["portada"].get("s") in {c["s"] for q in plan["partes"] for c in q["cortes"]}:      # la portada que eligió, si su toma sigue en el video
@@ -792,7 +794,7 @@ def _usuarios(xs, tope):
     return salen
 
 
-SUYAS = ("fuente", "va", "elegir", "pedir", "guion", "cancion", "rearmar", "iterar", "textos", "cortes", "escrito", "marcas")
+SUYAS = ("fuente", "va", "elegir", "pedir", "guion", "cancion", "rearmar", "iterar", "textos", "cortes", "escrito", "marcas", "acabado")
 
 
 def _en_guion(parte, antes, t, salta):
@@ -973,6 +975,31 @@ def accion(cuenta, con, p, que, d, persona):
         rehacer = True
     elif que == "escrito":      # los textos completos, parte por parte, antes de grabar
         rehacer = _escrito(ex, d)
+    elif que == "acabado":
+        from . import acabado      # aquí para no cruzar las importaciones
+        a = acabado.limpio(d)
+        if not a:
+            raise ValueError("No entendí cómo quieres la voz")
+        if ex.get("final"):
+            raise ValueError("Este video ya viene de CapCut: la voz se cambia allá")
+        if d.get("todos") is True:
+            antes = acabado.de_siempre(cuenta)
+            acabado.guardar(cuenta, a)
+            for o in con.execute("SELECT * FROM posts WHERE estado IN ('propuesto','aprobado','listo') AND id<>? AND receta LIKE '%\"externa\"%'", (p["id"],)).fetchall():
+                y = json.loads(o["receta"])
+                e = y["externa"]
+                tiene = any(montaje.graba(q) and montaje.ruta_voz(cuenta, o["id"], i).is_file() for i, q in enumerate(e["plan"]["partes"]))
+                if e.get("alta") or e.get("final") or o["estado"] != "propuesto":      # lo ya creado no se toca: queda con el que tenía
+                    e["plan"].setdefault("acabado", antes)
+                    con.execute("UPDATE posts SET receta=? WHERE id=?", (json.dumps(y), o["id"]))
+                    continue
+                cambia = tiene and (acabado.limpio(e["plan"].get("acabado")) or antes) != a
+                e["plan"].pop("acabado", None)
+                con.execute("UPDATE posts SET receta=?, version=version+?, render=CASE WHEN ? THEN 'pendiente' ELSE render END WHERE id=?", (json.dumps(y), int(cambia), cambia, o["id"]))
+            ex["plan"].pop("acabado", None) if not ex.get("alta") else ex["plan"].update(acabado=a)
+        else:
+            ex["plan"]["acabado"] = a
+        rehacer = True
     elif que == "marcas":
         from . import linea      # aquí para no cruzar las importaciones
         if ex.get("final"):

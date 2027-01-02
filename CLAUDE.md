@@ -14,6 +14,7 @@ App Flask para un PC con Windows, en `http://127.0.0.1:8790`, instalada en `%USE
 - `motor/narra.py`: escucha los reels publicados y escribe `claude\narracion.json`. De ahí sale cómo narra cada persona.
 - `montaje.marcas_en`: círculos y flechas sobre el video (`plan.marcas`). La forma está dos veces y tiene que ser igual: `_dibujo` para el video en alta y `dibMarca` en la interfaz. No pasan a CapCut.
 - La voz en off se graba de corrido, en una toma por video. `montaje.partir_corrida` la reparte y `oir.alinear` encuentra dónde termina cada parte por las palabras. `corrida.json` dice qué partes siguen pegadas; si se repite una suelta, esa deja de estarlo.
+- `motor/acabado.py`: cómo suena la voz (natural, clara, cálida, con espacio). Se aplica sobre toda la voz junta al armar el video; la grabación no se toca. `plan.acabado` es el de un video y `acabado.json` el de la cuenta. Las reglas y las medidas que tiene que cumplir están en `docs/PROMPT-ACABADO-VOZ.md`.
 - Textos del video: `escrito` (partes enteras, antes de grabar) y `textos` (pedacitos, cuando ya hay voz).
 - `motor/historias.py`: los diseños de las historias (`molde`). Mirar siempre una hoja con todas juntas: de a una no se nota que se repiten.
 - `lanzador.py`: instala versiones y vuelve atrás si una falla. `motor/mudanza.py`: copia a un disco y cambio de PC.

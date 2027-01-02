@@ -191,11 +191,13 @@ def guardar_corrida(cuenta, pid, plan, origen, cuales):
     """Todo el guion en una sola toma. Se limpia y se nivela entera, y se reparte entre las partes sin quitarle nada: al ponerlas seguidas suena igual que como la grabó."""
     casa = cuenta.listos / str(pid)
     casa.mkdir(parents=True, exist_ok=True)
-    tmp = casa / "corrida.tmp.wav"
+    tmp, crudo = casa / "corrida.tmp.wav", casa / "corrida.cruda.wav"
+    from . import acabado      # aquí para no cruzar las importaciones
     borde = "silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.08"
     try:
         _corre(["-t", "600", "-i", origen, "-vn", "-ac", "1", "-af", f"highpass=f=80,{borde},areverse,{borde},areverse,afftdn=nr=8,acompressor=threshold=-20dB:ratio=2.5:attack=8:release=120,"
-                f"loudnorm=I=-16:TP=-1.5:LRA=9,aresample={HZV}", "-c:a", "pcm_s16le", tmp], espera=300)
+                f"aresample={HZV}", "-c:a", "pcm_f32le", crudo], espera=300)
+        acabado.nivelar(crudo, tmp, -16, ("-c:a", "pcm_s16le"), 40)
         with wave.open(str(tmp), "rb") as w:
             x = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
         if len(x) < HZV * max(1, .5 * len(cuales)) or not _habla(x).any():
@@ -207,6 +209,7 @@ def guardar_corrida(cuenta, pid, plan, origen, cuales):
         tmp.replace(casa / "corrida.wav")
     finally:
         tmp.unlink(missing_ok=True)
+        crudo.unlink(missing_ok=True)
     for i in range(len(plan["partes"])):      # lo que había grabado antes ya no va
         ruta_voz(cuenta, pid, i).unlink(missing_ok=True)
     partir_corrida(cuenta, pid, cuales, _a_ojo(x, [len(limpio(plan["partes"][i].get("borrador") or plan["partes"][i]["guion"]).split()) + 1. for i in cuales]))
@@ -766,8 +769,11 @@ def mezclar(d, seg, voces, musica=None):
         ent += ["-f", "lavfi", "-i", f"anoisesrc=a=0.003:c=pink:r=48000:d={seg + 1:.3f}"]
         fil.append(f"[{n}:a]aformat=channel_layouts=stereo[piso]")
         mez.append("[piso]")
-    fil.append("".join(mez) + f"amix=inputs={len(mez)}:duration=first:normalize=0" + ("" if solo else ",loudnorm=I=-14:TP=-1.5:LRA=11") + ",aresample=48000[a]")
-    _corre([*ent, "-filter_complex", ";".join(fil), "-map", "[a]", "-t", f"{seg:.3f}", "-c:a", "pcm_s16le", "mezcla.wav"], cwd=d, espera=max(120, seg * 4), veces=2)
+    fil.append("".join(mez) + f"amix=inputs={len(mez)}:duration=first:normalize=0" + (",loudnorm=I=-14:TP=-1.5:LRA=11" if musica and not voces else "") + ",aresample=48000[a]")
+    _corre([*ent, "-filter_complex", ";".join(fil), "-map", "[a]", "-t", f"{seg:.3f}", "-c:a", "pcm_f32le" if voces else "pcm_s16le", "mezcla0.wav" if voces else "mezcla.wav"], cwd=d, espera=max(120, seg * 4), veces=2)
+    if voces:      # una sola ganancia, medida: el nivelador de una pasada subía y bajaba la voz
+        from . import acabado
+        acabado.nivelar(d / "mezcla0.wav", d / "mezcla.wav", -14, ("-c:a", "pcm_s16le"))
 
 
 def armar(cuenta, pid, plan, destino, alta=False):
@@ -833,7 +839,10 @@ def armar(cuenta, pid, plan, destino, alta=False):
             shutil.copy(r, d / "letras")
         seg = x["total"] / FPS
         suena = x["cancion"] and not x["cancion"].get("muda") and not (alta and (plan["musica"].get("guia") or plan["musica"].get("ig")))      # de guía: calza los cortes, pero se agrega en Instagram
-        mezclar(d, seg, [(voz_de(cuenta, pid, i, plan["partes"][i]), x["partes"][i]["desde"] / FPS) for i in x["voces"]],
+        from . import acabado      # aquí para no cruzar las importaciones
+        voces = [(voz_de(cuenta, pid, i, plan["partes"][i]), x["partes"][i]["desde"] / FPS) for i in x["voces"]]
+        lista = acabado.voz_lista(cuenta, plan, voces, seg, d)
+        mezclar(d, seg, [(lista, 0)] if lista else voces,
                 (ritmo.archivo(cuenta, x["cancion"]["id"]), x["empieza"], VOLUMEN.get((plan.get("musica") or {}).get("vol"), .22)) if suena else None)
         _corre(["-f", "concat", "-i", "v.txt", "-i", "mezcla.wav", "-map", "0:v", "-map", "1:a", "-vf", ("ass=texto.ass:fontsdir=letras," if alta else "") + "format=yuv420p", "-t", f"{seg:.3f}", *edicion.COLOR, "-c:v", "libx264",
                 "-preset", "medium" if alta else "veryfast", "-crf", "17" if alta else "22", *(["-maxrate", "18M", "-bufsize", "36M"] if alta else ["-maxrate", "5M", "-bufsize", "10M"]),

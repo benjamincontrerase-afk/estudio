@@ -10,7 +10,7 @@ import time
 import uuid
 import zipfile
 
-from . import edicion, estilo_capcut, montaje, ritmo, video
+from . import acabado, edicion, estilo_capcut, montaje, ritmo, video
 
 nid = lambda: str(uuid.uuid4()).upper()
 us = lambda s: round(s * 1e6)
@@ -203,8 +203,17 @@ def armar(cuenta, pid, plan, x, nombre, destino, clave=None):
             s = seg(molde["audio"], m["id"], ini, dura, (fuente, dura))
             s.update(volume=vol, last_nonzero_volume=vol)
             pista_["segments"].append(s)
+        lista = acabado.voz_lista(cuenta, plan, [(montaje.voz_de(cuenta, pid, i, plan["partes"][i]), x["partes"][i]["desde"] / FPS) for i in x["voces"]], x["total"] / FPS, out)
         for i, dura in x["voces"].items():
+            if lista:      # con su acabado, parte por parte: se pueden mover igual que siempre
+                r = out / f"voz_{i + 1}.m4a"
+                montaje._corre(["-ss", f"{x['partes'][i]['desde'] / FPS:.4f}", "-t", f"{x['partes'][i]['n'] / FPS:.4f}", "-i", lista, "-c:a", "aac", "-b:a", "192k", r])
+                audio(vz, r, r.name, x["partes"][i]["desde"] / FPS, x["partes"][i]["n"] / FPS, 0, 1.)
+                r.unlink(missing_ok=True)
+                continue
             audio(vz, montaje.voz_de(cuenta, pid, i, plan["partes"][i]), f"voz_{i + 1}.m4a", x["partes"][i]["desde"] / FPS, min(dura, x["partes"][i]["n"] / FPS), 0, 1.)
+        for r in ("voz_base.wav", "voz_lista.wav"):
+            (out / r).unlink(missing_ok=True)
         total = x["total"] / FPS
         if x["cancion"] and not (plan["musica"].get("guia") or plan["musica"].get("ig")):
             r = ritmo.archivo(cuenta, x["cancion"]["id"])
