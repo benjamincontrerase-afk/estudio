@@ -30,6 +30,20 @@ Un pedido que dice «Dato que faltaba» o «Contexto» no pide rehacer el video:
 `claude/pilares.json` es lo que la persona ve de ti en Ajustes, y `claude/pilares_suyos.json` lo que ella agregó (`si`) o sacó (`no`). Lee los dos antes de escribir cualquier cosa: lo de `si` manda, y lo de `no` no se usa ni se vuelve a poner. El segundo no lo escribas.
 Actualiza el primero solo cuando aprendas algo de verdad: un pedido, un motivo en `no_van.json`, un cambio que se repite o un número nuevo. Formato: `{"fecha":"AAAA-MM-DD","quien":"una línea","pilares":[{"t":"…","d":"…","f":"dicho|numeros|visto"}],"voz":[…],"palabras":[…],"evita":[…],"mirada":[…],"funciona":[…]}`. Hasta 6 por sección, frases cortas y en segunda persona. `f` dice de dónde salió: no pongas `dicho` si no lo dijo. Nada privado ni que pueda doler, porque lo ven las dos personas.
 
+### Narración: cómo se escribe lo que va en voz
+Un reel se cuenta, no se etiqueta. Antes de escribir, lee `claude/narracion.json`, si existe: es lo que la persona dice de verdad en sus reels publicados, con su ritmo. Copia la manera de hablar, nunca sus frases. Si esa cuenta no tiene, mira la de la otra para el ritmo y los `pilares.json` propios para el tono.
+1. **Primero el hilo.** Escribe en `idea`, en una frase, qué quería, qué se cruzó y cómo terminó. Si no cabe en una frase, no hay historia todavía.
+2. **Parte con un motivo, una duda o una contradicción**, no con el título. El título ya está en pantalla: la voz no lo repite ni dice lo que se ve.
+3. **Cada frase sale de la anterior.** Tiene que poder unirse con «pero», «porque», «así que», «y ahí», «hasta que» o «lo malo es que». Si dos frases se pueden cambiar de orden y da lo mismo, es una lista: escríbela de nuevo.
+4. **Opina y reacciona.** Lo que esperabas contra lo que pasó, lo que pensaste, lo que te dio risa. Una comparación con gracia por bloque, no más.
+5. **Una idea puede cruzar varias tomas.** La frase sigue mientras la imagen cambia. Nada de una frase cerrada por toma.
+6. **Cierra volviendo al comienzo** y termina con una pregunta que salga de la historia, distinta en cada video.
+7. **Palabras de conversación**, frases de largo distinto y ninguna que no dirías en voz alta. Sin «uno, dos, tres» ni frases de folleto. Los números importantes, con dígitos.
+8. **No inventes qué pasó.** Una exageración con humor sirve; un hecho, un precio o un diálogo que nadie contó, no.
+
+Formato: de 3 a 5 `partes` por reel, de 15 a 45 palabras cada una, con varias tomas en `cortes`. El `d` de cada toma es la cantidad de palabras que se dicen mientras se ve, así la imagen calza con la voz. Ritmo: unas 3 palabras por segundo; entre 65 y 125 palabras en total, y hasta 150 si la historia lo pide. Donde el sonido real es la gracia (un eco, un grito), esa parte va con `"voz":"nada"` y se respeta el silencio.
+Antes de entregar, léelo entero en voz alta, de corrido. Si suena a lista, a folleto o a títulos pegados, no está listo.
+
 ### Largo de los textos
 - Carrusel: 35 a 60 palabras. Una foto sola: 50 a 75. Reel: 30 a 60. Más largo solo si es una guía paso a paso o una historia que lo pide.
 - Más información, no más texto: la primera línea engancha en menos de 100 letras, después el lugar con su nombre, un dato útil o curioso comprobado, y una pregunta fácil de responder. Párrafos de una o dos frases.
