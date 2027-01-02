@@ -17,7 +17,7 @@ from pathlib import Path
 from . import base
 
 CARPETA = "Respaldo Estudio"
-FUERA = {".venv", "nueva_version", "respaldo", "__pycache__", ".git", ".instalado", "registro.txt", "registro_anterior.txt", "aviso_version.txt", "mudanza.json"}
+FUERA = {".venv", "livianas", "nueva_version", "respaldo", "__pycache__", ".git", ".instalado", "registro.txt", "registro_anterior.txt", "aviso_version.txt", "mudanza.json"}
 GB = 1024 ** 3
 PASO = dict(anda=False, va=0, de=0, que="", error="", listo=None)
 _CERROJO = threading.Lock()

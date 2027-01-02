@@ -2,6 +2,7 @@
 import json
 import re
 import subprocess
+import uuid
 
 import cv2
 import numpy as np
@@ -535,6 +536,41 @@ def renderizar(cuenta, post_id):
                 img = texto_en_foto(cuenta, img, letrero[0], letrero[1], i == 1 and len(medios) > 1)
             Image.fromarray(img).save(carpeta / f"{i}.jpg", quality=95, subsampling=0)  # JPEG sin EXIF ni GPS
     return aviso
+
+
+def liviana(cuenta, ruta):
+    """Una copia chica de una foto ya editada, o el primer cuadro de un video, para mirar sin esperar."""
+    origen = (cuenta.listos / ruta).resolve()
+    if cuenta.listos.resolve() not in origen.parents or origen.suffix not in (".jpg", ".mp4") or not origen.is_file():
+        raise KeyError(ruta)
+    carpeta = cuenta.dir / "livianas"
+    final = carpeta / (str(origen.relative_to(cuenta.listos.resolve())).replace("\\", "-").replace("/", "-") + ".jpg")
+    if final.is_file() and final.stat().st_mtime >= origen.stat().st_mtime:
+        return final
+    carpeta.mkdir(exist_ok=True)
+    tmp = carpeta / f"{uuid.uuid4().hex}.tmp.jpg"
+    try:
+        if origen.suffix == ".mp4":
+            subprocess.run([video.exe(), "-y", "-v", "error", "-i", str(origen), "-frames:v", "1", "-vf", "scale=720:-2", "-q:v", "4", str(tmp)],
+                           check=True, capture_output=True, timeout=60, creationflags=video.VENTANA)
+        else:
+            with Image.open(origen) as i:
+                i.draft("RGB", (900, 1600))
+                i.thumbnail((900, 1600))
+                i.convert("RGB").save(tmp, quality=80, icc_profile=i.info.get("icc_profile"))
+        try:
+            tmp.replace(final)
+        except OSError:      # Windows: otro pedido la está leyendo, ya sirve
+            if not final.is_file():
+                raise
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"[{cuenta.id}] vista liviana de {ruta}: {e}")
+        raise KeyError(ruta)
+    finally:
+        tmp.unlink(missing_ok=True)
+    for f in sorted(carpeta.glob("*.jpg"), key=lambda f: f.stat().st_mtime)[:-800]:
+        f.unlink(missing_ok=True)
+    return final
 
 
 def archivos(cuenta, post):

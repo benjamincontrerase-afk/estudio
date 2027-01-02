@@ -18,6 +18,8 @@ Qué falló y qué hacer. Una línea por lección, sin datos personales. Junta l
 ## Interfaz
 - `web/index.html` tiene muchas clases cortas: buscar si el nombre existe antes de crear otra (`.mazo` chocó y rompió una pantalla).
 - `.contador button` y otras reglas generales deforman botones nuevos. Siempre mirar una captura.
+- En el celular todo pasa por una conexión lenta. Nunca mostrar fotos o videos en tamaño completo sin algo liviano antes: usar `/liviana/<archivo>` y cargar el video encima. Un cuadro vacío se ve como algo roto.
+- Probar las pantallas del celular también con red lenta y con el PC sin responder.
 - Dejar abierta la pantalla de la app puede demorar la actualización.
 
 ## Estados

@@ -1715,6 +1715,13 @@ def mini(c, sha):
     return send_from_directory(cuenta_de(c).minis, f"{sha}.jpg", max_age=86400)
 
 
+@app.get("/api/<c>/liviana/<path:ruta>")
+def vista_liviana(c, ruta):
+    """Una foto chica de lo ya editado, o el primer cuadro de un video: se ve enseguida aunque la conexión sea lenta."""
+    r = edicion.liviana(cuenta_de(c), ruta)
+    return send_from_directory(r.parent, r.name, max_age=86400)
+
+
 @app.get("/api/<c>/listo/<path:ruta>")
 def archivo_listo(c, ruta):
     return send_from_directory(cuenta_de(c).listos, ruta, max_age=0 if ruta.endswith(".mp4") else 86400)      # a un video se le puede cambiar el sonido
