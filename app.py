@@ -17,7 +17,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, jsonify, redirect, request, send_from_directory
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, avisos, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, mudanza, muestra_apple, muestras, musica_ig, musica_libre, oir, pilares, plan, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
+from motor import acceso, agenda, ahora, albumes, analisis, aprendizaje, arranque, avisos, base, buffer, buzon, capcut_pc, captions, carpetas, corrige, destino, dichos, edicion, editor, espacio, estilo, estilo_capcut, final, gustos, historias, ingesta, instagram, kit, kpis, linea, local, lugar, montaje, mudanza, muestra_apple, muestras, musica_ig, musica_libre, narra, oir, pilares, plan, propuestas, prueba, revisa, ritmo, subidas, tailscale, tiktok, variar, version, video, vistas
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3
@@ -125,6 +125,7 @@ def ciclo(cuenta):
     revisa.recibir(cuenta)
     if not llenas:
         revisa.publicados(cuenta)
+        narra.escuchar(cuenta)
         llenas = vistas.preparar(cuenta) or llenas
         destino.escribir(cuenta)
         dichos.de_fondo(cuenta)

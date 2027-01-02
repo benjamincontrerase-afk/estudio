@@ -375,7 +375,7 @@ def _parejas(antes, partes):
 
 
 def _mover_voces(cuenta, pid, van):
-    """Cada voz se va con su parte. Las de partes que ya no están, o que cambiaron de texto, se sueltan."""
+    """Cada voz se va con su parte. Las de partes que ya no están, o que cambiaron de texto, salen del video y quedan en voces_antes."""
     suyas = {}
     for j in range(30):
         r = montaje.ruta_voz(cuenta, pid, j)
@@ -385,8 +385,11 @@ def _mover_voces(cuenta, pid, van):
     for i, j in van.items():
         if j in suyas:
             suyas.pop(j).replace(montaje.ruta_voz(cuenta, pid, i))
-    for r in suyas.values():
-        r.unlink(missing_ok=True)
+    if suyas:      # lo que grabó una persona no se puede volver a hacer: se guarda
+        casa = montaje.ruta_voz(cuenta, pid, 0).parent / "voces_antes" / time.strftime("%Y%m%d-%H%M%S")
+        casa.mkdir(parents=True, exist_ok=True)
+        for j, r in suyas.items():
+            r.replace(casa / f"voz{j}.m4a")
 
 
 def _caption_suyo(cuenta, nombre, x, p, e):

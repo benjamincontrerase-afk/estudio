@@ -124,7 +124,7 @@ def limpiar(cuenta, forzar=False):
         p = posts.get(int(d.name)) if d.name.isdigit() and d.is_dir() else None
         if not p:
             continue
-        sobra = [d] if p["estado"] == "rechazado" else [v for v in d.iterdir() if v.is_dir() and v.name != str(p["version"])] \
+        sobra = [d] if p["estado"] == "rechazado" else [v for v in d.iterdir() if v.is_dir() and v.name not in (str(p["version"]), "voces_antes")] \
             if p["render"] == "listo" and p["estado"] != "publicando" and edicion.archivos(cuenta, p) else []
         for v in sobra:
             antes = sum(_peso(f) for f in v.rglob("*") if f.is_file())
